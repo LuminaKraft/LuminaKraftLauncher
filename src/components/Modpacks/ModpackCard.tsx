@@ -472,6 +472,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
                 src={modpack.logo}
                 alt={displayName}
                 loading="lazy"
+                decoding="async"
                 className={`relative z-10 max-w-full max-h-full object-contain transition-transform duration-75 ${getAnimationClass('', 'group-hover:scale-105')
                   }`}
                 onError={(e) => {

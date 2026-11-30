@@ -141,6 +141,7 @@ export interface UserSettings {
   maxConcurrentWrites?: number; // Max parallel disk writes (1-50, default 10)
   discordRichPresence?: boolean; // Show what the player is doing on their Discord profile (default: true)
   hideToTrayOnLaunch?: boolean; // Hide the launcher in the system tray while a game runs (default: false)
+  lowPowerMode?: boolean; // Frontend only: forces animations and blur effects off (default: false)
 }
 
 export interface ProgressInfo {

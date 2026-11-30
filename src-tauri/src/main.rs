@@ -783,7 +783,8 @@ async fn get_platform() -> Result<String, String> {
 #[tauri::command]
 async fn get_system_memory() -> Result<u64, String> {
     use sysinfo::System;
-    let mut sys = System::new_all();
+    // Only memory is needed: new_all() would also enumerate every process
+    let mut sys = System::new();
     sys.refresh_memory();
     Ok(sys.total_memory())
 }
@@ -1675,5 +1676,14 @@ mod tests {
         assert!(validate_modpack_id("").is_err());
         assert!(validate_modpack_id(".hidden").is_err());
         assert!(validate_modpack_id("foo\0bar").is_err());
+    }
+
+    #[tokio::test]
+    async fn system_memory_matches_full_refresh() {
+        // System::new() + refresh_memory() must report the same total as the old new_all()
+        let reported = super::get_system_memory().await.unwrap();
+        let full = sysinfo::System::new_all().total_memory();
+        assert!(reported > 0);
+        assert_eq!(reported, full);
     }
 }

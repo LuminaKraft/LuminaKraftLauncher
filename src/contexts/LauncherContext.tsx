@@ -48,6 +48,7 @@ import { KnownErrorModal } from '../components/KnownErrorModal';
 import { updateService } from '../services/updateService';
 import { matchKnownError, initKnownErrors, type KnownError } from '../utils/knownErrors';
 import { showMenuPresence, showPlayingPresence, clearPresence } from '../services/discordPresence';
+import { shouldRunPeriodicRefresh } from '../utils/periodicRefresh';
 
 interface LauncherContextType {
   modpacksData: ModpacksData | null;
@@ -457,10 +458,17 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   // ---------------------------------------------------------------------------
   // Periodic data refresh (every 5 minutes) - uses stale-while-revalidate pattern
   // ---------------------------------------------------------------------------
+  const periodicRefreshSkippedRef = useRef(false);
   useEffect(() => {
     // Set up interval to refresh data every 5 minutes
     // The cache TTL handles staleness - no need to clear cache
     const refreshInterval = setInterval(() => {
+      if (!shouldRunPeriodicRefresh(playingCountRef.current, document.visibilityState)) {
+        // Playing or hidden: skip; if a game is running, it refreshes when the last one closes
+        periodicRefreshSkippedRef.current = true;
+        return;
+      }
+      periodicRefreshSkippedRef.current = false;
       console.log('🔄 Periodic data refresh (cache TTL handles staleness)...');
       refreshData().catch(error => {
         console.error('Error in periodic data refresh:', error);
@@ -1250,6 +1258,14 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
               playingCountRef.current = Math.max(0, playingCountRef.current - 1);
               if (playingCountRef.current === 0 && state.userSettings.discordRichPresence !== false) {
                 showMenuPresence(t);
+              }
+
+              // Catch up on the periodic refresh that was skipped while playing
+              if (playingCountRef.current === 0 && periodicRefreshSkippedRef.current) {
+                periodicRefreshSkippedRef.current = false;
+                refreshDataRef.current?.().catch((error) => {
+                  console.error('Error refreshing data after game exit:', error);
+                });
               }
 
               // Clear active status interval

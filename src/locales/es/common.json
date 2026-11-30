@@ -332,6 +332,8 @@
     "animations": "Animaciones y Transiciones",
     "enableAnimations": "Habilitar animaciones",
     "enableAnimationsDesc": "Desactiva las animaciones para mejor rendimiento en dispositivos de bajos recursos o preferencia personal",
+    "lowPowerMode": "Modo bajo consumo",
+    "lowPowerModeDesc": "Desactiva animaciones y desenfoques para gastar menos CPU y GPU. Consejo: activa también \"Esconder el launcher al jugar\".",
     "animationsEnabled": "Las animaciones están habilitadas",
     "discordPresence": {
       "title": "Mostrar actividad en Discord",

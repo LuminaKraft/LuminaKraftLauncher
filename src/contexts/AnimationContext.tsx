@@ -11,9 +11,25 @@ interface AnimationContextType {
 
 const AnimationContext = createContext<AnimationContextType | undefined>(undefined);
 
+export const LOW_POWER_CLASS = 'low-power';
+
+// Injected when animations are off. `iteration-count: 1` stops infinite ones
+// (animate-spin/pulse/ping), which otherwise keep repeating at 0.01 ms.
+export const DISABLED_ANIMATIONS_CSS = `
+        *, *::before, *::after {
+          animation-duration: 0.01ms !important;
+          animation-delay: -0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+          transition-delay: 0.01ms !important;
+        }
+      `;
+
 export function AnimationProvider({ children }: { children: ReactNode }) {
   const { userSettings } = useLauncher();
-  const animationsEnabled = userSettings.enableAnimations !== false; // default to true
+  const lowPowerMode = userSettings.lowPowerMode === true; // default to false
+  // Low power mode forces animations off without touching the saved animations setting
+  const animationsEnabled = userSettings.enableAnimations !== false && !lowPowerMode; // default to true
 
   const getAnimationClass = useCallback((baseClass: string, animatedClass: string = '') => {
     if (!animationsEnabled) return baseClass;
@@ -62,16 +78,9 @@ export function AnimationProvider({ children }: { children: ReactNode }) {
     if (!animationsEnabled) {
       const style = document.createElement('style');
       style.id = 'disable-animations';
-      style.textContent = `
-        *, *::before, *::after {
-          animation-duration: 0.01ms !important;
-          animation-delay: -0.01ms !important;
-          transition-duration: 0.01ms !important;
-          transition-delay: 0.01ms !important;
-        }
-      `;
+      style.textContent = DISABLED_ANIMATIONS_CSS;
       document.head.appendChild(style);
-      
+
       return () => {
         const existingStyle = document.getElementById('disable-animations');
         if (existingStyle) {
@@ -80,6 +89,16 @@ export function AnimationProvider({ children }: { children: ReactNode }) {
       };
     }
   }, [animationsEnabled]);
+
+  // Low power mode: `low-power` class on <html> turns off blur effects (see App.css)
+  React.useEffect(() => {
+    if (!lowPowerMode) return;
+    const root = document.documentElement;
+    root.classList.add(LOW_POWER_CLASS);
+    return () => {
+      root.classList.remove(LOW_POWER_CLASS);
+    };
+  }, [lowPowerMode]);
 
   const contextValue = useMemo(() => ({
     animationsEnabled,

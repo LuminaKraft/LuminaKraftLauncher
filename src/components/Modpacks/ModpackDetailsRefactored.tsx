@@ -10,6 +10,7 @@ import type { Modpack, ModpackState, ProgressInfo } from '../../types/launcher';
 import { useLauncher } from '../../contexts/LauncherContext';
 import { useAnimation } from '../../contexts/AnimationContext';
 import LauncherService from '../../services/launcherService';
+import { useBatchedLogs } from '../../hooks/useBatchedLogs';
 
 import ModpackActions from './Details/ModpackActions';
 import ModpackInfo from './Details/ModpackInfo';
@@ -40,7 +41,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
   const liveState = modpackStates[modpack.id] || state;
 
   // Logs state
-  const [logs, setLogs] = React.useState<string[]>([]);
+  const { logs, push: pushLog, clear: clearLogs } = useBatchedLogs(500, 250);
   const [activeTab, setActiveTab] = useState<'content' | 'logs' | 'screenshots' | 'versions'>('content');
 
   // Stats state
@@ -108,20 +109,14 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
     let unlistenStart: (() => void) | null = null;
     const setup = async () => {
       try {
+        // Lines are batched (keeps the last 500) so the page re-renders every 250 ms, not per line
         unlisten = await listen<string>(`minecraft-log-${modpack.id}`, (event) => {
-          setLogs((prev) => {
-            // keep last 500 lines
-            const next = [...prev, event.payload];
-            if (next.length > 500) {
-              return next.slice(next.length - 500);
-            }
-            return next;
-          });
+          pushLog(event.payload);
         });
 
         // Clear logs when the instance (re)starts
         unlistenStart = await listen(`minecraft-started-${modpack.id}`, () => {
-          setLogs([]);
+          clearLogs();
         });
       } catch (err) {
         console.error('Failed to listen logs', err);
@@ -136,7 +131,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
         unlistenStart();
       }
     };
-  }, [modpack.id]);
+  }, [modpack.id, pushLog, clearLogs]);
 
   // Use modpack fields directly (translations/features are now in modpack details)
   // Use modpack.name as source of truth - it's updated immediately when edited

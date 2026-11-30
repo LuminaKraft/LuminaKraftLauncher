@@ -47,6 +47,14 @@
       transition-duration: 0.01ms !important;
     }
   }
+
+  /* Low power mode (opt-in setting): drop blur effects, which keep the GPU busy */
+  .low-power *,
+  .low-power *::before,
+  .low-power *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
 }
 
 @layer components {

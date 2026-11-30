@@ -595,6 +595,8 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
                   <img
                     src={modpack.logo_url}
                     alt={getTranslatedName(modpack.name_i18n)}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                 ) : (
