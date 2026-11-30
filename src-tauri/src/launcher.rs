@@ -595,6 +595,7 @@ where
         // Custom relative paths to protect from modification
         custom_protected_paths: modpack.custom_protected_paths.clone(),
         jvm_profile: None,
+        java_distribution: None,
     };
     if let Some(previous) = &previous_metadata {
         filesystem::carry_over_user_fields(previous, &mut metadata);

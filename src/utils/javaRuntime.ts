@@ -1,5 +1,16 @@
 import { listen } from '@tauri-apps/api/event';
 
+/** Java choices in a modpack's options. "global" follows Settings (missing = global). */
+export const INSTANCE_JAVA_DISTRIBUTIONS = ['global', 'mojang', 'temurin'] as const;
+export type InstanceJavaDistribution = (typeof INSTANCE_JAVA_DISTRIBUTIONS)[number];
+
+/** The saved value as the selector shows it; anything unknown is shown as "global". */
+export function instanceJavaDistribution(saved: string | undefined | null): InstanceJavaDistribution {
+  return (INSTANCE_JAVA_DISTRIBUTIONS as readonly string[]).includes(saved ?? '')
+    ? (saved as InstanceJavaDistribution)
+    : 'global';
+}
+
 export interface InstalledJavaRuntime {
   component: string;
   major: number;

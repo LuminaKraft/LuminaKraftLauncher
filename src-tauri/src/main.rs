@@ -201,6 +201,9 @@ pub struct InstanceMetadata {
     /// Java performance profile for this instance: "global" or a profile (missing = global)
     #[serde(rename = "jvmProfile", default, skip_serializing_if = "Option::is_none")]
     pub jvm_profile: Option<String>,
+    /// Java distribution for this instance: "global", "mojang" or "temurin" (missing = global)
+    #[serde(rename = "javaDistribution", default, skip_serializing_if = "Option::is_none")]
+    pub java_distribution: Option<String>,
 }
 
 #[tauri::command]
@@ -399,6 +402,28 @@ async fn update_instance_jvm_settings(
     };
 
     metadata.jvm_profile = jvm_profile;
+
+    filesystem::save_instance_metadata(&metadata)
+        .await
+        .map_err(|e| format!("Failed to save instance metadata: {}", e))
+}
+
+/// Java distribution for one instance: "global" (or None), "mojang" or "temurin"
+#[tauri::command]
+async fn update_instance_java_settings(
+    modpack_id: String,
+    java_distribution: Option<String>,
+) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
+    java_runtime::validate_instance_distribution(java_distribution.as_deref()).map_err(|e| e.to_string())?;
+
+    let mut metadata = match filesystem::get_instance_metadata(&modpack_id).await {
+        Ok(Some(metadata)) => metadata,
+        Ok(None) => return Err(format!("Instance {} not found", modpack_id)),
+        Err(e) => return Err(format!("Failed to get instance metadata: {}", e)),
+    };
+
+    metadata.java_distribution = java_distribution;
 
     filesystem::save_instance_metadata(&metadata)
         .await
@@ -1642,6 +1667,7 @@ fn main() {
             get_file_as_data_url,
             update_instance_ram_settings,
             update_instance_jvm_settings,
+            update_instance_java_settings,
             get_java_runtime_info,
             remove_java_runtimes,
             get_local_modpacks,
@@ -1885,5 +1911,37 @@ mod tests {
         assert!(bad_id.is_err());
         let bad_profile = super::update_instance_jvm_settings("lk-test-no-such-pack".into(), Some("turbo".into())).await;
         assert_eq!(bad_profile, Err("INVALID_PROFILE".to_string()));
+    }
+
+    #[tokio::test]
+    async fn update_instance_java_settings_validates_before_touching_disk() {
+        let bad_id = super::update_instance_java_settings("../etc".into(), Some("temurin".into())).await;
+        assert!(bad_id.is_err());
+        let bad_value = super::update_instance_java_settings("lk-test-no-such-pack".into(), Some("graalvm".into())).await;
+        assert_eq!(bad_value, Err("INVALID_JAVA_DISTRIBUTION".to_string()));
+    }
+
+    #[test]
+    fn instance_java_distribution_round_trips_and_is_optional() {
+        let old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        assert_eq!(old.java_distribution, None);
+        // Not written when unset, so older launchers read the same file
+        assert!(serde_json::to_value(&old).unwrap().get("javaDistribution").is_none());
+
+        let mut with = old.clone();
+        with.java_distribution = Some("temurin".into());
+        let json = serde_json::to_value(&with).unwrap();
+        assert_eq!(json["javaDistribution"], "temurin");
+        let back: super::InstanceMetadata = serde_json::from_value(json).unwrap();
+        assert_eq!(back.java_distribution.as_deref(), Some("temurin"));
+    }
+
+    #[test]
+    fn regenerated_metadata_keeps_the_java_distribution() {
+        let mut old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        old.java_distribution = Some("temurin".into());
+        let mut new = regenerated(None);
+        crate::filesystem::carry_over_user_fields(&old, &mut new);
+        assert_eq!(new.java_distribution.as_deref(), Some("temurin"));
     }
 }

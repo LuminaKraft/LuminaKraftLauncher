@@ -360,6 +360,13 @@
       "busy": "Close the game and wait for downloads to finish first.",
       "failed": "Temurin could not be downloaded. The standard Java will be used."
     },
+    "javaDistributionInstance": {
+      "title": "Java for this modpack",
+      "desc": "Eclipse Temurin downloads the first time you play and is used from the next launch. If anything fails, the standard Java is used.",
+      "global": "Use global setting",
+      "mojang": "Standard Java (Mojang)",
+      "temurin": "Eclipse Temurin (newer)"
+    },
     "animationsEnabled": "Animations are enabled",
     "discordPresence": {
       "title": "Show activity on Discord",

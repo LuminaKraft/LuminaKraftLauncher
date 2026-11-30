@@ -92,6 +92,53 @@ impl Platform {
     }
 }
 
+/// Java distribution for one launch: the instance's choice ("mojang" | "temurin") wins;
+/// missing or "global" uses the global setting; anything unknown means Mojang's (today's).
+pub fn resolve_distribution(instance: Option<&str>, global: Option<&str>) -> &'static str {
+    let pick = |v: Option<&str>| match v {
+        Some("temurin") => Some("temurin"),
+        Some("mojang") => Some("mojang"),
+        _ => None,
+    };
+    pick(instance).or_else(|| pick(global)).unwrap_or("mojang")
+}
+
+/// Values the per-instance setting accepts. None / "global" = follow Settings.
+pub fn validate_instance_distribution(value: Option<&str>) -> Result<(), &'static str> {
+    match value {
+        None | Some("global") | Some("mojang") | Some("temurin") => Ok(()),
+        _ => Err("INVALID_JAVA_DISTRIBUTION"),
+    }
+}
+
+#[cfg(test)]
+mod distribution_tests {
+    use super::{resolve_distribution, validate_instance_distribution};
+
+    #[test]
+    fn instance_choice_wins_over_global() {
+        assert_eq!(resolve_distribution(Some("temurin"), Some("mojang")), "temurin");
+        assert_eq!(resolve_distribution(Some("mojang"), Some("temurin")), "mojang");
+    }
+
+    #[test]
+    fn missing_or_global_follows_settings() {
+        assert_eq!(resolve_distribution(None, Some("temurin")), "temurin");
+        assert_eq!(resolve_distribution(Some("global"), Some("temurin")), "temurin");
+        assert_eq!(resolve_distribution(None, None), "mojang");
+        assert_eq!(resolve_distribution(Some("global"), Some("graalvm")), "mojang");
+    }
+
+    #[test]
+    fn only_known_values_are_accepted_per_instance() {
+        for ok in [None, Some("global"), Some("mojang"), Some("temurin")] {
+            assert!(validate_instance_distribution(ok).is_ok(), "{ok:?}");
+        }
+        assert!(validate_instance_distribution(Some("graalvm")).is_err());
+        assert!(validate_instance_distribution(Some("")).is_err());
+    }
+}
+
 /// Which Temurin to use for the Java major Minecraft asks for, or `None` = keep Mojang's.
 /// Pure (design §3.4 and §3.6).
 pub fn temurin_major_for(java_major: u32, loader: &str, platform: Platform) -> Option<u32> {

@@ -473,6 +473,7 @@ pub fn create_instance_metadata(
         allow_custom_resourcepacks: Some(true),
         custom_protected_paths: None,
         jvm_profile: None,
+        java_distribution: None,
     }
 }
 
@@ -483,6 +484,7 @@ pub fn create_instance_metadata(
 /// updated modpack is picked up.
 pub fn carry_over_user_fields(old: &InstanceMetadata, new: &mut InstanceMetadata) {
     new.jvm_profile = old.jvm_profile.clone();
+    new.java_distribution = old.java_distribution.clone();
     // Remembered even when not in use, so the "custom" slider keeps its value
     if old.custom_ram.is_some() {
         new.custom_ram = old.custom_ram;

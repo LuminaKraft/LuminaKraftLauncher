@@ -355,6 +355,13 @@
       "busy": "Cierra el juego y espera a que terminen las descargas.",
       "failed": "No se pudo descargar Temurin. Se usará el Java estándar."
     },
+    "javaDistributionInstance": {
+      "title": "Java de este modpack",
+      "desc": "Eclipse Temurin se descarga la primera vez que juegas y se usa desde el siguiente lanzamiento. Si algo falla, se usa el Java estándar.",
+      "global": "Usar el ajuste global",
+      "mojang": "Java estándar (Mojang)",
+      "temurin": "Eclipse Temurin (más reciente)"
+    },
     "animationsEnabled": "Las animaciones están habilitadas",
     "discordPresence": {
       "title": "Mostrar actividad en Discord",

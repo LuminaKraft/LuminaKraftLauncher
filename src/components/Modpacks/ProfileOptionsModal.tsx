@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
 import { useLauncher } from '../../contexts/LauncherContext';
 import { JVM_PROFILES } from '../../utils/jvmProfile';
+import { INSTANCE_JAVA_DISTRIBUTIONS, instanceJavaDistribution, type InstanceJavaDistribution } from '../../utils/javaRuntime';
 
 interface ProfileOptionsModalProps {
   modpackId: string;
@@ -24,6 +25,7 @@ interface ProfileOptionsModalProps {
     custom_protected_paths?: string[];
     category?: string;
     jvmProfile?: string; // 'global' (or missing) | JvmProfile
+    javaDistribution?: string; // 'global' (or missing) | 'mojang' | 'temurin'
   };
 }
 
@@ -54,6 +56,8 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
   );
   const savedJvmProfile = metadata?.jvmProfile ?? 'global';
   const [jvmProfile, setJvmProfile] = useState<string>(savedJvmProfile);
+  const savedJavaDistribution = instanceJavaDistribution(metadata?.javaDistribution);
+  const [javaDistribution, setJavaDistribution] = useState<InstanceJavaDistribution>(savedJavaDistribution);
   const [isSaving, setIsSaving] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
@@ -149,6 +153,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
       setAllowCustomMods(metadata.allow_custom_mods ?? true);
       setAllowCustomResourcepacks(metadata.allow_custom_resourcepacks ?? true);
       setJvmProfile(metadata.jvmProfile ?? 'global');
+      setJavaDistribution(instanceJavaDistribution(metadata.javaDistribution));
     }
   }, [metadata, userSettings.allocatedRam]);
 
@@ -298,6 +303,14 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
       // Java profile: only written when the player changed it
       if (jvmProfile !== savedJvmProfile) {
         await invoke('update_instance_jvm_settings', { modpackId, jvmProfile });
+      }
+
+      // Java distribution: also only when changed ("global" is stored as missing)
+      if (javaDistribution !== savedJavaDistribution) {
+        await invoke('update_instance_java_settings', {
+          modpackId,
+          javaDistribution: javaDistribution === 'global' ? null : javaDistribution,
+        });
       }
 
       toast.success(t('settings.saved'));
@@ -744,6 +757,26 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
               {JVM_PROFILES.map((profile) => (
                 <option key={profile} value={profile} className="bg-dark-800 text-white">
                   {t(`settings.jvmProfile.${profile}`)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Java distribution for this instance */}
+          <div className="mt-4">
+            <label htmlFor="java-distribution-instance" className="block text-white font-medium mb-1">
+              {t('settings.javaDistributionInstance.title')}
+            </label>
+            <p className="text-dark-400 text-xs mb-2">{t('settings.javaDistributionInstance.desc')}</p>
+            <select
+              id="java-distribution-instance"
+              value={javaDistribution}
+              onChange={(e) => setJavaDistribution(instanceJavaDistribution(e.target.value))}
+              className="input-field w-full cursor-pointer"
+            >
+              {INSTANCE_JAVA_DISTRIBUTIONS.map((value) => (
+                <option key={value} value={value} className="bg-dark-800 text-white">
+                  {t(`settings.javaDistributionInstance.${value}`)}
                 </option>
               ))}
             </select>

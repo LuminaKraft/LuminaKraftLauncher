@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { listen } from '@tauri-apps/api/event';
 import {
   describeInstalled,
+  INSTANCE_JAVA_DISTRIBUTIONS,
+  instanceJavaDistribution,
   listenJavaRuntimeFailed,
   progressPercent,
   resetJavaRuntimeFailureNotice,
@@ -73,5 +75,24 @@ describe('Java runtime i18n', () => {
     // The section title reuses the existing "Java" key
     expect(en.settings.java).toBe('Java');
     expect(es.settings.java).toBe('Java');
+  });
+});
+
+describe('per-modpack Java distribution', () => {
+  it('shows missing or unknown values as "global"', () => {
+    expect(instanceJavaDistribution(undefined)).toBe('global');
+    expect(instanceJavaDistribution(null)).toBe('global');
+    expect(instanceJavaDistribution('graalvm')).toBe('global');
+    expect(instanceJavaDistribution('temurin')).toBe('temurin');
+    expect(instanceJavaDistribution('mojang')).toBe('mojang');
+  });
+
+  it('has a label in English and Spanish for every choice', () => {
+    for (const locale of [en, es]) {
+      const keys = (locale.settings as Record<string, unknown>).javaDistributionInstance as Record<string, string>;
+      for (const key of [...INSTANCE_JAVA_DISTRIBUTIONS, 'title', 'desc']) {
+        expect(keys[key], key).toBeTruthy();
+      }
+    }
   });
 });

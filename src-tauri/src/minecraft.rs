@@ -694,13 +694,13 @@ async fn apply_launch_tweaks<T: Loader>(
     memory_mb: u32,
     temurin_root: &Path,
 ) -> LaunchPlan {
-    let instance_profile = filesystem::get_instance_metadata(modpack_id)
-        .await
-        .ok()
-        .flatten()
-        .and_then(|m| m.jvm_profile);
-    let profile = jvm_flags::resolve_profile(instance_profile.as_deref(), settings.jvm_profile.as_deref());
-    let distribution = settings.java_distribution.as_deref().unwrap_or("mojang");
+    let instance = filesystem::get_instance_metadata(modpack_id).await.ok().flatten();
+    let instance_profile = instance.as_ref().and_then(|m| m.jvm_profile.as_deref());
+    let profile = jvm_flags::resolve_profile(instance_profile, settings.jvm_profile.as_deref());
+    let distribution = java_runtime::resolve_distribution(
+        instance.as_ref().and_then(|m| m.java_distribution.as_deref()),
+        settings.java_distribution.as_deref(),
+    );
     if profile == JvmProfile::Off && distribution != "temurin" {
         println!("☕ Standard Java, Java profile off (no extra JVM arguments)");
         return LaunchPlan::unchanged();
