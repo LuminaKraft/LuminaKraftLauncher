@@ -245,6 +245,10 @@ npm run tauri build
 
 ## 📋 Development
 
+> **Zero-config backend:** `npm run dev` / `tauri dev` use `.env.development`, which points to a **local** Supabase.
+> In `LuminaKraftLauncher-Backend` run `supabase start` first (needs Docker). No keys or production access needed.
+> To use another backend, create `.env.local` (git-ignored, overrides the defaults).
+
 ### Local Development
 ```bash
 # Install dependencies
