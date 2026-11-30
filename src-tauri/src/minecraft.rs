@@ -438,28 +438,7 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
     // Priority: instance RAM allocation > global settings
     let memory_mb = {
         let instance_metadata = filesystem::get_instance_metadata(&modpack.id).await.ok().flatten();
-        
-        if let Some(ref metadata) = instance_metadata {
-            let ram_allocation = metadata.ram_allocation.as_deref().unwrap_or("global");
-            
-            match ram_allocation {
-                "recommended" => {
-                    // Use recommended RAM from manifest
-                    metadata.recommended_ram.unwrap_or(settings.allocated_ram).max(512)
-                },
-                "custom" => {
-                    // Use custom RAM set by user
-                    metadata.custom_ram.unwrap_or(settings.allocated_ram).max(512)
-                },
-                _ => {
-                    // "global" or unknown - use global settings
-                    settings.allocated_ram.max(512)
-                }
-            }
-        } else {
-            // No metadata found - use global settings
-            settings.allocated_ram.max(512)
-        }
+        effective_ram_mb(instance_metadata.as_ref(), settings.allocated_ram)
     };
     println!("Configuring memory: {}MB ({}GB)", memory_mb, memory_mb / 1024);
 
@@ -626,6 +605,27 @@ async fn required_java<T: Loader>(config: &Config<T>) -> Option<JavaRequirement>
     parse_java_requirement(&text)
 }
 
+/// RAM (MB) the game starts with: the instance's choice, else the global setting.
+/// A missing `ram_allocation` (old instances) means "recommended" when the modpack
+/// has a recommended RAM, the same rule the frontend uses (ProfileOptionsModal).
+pub fn effective_ram_mb(metadata: Option<&crate::InstanceMetadata>, global_mb: u32) -> u32 {
+    let Some(metadata) = metadata else {
+        return global_mb.max(512);
+    };
+    let mode = metadata.ram_allocation.as_deref().unwrap_or(if metadata.recommended_ram.is_some() {
+        "recommended"
+    } else {
+        "global"
+    });
+    match mode {
+        "recommended" => metadata.recommended_ram.unwrap_or(global_mb),
+        "custom" => metadata.custom_ram.unwrap_or(global_mb),
+        // "global" or unknown
+        _ => global_mb,
+    }
+    .max(512)
+}
+
 /// What `apply_launch_tweaks` will do. Pure, so it can be tested without disk or Java.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchPlan {
@@ -789,6 +789,39 @@ async fn apply_launch_tweaks<T: Loader>(
 mod launch_tweak_tests {
     use super::*;
     use java_runtime::{Arch, Os, Platform};
+
+    fn ram_meta(mode: Option<&str>, recommended: Option<u32>, custom: Option<u32>) -> crate::InstanceMetadata {
+        let mut m = filesystem::create_instance_metadata(
+            "pack".into(), "Pack".into(), "1.0.0".into(), "forge".into(), "47.3.0".into(), "1.20.1".into(),
+        );
+        m.ram_allocation = mode.map(str::to_string);
+        m.recommended_ram = recommended;
+        m.custom_ram = custom;
+        m
+    }
+
+    #[test]
+    fn ram_follows_the_instance_choice() {
+        assert_eq!(effective_ram_mb(Some(&ram_meta(Some("recommended"), Some(6144), None)), 4096), 6144);
+        assert_eq!(effective_ram_mb(Some(&ram_meta(Some("custom"), Some(6144), Some(8192))), 4096), 8192);
+        assert_eq!(effective_ram_mb(Some(&ram_meta(Some("global"), Some(6144), Some(8192))), 4096), 4096);
+        assert_eq!(effective_ram_mb(Some(&ram_meta(Some("curseforge"), Some(6144), None)), 4096), 4096);
+        assert_eq!(effective_ram_mb(None, 4096), 4096);
+    }
+
+    #[test]
+    fn missing_ram_choice_means_recommended_like_the_frontend() {
+        assert_eq!(effective_ram_mb(Some(&ram_meta(None, Some(6144), None)), 4096), 6144);
+        assert_eq!(effective_ram_mb(Some(&ram_meta(None, None, None)), 4096), 4096);
+    }
+
+    #[test]
+    fn ram_never_goes_below_512_mb() {
+        assert_eq!(effective_ram_mb(Some(&ram_meta(Some("custom"), None, Some(100))), 4096), 512);
+        assert_eq!(effective_ram_mb(None, 0), 512);
+        // "custom" without a value falls back to the global setting
+        assert_eq!(effective_ram_mb(Some(&ram_meta(Some("custom"), None, None)), 3072), 3072);
+    }
 
     #[test]
     fn reads_java_requirement_from_version_json() {

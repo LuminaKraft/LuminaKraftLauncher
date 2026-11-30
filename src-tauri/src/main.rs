@@ -1811,9 +1811,56 @@ mod tests {
         );
         crate::filesystem::carry_over_user_fields(&old, &mut new);
         assert_eq!(new.jvm_profile.as_deref(), Some("high"));
-        // RAM keeps today's behaviour (open question 9.2.5): not carried over
+        // The old instance had "custom" 6144 MB: kept after update/repair
+        assert_eq!(new.ram_allocation.as_deref(), Some("custom"));
+        assert_eq!(new.custom_ram, Some(6144));
+    }
+
+    fn regenerated(recommended: Option<u32>) -> super::InstanceMetadata {
+        let mut new = crate::filesystem::create_instance_metadata(
+            "pack".into(), "Pack".into(), "1.1.0".into(), "forge".into(), "47.3.0".into(), "1.20.1".into(),
+        );
+        // Same default the installer writes (launcher.rs)
+        new.recommended_ram = recommended;
+        new.ram_allocation = Some(if recommended.is_some() { "recommended" } else { "global" }.to_string());
+        new
+    }
+
+    #[test]
+    fn regenerated_metadata_keeps_global_ram() {
+        let mut old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        old.ram_allocation = Some("global".into());
+        let mut new = regenerated(Some(8192));
+        crate::filesystem::carry_over_user_fields(&old, &mut new);
+        assert_eq!(new.ram_allocation.as_deref(), Some("global"));
+        // The custom value is remembered for the slider even when not in use
+        assert_eq!(new.custom_ram, Some(6144));
+    }
+
+    #[test]
+    fn regenerated_metadata_takes_the_new_recommended_ram() {
+        let mut old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        old.ram_allocation = Some("recommended".into());
+        old.custom_ram = None;
+        let mut new = regenerated(Some(8192));
+        crate::filesystem::carry_over_user_fields(&old, &mut new);
+        assert_eq!(new.ram_allocation.as_deref(), Some("recommended"));
+        assert_eq!(new.recommended_ram, Some(8192));
+
+        // Recommended RAM gone from the new version: the installer default (global) stays
+        let mut new = regenerated(None);
+        crate::filesystem::carry_over_user_fields(&old, &mut new);
         assert_eq!(new.ram_allocation.as_deref(), Some("global"));
         assert_eq!(new.custom_ram, None);
+    }
+
+    #[test]
+    fn custom_ram_without_a_value_is_not_carried_over() {
+        let mut old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        old.custom_ram = None; // "custom" but no value: would silently mean global
+        let mut new = regenerated(Some(8192));
+        crate::filesystem::carry_over_user_fields(&old, &mut new);
+        assert_eq!(new.ram_allocation.as_deref(), Some("recommended"));
     }
 
     #[test]

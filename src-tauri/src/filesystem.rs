@@ -478,9 +478,20 @@ pub fn create_instance_metadata(
 
 /// Copies the choices the player made on an instance into its regenerated metadata
 /// (install, update and repair rebuild instance.json from the modpack).
-/// Only the Java profile for now; RAM keeps its current behaviour.
+/// RAM: "custom" and "global" were chosen by the player and are kept; "recommended"
+/// (or a missing value) takes the new default, so a new recommended RAM from the
+/// updated modpack is picked up.
 pub fn carry_over_user_fields(old: &InstanceMetadata, new: &mut InstanceMetadata) {
     new.jvm_profile = old.jvm_profile.clone();
+    // Remembered even when not in use, so the "custom" slider keeps its value
+    if old.custom_ram.is_some() {
+        new.custom_ram = old.custom_ram;
+    }
+    match old.ram_allocation.as_deref() {
+        Some("custom") if old.custom_ram.is_some() => new.ram_allocation = Some("custom".to_string()),
+        Some("global") => new.ram_allocation = Some("global".to_string()),
+        _ => {}
+    }
 }
 
 /// Check if an instance exists
