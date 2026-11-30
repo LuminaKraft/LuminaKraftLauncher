@@ -20,6 +20,7 @@ import { readFile } from '@tauri-apps/plugin-fs';
 import { IntegrityError } from './IntegrityError';
 import toast from 'react-hot-toast';
 import { automaticRamMb, ramExceedsSystem } from '../utils/ram';
+import { concurrencySetting, MAX_CONCURRENT_DOWNLOADS, MAX_CONCURRENT_WRITES } from '../utils/concurrency';
 
 /**
  * Cache TTL constants in milliseconds
@@ -881,7 +882,9 @@ class LauncherService {
       supabaseAccessToken: supabaseAccessToken,
       supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY,
       enablePrereleases: settings.enablePrereleases || false,
-      enableAnimations: settings.enableAnimations || true,
+      enableAnimations: settings.enableAnimations ?? true,
+      maxConcurrentDownloads: concurrencySetting(settings.maxConcurrentDownloads, MAX_CONCURRENT_DOWNLOADS),
+      maxConcurrentWrites: concurrencySetting(settings.maxConcurrentWrites, MAX_CONCURRENT_WRITES),
       jvmProfile: settings.jvmProfile ?? null,
       javaDistribution: settings.javaDistribution ?? null,
     };
