@@ -1426,6 +1426,9 @@
     "openFolder": "Abrir Carpeta",
     "needHelp": "¿Necesitas más ayuda?",
     "openTicket": "Abre un ticket en Discord",
+    "jvmProfileOff": "Volver a Desactivado",
+    "jvmProfileOffDone": "Perfil de Java desactivado en este modpack",
+    "jvmProfileOffFailed": "No se pudo cambiar el perfil de Java. Cámbialo en las opciones del modpack.",
     "eocd": {
       "title": "Descarga Corrupta",
       "solution": "El archivo descargado está corrupto o incompleto.\n\n1. Haz clic en 'Reintentar' para volver a descargar\n2. Asegúrate de tener una conexión a internet estable\n3. Si el problema persiste, elimina el modpack y vuelve a intentarlo"

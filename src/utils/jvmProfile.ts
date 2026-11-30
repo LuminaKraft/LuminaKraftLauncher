@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { JvmProfile } from '../types/launcher';
 
@@ -38,4 +39,12 @@ export function listenJvmProfileFallback(
     ].filter(Boolean).join('\n');
     onFallback(details);
   });
+}
+
+/**
+ * "Back to Off" from the incompatible-profile dialog: turns the Java profile off for
+ * this modpack only (other modpacks and the global setting are untouched).
+ */
+export function turnOffInstanceJvmProfile(modpackId: string): Promise<void> {
+  return invoke('update_instance_jvm_settings', { modpackId, jvmProfile: 'off' });
 }

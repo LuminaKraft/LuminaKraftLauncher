@@ -49,7 +49,7 @@ import { updateService } from '../services/updateService';
 import { matchKnownError, initKnownErrors, type KnownError } from '../utils/knownErrors';
 import { showMenuPresence, showPlayingPresence, clearPresence } from '../services/discordPresence';
 import { shouldRunPeriodicRefresh } from '../utils/periodicRefresh';
-import { listenJvmProfileFallback } from '../utils/jvmProfile';
+import { listenJvmProfileFallback, turnOffInstanceJvmProfile } from '../utils/jvmProfile';
 import { createProgressThrottle } from '../utils/progressThrottle';
 import { listenJavaRuntimeFailed } from '../utils/javaRuntime';
 
@@ -281,6 +281,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     modpackId: string;
     knownError: KnownError | null;
     originalError: string;
+    /** Extra fix button shown in the dialog */
+    action?: 'jvm_profile_off';
   }>({ isOpen: false, modpackId: '', knownError: null, originalError: '' });
   const refreshDataRef = useRef<(() => Promise<void>) | null>(null);
   const launcherService = LauncherService.getInstance();
@@ -1325,7 +1327,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
             unlistenJvmFallback = await listenJvmProfileFallback(modpackId, (details) => {
               const knownError = matchKnownError('crash_cause:jvm_args');
               if (knownError) {
-                setKnownErrorDialog({ isOpen: true, modpackId, knownError, originalError: details });
+                setKnownErrorDialog({ isOpen: true, modpackId, knownError, originalError: details, action: 'jvm_profile_off' });
               }
             });
           } catch (err) {
@@ -2076,6 +2078,16 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         }}
         knownError={knownErrorDialog.knownError!}
         modpackId={knownErrorDialog.modpackId}
+        extraAction={knownErrorDialog.action === 'jvm_profile_off' && knownErrorDialog.modpackId
+          ? {
+            label: t('knownErrors.jvmProfileOff'),
+            onClick: () => {
+              turnOffInstanceJvmProfile(knownErrorDialog.modpackId)
+                .then(() => toast.success(t('knownErrors.jvmProfileOffDone')))
+                .catch(() => toast.error(t('knownErrors.jvmProfileOffFailed')));
+            },
+          }
+          : undefined}
         originalError={knownErrorDialog.originalError}
       />
     </LauncherContext.Provider>

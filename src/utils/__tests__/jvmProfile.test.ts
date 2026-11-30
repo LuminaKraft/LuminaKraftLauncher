@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { listenJvmProfileFallback, resetJvmProfileFallbackNotices, JVM_PROFILES } from '../jvmProfile';
+import { listenJvmProfileFallback, resetJvmProfileFallbackNotices, JVM_PROFILES, turnOffInstanceJvmProfile } from '../jvmProfile';
 import { matchKnownError } from '../knownErrors';
 import en from '../../locales/en/common.json';
 import es from '../../locales/es/common.json';
@@ -75,5 +76,13 @@ describe('Java profile i18n', () => {
       }
     }
     expect(JVM_PROFILES).toEqual(['off', 'low', 'balanced', 'high']);
+  });
+});
+
+describe('turnOffInstanceJvmProfile', () => {
+  it('turns the profile off only for that modpack', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(undefined);
+    await turnOffInstanceJvmProfile('pack-a');
+    expect(invoke).toHaveBeenCalledWith('update_instance_jvm_settings', { modpackId: 'pack-a', jvmProfile: 'off' });
   });
 });

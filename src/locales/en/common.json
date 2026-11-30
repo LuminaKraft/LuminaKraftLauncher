@@ -1428,6 +1428,9 @@
     "openFolder": "Open Folder",
     "needHelp": "Need more help?",
     "openTicket": "Open a ticket on Discord",
+    "jvmProfileOff": "Back to Off",
+    "jvmProfileOffDone": "Java profile turned off for this modpack",
+    "jvmProfileOffFailed": "Could not change the Java profile. Change it in the modpack options.",
     "eocd": {
       "title": "Corrupted Download",
       "solution": "The downloaded file is corrupted or incomplete.\n\n1. Click 'Retry' to download again\n2. Make sure you have a stable internet connection\n3. If the problem persists, delete the modpack and try again"

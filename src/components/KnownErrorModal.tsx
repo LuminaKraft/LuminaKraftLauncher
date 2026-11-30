@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Wrench, FolderOpen, X, ExternalLink } from 'lucide-react';
+import { AlertTriangle, Wrench, FolderOpen, X, ExternalLink, RotateCcw } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import type { KnownError } from '../utils/knownErrors';
 import LauncherService from '../services/launcherService';
@@ -14,6 +14,8 @@ interface KnownErrorModalProps {
     knownError: KnownError;
     modpackId?: string;
     originalError?: string;
+    /** One extra fix button for this error (e.g. turn the Java profile off). Closes the dialog. */
+    extraAction?: { label: string; onClick: () => void };
 }
 
 export function KnownErrorModal({
@@ -23,6 +25,7 @@ export function KnownErrorModal({
     knownError,
     modpackId,
     originalError,
+    extraAction,
 }: KnownErrorModalProps) {
     const { t, i18n } = useTranslation();
 
@@ -124,6 +127,19 @@ export function KnownErrorModal({
 
                 {/* Actions */}
                 <div className="px-6 py-4 bg-dark-900/50 border-t border-dark-600 flex gap-3">
+                    {extraAction && (
+                        <button
+                            onClick={() => {
+                                extraAction.onClick();
+                                onClose();
+                            }}
+                            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-sm font-medium transition-colors"
+                        >
+                            <RotateCcw className="w-4 h-4" />
+                            {extraAction.label}
+                        </button>
+                    )}
+
                     {knownError.canRetry && onRepair && (
                         <button
                             onClick={() => {
