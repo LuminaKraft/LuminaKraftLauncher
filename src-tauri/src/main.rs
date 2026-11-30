@@ -903,10 +903,7 @@ async fn check_curseforge_modpack(modpack_url: String) -> Result<bool, String> {
     
     match utils::downloader::download_file(&modpack_url, &temp_file).await {
         Ok(_) => {
-            let is_curseforge = match lyceris::util::extract::read_file_from_jar(&temp_file, "manifest.json") {
-                Ok(_) => true,
-                Err(_) => false,
-            };
+            let is_curseforge = lyceris::util::extract::read_file_from_jar(&temp_file, "manifest.json").is_ok();
             
             if temp_file.exists() {
                 let _ = fs::remove_file(&temp_file);
@@ -1407,10 +1404,7 @@ fn parse_progress_line(message: &str) -> Option<String> {
     if !message.starts_with("Progress:") {
         return Some("Installing...".to_string());
     }
-    
-    // Change "Progress:" to "Progress:"
-    let message = message.replacen("Progress:", "Progress:", 1);
-    
+
     // Example: "Progress: 3835/3855 - Java (99.48119%)"
     if let Some(dash_pos) = message.find(" - ") {
         let progress_part = &message[9..dash_pos].trim(); // Quitar "Progreso: "

@@ -1,5 +1,5 @@
 use anyhow::{Result, anyhow, Context};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::fs;
 use super::types::{
     ModrinthManifest, 
@@ -11,7 +11,7 @@ use super::types::{
 };
 
 /// Read manifest from extracted Modrinth modpack directory
-pub fn read_manifest(temp_dir: &PathBuf) -> Result<ModrinthManifest> {
+pub fn read_manifest(temp_dir: &Path) -> Result<ModrinthManifest> {
     let manifest_path = temp_dir.join("modrinth.index.json");
     if !manifest_path.exists() {
         return Err(anyhow!("INVALID_MODPACK: modrinth.index.json not found in the modpack"));
@@ -65,8 +65,8 @@ pub fn get_minecraft_version(manifest: &ModrinthManifest) -> Result<String> {
 /// Process overrides from the Modrinth modpack
 /// Modrinth uses "overrides" and "client-overrides" folders
 pub fn process_overrides<F>(
-    temp_dir: &PathBuf, 
-    instance_dir: &PathBuf,
+    temp_dir: &Path, 
+    instance_dir: &Path,
     emit_progress: F
 ) -> Result<()> 
 where
@@ -154,7 +154,7 @@ fn copy_dir_recursively(src: &Path, dst: &Path) -> Result<()> {
 
 /// Get relative paths from overrides/ and client-overrides/ recursively
 /// NOTE: Always uses forward slashes for cross-platform consistency
-pub fn get_override_relative_paths(temp_dir: &PathBuf) -> std::collections::HashSet<String> {
+pub fn get_override_relative_paths(temp_dir: &Path) -> std::collections::HashSet<String> {
     use walkdir::WalkDir;
     let mut paths = std::collections::HashSet::new();
     

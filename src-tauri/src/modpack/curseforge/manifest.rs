@@ -1,12 +1,12 @@
 use anyhow::{Result, anyhow, Context};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::fs;
 use super::types::CurseForgeManifest;
 
 
 
 /// Read manifest from extracted directory
-pub fn read_manifest(temp_dir: &PathBuf) -> Result<CurseForgeManifest> {
+pub fn read_manifest(temp_dir: &Path) -> Result<CurseForgeManifest> {
     let manifest_path = temp_dir.join("manifest.json");
     if !manifest_path.exists() {
         return Err(anyhow!("INVALID_MODPACK: manifest.json not found in the modpack"));
@@ -53,8 +53,8 @@ fn parse_loader_id(loader_id: &str) -> Result<(String, String)> {
 /// Process overrides from the manifest
 pub fn process_overrides<F>(
     manifest: &CurseForgeManifest, 
-    temp_dir: &PathBuf, 
-    instance_dir: &PathBuf,
+    temp_dir: &Path, 
+    instance_dir: &Path,
     emit_progress: F
 ) -> Result<()> 
 where
@@ -136,7 +136,7 @@ fn copy_dir_recursively(src: &Path, dst: &Path) -> Result<()> {
 
 /// Get relative paths from the overrides folder recursively
 /// NOTE: Always uses forward slashes for cross-platform consistency
-pub fn get_override_relative_paths(_manifest: &CurseForgeManifest, temp_dir: &PathBuf) -> std::collections::HashSet<String> {
+pub fn get_override_relative_paths(_manifest: &CurseForgeManifest, temp_dir: &Path) -> std::collections::HashSet<String> {
     use walkdir::WalkDir;
     let mut paths = std::collections::HashSet::new();
     let overrides_dir = temp_dir.join("overrides"); // Standard CurseForge overrides folder

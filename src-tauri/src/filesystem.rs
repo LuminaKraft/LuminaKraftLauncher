@@ -265,15 +265,15 @@ pub async fn delete_instance(modpack_id: &str) -> Result<()> {
             // Try to provide more specific error information for macOS
             match error_kind {
                 std::io::ErrorKind::PermissionDenied => {
-                    return Err(anyhow!("Permission denied: Cannot delete modpack files. Please check that the launcher has proper permissions or try running as administrator."));
+                    Err(anyhow!("Permission denied: Cannot delete modpack files. Please check that the launcher has proper permissions or try running as administrator."))
                 },
                 std::io::ErrorKind::NotFound => {
                     // Directory was already deleted, consider this success
                     println!("Directory was already deleted during removal process");
-                    return Ok(());
+                    Ok(())
                 },
                 _ => {
-                    return Err(anyhow!("{}", error_msg));
+                    Err(anyhow!("{}", error_msg))
                 }
             }
         }
@@ -725,7 +725,7 @@ pub async fn create_modpack_with_overrides(
 
         output_zip.start_file(&zip_path, options)?;
 
-        let mut file = fs::File::open(&file_path)?;
+        let mut file = fs::File::open(file_path)?;
         std::io::copy(&mut file, &mut output_zip)?;
     }
 

@@ -207,9 +207,6 @@ impl InstanceDirectories {
         self.instance_dir.join("config")
     }
 
-    /// Get the overrides directory for this instance
-
-
     /// Get the saves directory for this instance
     pub fn saves_dir(&self) -> PathBuf {
         self.instance_dir.join("saves")

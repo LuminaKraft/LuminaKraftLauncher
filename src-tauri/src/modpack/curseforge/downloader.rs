@@ -1,5 +1,5 @@
 use anyhow::Result;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::fs;
 use reqwest::Client;
 use lyceris::util::hash::calculate_sha1;
@@ -27,7 +27,7 @@ where P: Fn(usize, usize) + Send + Sync
     let mut all_file_infos = Vec::new();
     let mut last_error = None;
     
-    let total_batches = (file_ids.len() + BATCH_SIZE - 1) / BATCH_SIZE;
+    let total_batches = file_ids.len().div_ceil(BATCH_SIZE);
     
     for (batch_idx, chunk) in file_ids.chunks(BATCH_SIZE).enumerate() {
         let current_batch = batch_idx + 1;
@@ -162,7 +162,7 @@ where P: Fn(usize, usize) + Send + Sync
     }
     
     // Check if we got any successful responses
-    if all_file_infos.is_empty() && file_ids.len() > 0 {
+    if all_file_infos.is_empty() && !file_ids.is_empty() {
         // No file info retrieved and we expected some - this is an error
         if let Some(error) = last_error {
             return Err(error);
@@ -233,9 +233,10 @@ pub fn verify_file_hash(file_path: &PathBuf, expected_hashes: &[FileHash]) -> bo
 /// Progress ranges from start_percentage to end_percentage proportionally
 /// override_filenames: Set of filenames present in the modpack's overrides folder
 ///                     These files will NOT be marked as failed even if they have no download URL
+#[allow(clippy::too_many_arguments)]
 pub async fn download_mods_with_failed_tracking<F>(
     manifest: &CurseForgeManifest, 
-    instance_dir: &PathBuf,
+    instance_dir: &Path,
     emit_progress: F,
     start_percentage: f32,
     end_percentage: f32,
@@ -329,7 +330,7 @@ where
     let download_tasks: Vec<_> = all_file_infos.iter().map(|file_info| {
         let emit = emit_progress.clone();
         let mods_dir = mods_dir.clone();
-        let instance_dir = instance_dir.clone();
+        let instance_dir = instance_dir.to_path_buf();
         let failed_mods = failed_mods.clone();
         let completed_count = completed_count.clone();
         let override_filenames = override_filenames.clone();
@@ -516,9 +517,10 @@ where
 /// Download mods with progress tracking and return expected filenames for cleanup
 /// This wraps download_mods_with_failed_tracking and also returns the set of expected filenames
 /// override_filenames: Set of filenames present in the modpack's overrides folder
+#[allow(clippy::too_many_arguments)]
 pub async fn download_mods_with_filenames<F>(
     manifest: &CurseForgeManifest, 
-    instance_dir: &PathBuf,
+    instance_dir: &Path,
     emit_progress: F,
     start_percentage: f32,
     end_percentage: f32,

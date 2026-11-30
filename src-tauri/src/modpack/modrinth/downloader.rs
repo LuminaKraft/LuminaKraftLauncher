@@ -1,5 +1,5 @@
 use anyhow::Result;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::fs;
 use reqwest::Client;
 use lyceris::util::hash::calculate_sha1;
@@ -9,7 +9,7 @@ use super::types::{ModrinthManifest, ModrinthFile, ModrinthVersion};
 /// Unlike CurseForge, Modrinth provides direct download URLs in the manifest
 pub async fn download_files_with_failed_tracking<F>(
     manifest: &ModrinthManifest, 
-    instance_dir: &PathBuf,
+    instance_dir: &Path,
     emit_progress: F,
     start_percentage: f32,
     end_percentage: f32,
@@ -33,12 +33,7 @@ where
             // 3. Client is not "unsupported"
             match &f.env {
                 None => true,
-                Some(env) => {
-                    match env.client.as_deref() {
-                        Some("unsupported") => false,
-                        _ => true,
-                    }
-                }
+                Some(env) => !matches!(env.client.as_deref(), Some("unsupported")),
             }
         })
         .cloned()
@@ -66,7 +61,7 @@ where
     // Prepare download tasks
     let download_tasks: Vec<_> = client_files.into_iter().map(|file| {
         let emit = emit_progress.clone();
-        let instance_dir = instance_dir.clone();
+        let instance_dir = instance_dir.to_path_buf();
         let failed_files = failed_files.clone();
         let expected_filenames = expected_filenames.clone();
         let override_filenames = override_filenames.clone();
@@ -78,7 +73,7 @@ where
             let _permit = download_semaphore.acquire().await.ok()?;
             
             // Extract filename from path
-            let filename = file.path.split('/').last().unwrap_or(&file.path).to_string();
+            let filename = file.path.split('/').next_back().unwrap_or(&file.path).to_string();
             
             // Add to expected filenames
             {

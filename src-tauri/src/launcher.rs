@@ -5,7 +5,6 @@ use crate::utils::cleanup_temp_file;
 use std::collections::HashSet;
 use anyhow::{Result, anyhow};
 
-use serde_json;
 
 /// Validate modpack configuration before installation
 pub fn validate_modpack(modpack: &Modpack) -> Result<()> {
@@ -15,8 +14,8 @@ pub fn validate_modpack(modpack: &Modpack) -> Result<()> {
     }
     
     // Check if Minecraft version is supported for the mod loader
-    if !modpack.modloader.is_empty() {
-        if !minecraft::is_version_supported(&modpack.minecraft_version, &modpack.modloader) {
+    if !modpack.modloader.is_empty()
+        && !minecraft::is_version_supported(&modpack.minecraft_version, &modpack.modloader) {
             return Err(anyhow!(
                 "Minecraft version {} is not supported for {} (minimum version: {})",
                 modpack.minecraft_version,
@@ -24,7 +23,6 @@ pub fn validate_modpack(modpack: &Modpack) -> Result<()> {
                 minecraft::get_min_forge_version()
             ));
         }
-    }
     
     // Validate that required fields are not empty
     if modpack.id.is_empty() {
@@ -472,15 +470,9 @@ where
         };
 
         // Check if it's a CurseForge modpack (manifest.json) or Modrinth modpack (modrinth.index.json)
-        let is_modrinth_modpack = match lyceris::util::extract::read_file_from_jar(&temp_zip_path, "modrinth.index.json") {
-            Ok(_) => true,
-            Err(_) => false,
-        };
+        let is_modrinth_modpack = lyceris::util::extract::read_file_from_jar(&temp_zip_path, "modrinth.index.json").is_ok();
         
-        let is_curseforge_modpack = match lyceris::util::extract::read_file_from_jar(&temp_zip_path, "manifest.json") {
-            Ok(_) => true,
-            Err(_) => false,
-        };
+        let is_curseforge_modpack = lyceris::util::extract::read_file_from_jar(&temp_zip_path, "manifest.json").is_ok();
 
         let result_failed_mods = if is_modrinth_modpack {
             // Process as Modrinth modpack (.mrpack)
