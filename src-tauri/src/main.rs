@@ -920,6 +920,7 @@ async fn check_curseforge_modpack(modpack_url: String) -> Result<bool, String> {
 
 #[tauri::command]
 async fn read_instance_log(modpack_id: String) -> Result<String, String> {
+    validate_modpack_id(&modpack_id)?;
     let instance_dir = filesystem::get_instance_dir(&modpack_id)
         .map_err(|e| format!("Failed to get instance directory: {}", e))?;
 
@@ -937,6 +938,7 @@ async fn read_instance_log(modpack_id: String) -> Result<String, String> {
 
 #[tauri::command]
 async fn get_instance_file_paths(modpack_id: String) -> Result<Vec<String>, String> {
+    validate_modpack_id(&modpack_id)?;
     let instance_dir = filesystem::get_instance_dir(&modpack_id)
         .map_err(|_| "Instance not found".to_string())?;
 
@@ -1756,6 +1758,16 @@ mod tests {
         assert!(validate_modpack_id("").is_err());
         assert!(validate_modpack_id(".hidden").is_err());
         assert!(validate_modpack_id("foo\0bar").is_err());
+    }
+
+    #[tokio::test]
+    async fn instance_log_and_file_list_reject_unsafe_ids() {
+        for id in ["..", "../etc", "foo/bar", "foo\\bar", ""] {
+            let err = super::read_instance_log(id.to_string()).await.unwrap_err();
+            assert!(err.starts_with("Invalid modpack_id"), "{id:?}: {err}");
+            let err = super::get_instance_file_paths(id.to_string()).await.unwrap_err();
+            assert!(err.starts_with("Invalid modpack_id"), "{id:?}: {err}");
+        }
     }
 
     #[tokio::test]
