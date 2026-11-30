@@ -11,6 +11,15 @@ Tauri 2 + React 19 desktop launcher for Minecraft modpacks. Manages installation
 - **Integrations**: CurseForge API, Modrinth, Discord OAuth, Microsoft OAuth
 - **Testing**: Vitest 4 (jsdom), ESLint 9 + TypeScript
 
+## Local environment (zero config)
+
+- `.env.development` points the dev build to a **local Supabase** (`http://127.0.0.1:54321`, public demo anon key). Start it with `supabase start` in `LuminaKraftLauncher-Backend` (needs Docker + Supabase CLI). No production keys are needed or allowed.
+- Launch the app with `npm run tauri:dev-stable` (needs Rust stable + Tauri system deps). `npm run dev` is the web part only.
+- `.env.local` (git-ignored) overrides the defaults; don't create it unless told to.
+- **Database/schema/RLS/edge-function work belongs to the Backend repo**, never to this one. Its CLAUDE.md describes the migration flow; production deploy is automatic on push to `main` there.
+- Not fully local yet (hardcoded to production): the CurseForge proxy URL in `src-tauri/src/modpack/curseforge/downloader.rs` and sign-in via luminakraft.com. Don't "fix" Rust without running `cargo check && cargo clippy -- -D warnings && cargo test`.
+- Pushing to `main` here does **not** deploy anything by itself; releases only happen through `npm run release:*` + tags (see Release Process).
+
 ## Commands
 
 ```bash
@@ -118,7 +127,7 @@ Tables: `users`, `modpacks`, `modpack_versions`, `modpack_images`, `partners`, `
 2. `npm run test` — all vitest tests pass
 3. `cd src-tauri && cargo check && cargo clippy -- -D warnings && cargo test` — all Rust checks + tests pass
 4. If touching launch/install flow: smoke test manually (`npm run tauri:dev-stable`)
-5. If touching DB schema or RLS: apply migration to a Supabase branch first, smoke test, then merge to main
+5. If touching DB schema or RLS: do it in the `LuminaKraftLauncher-Backend` repo (see its CLAUDE.md): migration → `supabase db reset` locally → push to `main` (CI deploys to production)
 
 If any of these fail, fix the root cause — do not skip hooks or use `--no-verify`.
 
