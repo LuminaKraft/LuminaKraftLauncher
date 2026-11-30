@@ -343,6 +343,16 @@
       "high": "Alto (16 GB de RAM o más)",
       "global": "Usar el ajuste global"
     },
+    "javaRuntime": {
+      "temurin": "Usar Java Eclipse Temurin (más reciente)",
+      "temurinDesc": "Descarga Eclipse Temurin y lo usa cuando está listo. Si algo falla, se usa el Java estándar.",
+      "downloading": "Descargando Java {{major}}: {{percent}} %",
+      "installed": "Instalado: {{list}}",
+      "remove": "Borrar Temurin ({{size}} MB)",
+      "removeConfirm": "¿Borrar el Java Temurin descargado? Se usará el Java estándar.",
+      "busy": "Cierra el juego y espera a que terminen las descargas.",
+      "failed": "No se pudo descargar Temurin. Se usará el Java estándar."
+    },
     "animationsEnabled": "Las animaciones están habilitadas",
     "discordPresence": {
       "title": "Mostrar actividad en Discord",

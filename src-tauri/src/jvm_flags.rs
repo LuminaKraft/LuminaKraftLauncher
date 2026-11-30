@@ -492,7 +492,7 @@ mod tests {
 }
 
 /// Real dry runs against the Java runtimes on this machine (`meta/java_versions/*`, the
-/// ones the launcher already downloaded from Mojang) plus any extra JAVA homes listed in
+/// ones the launcher already downloaded from Mojang), the Temurin test cache, and any extra JAVA homes listed in
 /// `LK_TEST_JAVA_HOMES` (separated by `;`). Run with:
 /// `cargo test -- --ignored jvm_flags_real --nocapture`
 #[cfg(test)]
@@ -519,6 +519,17 @@ mod real_tests {
                     if java.is_file() {
                         found.push(java);
                     }
+                }
+            }
+        }
+        // Temurin downloaded by `cargo test -- --ignored temurin_real`
+        let cache = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("temurin-test-cache");
+        if let Ok(entries) = std::fs::read_dir(&cache) {
+            for entry in entries.flatten() {
+                let component = entry.file_name().to_string_lossy().into_owned();
+                let java = probe_java_path(&cache, &component);
+                if java.is_file() {
+                    found.push(java);
                 }
             }
         }

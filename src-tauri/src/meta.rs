@@ -6,6 +6,8 @@ pub const LIBRARIES_FOLDER_NAME: &str = "libraries";
 pub const ASSETS_FOLDER_NAME: &str = "assets";
 pub const VERSIONS_FOLDER_NAME: &str = "versions";
 pub const JAVA_FOLDER_NAME: &str = "java_versions";
+/// Optional Eclipse Temurin runtimes (see java_runtime.rs), same layout as java_versions
+pub const TEMURIN_FOLDER_NAME: &str = "java_temurin";
 
 /// Directory structure for meta resources (following Modrinth's structure)
 #[derive(Debug, Clone)]
@@ -57,6 +59,11 @@ impl MetaDirectories {
     }
 
     /// Get the version-specific directory for a Minecraft version
+    /// Eclipse Temurin runtimes, created on first download
+    pub fn temurin_dir(&self) -> PathBuf {
+        self.meta_dir.join(TEMURIN_FOLDER_NAME)
+    }
+
     pub fn version_dir(&self, version: &str) -> PathBuf {
         self.versions_dir.join(version)
     }

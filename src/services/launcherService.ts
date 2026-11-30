@@ -883,6 +883,7 @@ class LauncherService {
       enablePrereleases: settings.enablePrereleases || false,
       enableAnimations: settings.enableAnimations || true,
       jvmProfile: settings.jvmProfile ?? null,
+      javaDistribution: settings.javaDistribution ?? null,
     };
 
 

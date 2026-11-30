@@ -10,6 +10,8 @@ use lyceris::minecraft::{
     loader::{fabric::Fabric, forge::Forge, quilt::Quilt, neoforge::NeoForge, Loader},
 };
 use crate::jvm_flags::{self, JvmProfile, ProbeVerdict};
+use crate::java_runtime;
+use std::path::Path;
 use crate::filesystem;
 use lyceris::auth::AuthMethod;
 use crate::{Modpack, UserSettings};
@@ -26,6 +28,11 @@ static RUNNING_PIDS: Lazy<std::sync::Mutex<HashMap<String, u32>>> = Lazy::new(||
 /// True while any instance of the game is running
 pub fn any_game_running() -> bool {
     RUNNING_PIDS.lock().map(|pids| !pids.is_empty()).unwrap_or(true)
+}
+
+/// True between "Play" and the game process being registered (install/verify step)
+pub fn any_launch_in_progress() -> bool {
+    LAUNCHING.lock().map(|l| !l.is_empty()).unwrap_or(true)
 }
 
 /// Modpacks between "Play" and the game process being registered. Installing/verifying the
@@ -513,7 +520,7 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
         }
 
         // Java profile (extra JVM arguments) if it is set and the real Java accepts it
-        apply_launch_tweaks(&mut config, &app, &settings, &modpack.id, memory_mb).await;
+        apply_launch_tweaks(&mut config, &app, &settings, &modpack.id, &modpack.modloader, memory_mb, &meta_dirs.temurin_dir()).await;
     
         // Guard against double-launch
         {
@@ -549,7 +556,7 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
         }
 
         // Java profile (extra JVM arguments) if it is set and the real Java accepts it
-        apply_launch_tweaks(&mut config, &app, &settings, &modpack.id, memory_mb).await;
+        apply_launch_tweaks(&mut config, &app, &settings, &modpack.id, &modpack.modloader, memory_mb, &meta_dirs.temurin_dir()).await;
 
         // Guard against double-launch
         {
@@ -615,33 +622,68 @@ async fn required_java<T: Loader>(config: &Config<T>) -> Option<JavaRequirement>
 pub struct LaunchPlan {
     pub profile: JvmProfile,
     pub jvm_args: Vec<String>,
+    /// Temurin folder to use as `runtime_dir` (None = Mojang's Java, as today)
+    pub runtime_dir: Option<PathBuf>,
+    /// (component, Temurin major) to download in the background for the next launch
+    pub queue_temurin: Option<(String, u32)>,
 }
 
 impl LaunchPlan {
     fn unchanged() -> Self {
-        Self { profile: JvmProfile::Off, jvm_args: Vec::new() }
+        Self { profile: JvmProfile::Off, jvm_args: Vec::new(), runtime_dir: None, queue_temurin: None }
     }
 }
 
-/// Unknown Java => profile off (today's behaviour)
-pub fn plan_launch_tweaks(java: Option<&JavaRequirement>, profile: JvmProfile, heap_mb: u32, system_mb: u32) -> LaunchPlan {
-    match java {
-        Some(java) if profile != JvmProfile::Off => LaunchPlan {
-            profile,
-            jvm_args: jvm_flags::profile_args(profile, java.major, heap_mb, system_mb),
-        },
-        _ => LaunchPlan::unchanged(),
-    }
+/// Everything `plan_launch_tweaks` decides from
+pub struct TweakInputs<'a> {
+    pub java: Option<&'a JavaRequirement>,
+    /// "mojang" (default) or "temurin"
+    pub distribution: &'a str,
+    /// Temurin for `java.component` is installed and complete
+    pub temurin_ready: bool,
+    pub loader: &'a str,
+    pub platform: java_runtime::Platform,
+    pub profile: JvmProfile,
+    pub heap_mb: u32,
+    pub system_mb: u32,
+    pub temurin_root: &'a Path,
 }
 
-/// Runs after `install()` and before `launch()`: applies the Java profile if the real Java
-/// accepts it (dry run), otherwise launches exactly as before. Never fails the launch.
+/// Unknown Java => Mojang's runtime and no profile (today's behaviour).
+/// Temurin and the profile are decided independently of each other.
+pub fn plan_launch_tweaks(inputs: &TweakInputs) -> LaunchPlan {
+    let mut plan = LaunchPlan::unchanged();
+    let Some(java) = inputs.java else {
+        return plan;
+    };
+    if inputs.distribution == "temurin" {
+        if let Some(temurin_major) = java_runtime::temurin_major_for(java.major, inputs.loader, inputs.platform) {
+            if inputs.temurin_ready {
+                plan.runtime_dir = Some(inputs.temurin_root.to_path_buf());
+            } else {
+                // Never wait: Mojang's Java this time, Temurin downloads for the next launch
+                plan.queue_temurin = Some((java.component.clone(), temurin_major));
+            }
+        }
+    }
+    if inputs.profile != JvmProfile::Off {
+        plan.profile = inputs.profile;
+        plan.jvm_args = jvm_flags::profile_args(inputs.profile, java.major, inputs.heap_mb, inputs.system_mb);
+    }
+    plan
+}
+
+/// Runs after `install()` and before `launch()`: switches to Eclipse Temurin when it is
+/// enabled and ready, and applies the Java profile if the real Java accepts it (dry run).
+/// Any problem falls back to today's launch. Never fails the launch.
 async fn apply_launch_tweaks<T: Loader>(
     config: &mut Config<T>,
     app: &tauri::AppHandle,
     settings: &UserSettings,
     modpack_id: &str,
+    loader: &str,
     memory_mb: u32,
+    temurin_root: &Path,
 ) -> LaunchPlan {
     let instance_profile = filesystem::get_instance_metadata(modpack_id)
         .await
@@ -649,17 +691,46 @@ async fn apply_launch_tweaks<T: Loader>(
         .flatten()
         .and_then(|m| m.jvm_profile);
     let profile = jvm_flags::resolve_profile(instance_profile.as_deref(), settings.jvm_profile.as_deref());
-    if profile == JvmProfile::Off {
-        println!("☕ Java profile: off (no extra JVM arguments)");
+    let distribution = settings.java_distribution.as_deref().unwrap_or("mojang");
+    if profile == JvmProfile::Off && distribution != "temurin" {
+        println!("☕ Standard Java, Java profile off (no extra JVM arguments)");
         return LaunchPlan::unchanged();
     }
 
     let Some(java) = required_java(config).await else {
-        println!("☕ Java profile {}: required Java unknown, launching without extra JVM arguments", profile.as_str());
+        println!("☕ Required Java unknown: standard Java, no extra JVM arguments");
         return LaunchPlan::unchanged();
     };
+    let temurin_ready = distribution == "temurin" && java_runtime::temurin_ready(temurin_root, &java.component);
     let system_mb = u32::try_from(crate::total_memory_bytes() / (1024 * 1024)).unwrap_or(u32::MAX);
-    let plan = plan_launch_tweaks(Some(&java), profile, memory_mb, system_mb);
+    let mut plan = plan_launch_tweaks(&TweakInputs {
+        java: Some(&java),
+        distribution,
+        temurin_ready,
+        loader,
+        platform: java_runtime::Platform::current(),
+        profile,
+        heap_mb: memory_mb,
+        system_mb,
+        temurin_root,
+    });
+
+    // Java distribution
+    if let Some(dir) = &plan.runtime_dir {
+        config.runtime_dir = Some(dir.clone());
+        println!("☕ Java {}: Eclipse Temurin ({})", java.major, dir.join(&java.component).display());
+    } else if let Some((component, temurin_major)) = plan.queue_temurin.clone() {
+        println!("☕ Java {}: Eclipse Temurin {} not ready yet, standard Java this time; downloading it in the background", java.major, temurin_major);
+        java_runtime::queue_download(app.clone(), temurin_root.to_path_buf(), component, temurin_major);
+    } else if distribution == "temurin" {
+        println!("☕ Java {}: no Eclipse Temurin for this Java/loader/platform, standard Java", java.major);
+    }
+
+    // Java profile, checked against the Java that will actually run
+    if plan.jvm_args.is_empty() {
+        println!("☕ Java profile: off (no extra JVM arguments)");
+        return plan;
+    }
     let java_path = jvm_flags::probe_java_path(&config.get_runtime_path(), &java.component);
     let probe = jvm_flags::probe_args(&plan.jvm_args, memory_mb);
 
@@ -673,7 +744,6 @@ async fn apply_launch_tweaks<T: Loader>(
                 plan.jvm_args.join(" ")
             );
             config.custom_java_args = plan.jvm_args.clone();
-            plan
         }
         (ProbeVerdict::Incompatible { stderr }, cached) => {
             eprintln!(
@@ -689,7 +759,8 @@ async fn apply_launch_tweaks<T: Loader>(
                 &format!("jvm-profile-fallback-{}", modpack_id),
                 serde_json::json!({ "profile": profile.as_str(), "stderr": lines }),
             );
-            LaunchPlan::unchanged()
+            plan.profile = JvmProfile::Off;
+            plan.jvm_args.clear();
         }
         (ProbeVerdict::Transient { reason }, _) => {
             eprintln!(
@@ -698,14 +769,17 @@ async fn apply_launch_tweaks<T: Loader>(
                 java_path.display(),
                 reason
             );
-            LaunchPlan::unchanged()
+            plan.profile = JvmProfile::Off;
+            plan.jvm_args.clear();
         }
     }
+    plan
 }
 
 #[cfg(test)]
 mod launch_tweak_tests {
     use super::*;
+    use java_runtime::{Arch, Os, Platform};
 
     #[test]
     fn reads_java_requirement_from_version_json() {
@@ -727,18 +801,73 @@ mod launch_tweak_tests {
         assert_eq!(parse_java_requirement("not json"), None);
     }
 
+    const WIN: Platform = Platform { os: Os::Windows, arch: Arch::X64 };
+
+    fn plan(java: Option<&JavaRequirement>, distribution: &str, ready: bool, loader: &str, profile: JvmProfile) -> LaunchPlan {
+        plan_launch_tweaks(&TweakInputs {
+            java,
+            distribution,
+            temurin_ready: ready,
+            loader,
+            platform: WIN,
+            profile,
+            heap_mb: 4096,
+            system_mb: 16000,
+            temurin_root: Path::new("meta/java_temurin"),
+        })
+    }
+
     #[test]
-    fn plan_table() {
+    fn profile_table() {
         let java17 = JavaRequirement { component: "java-runtime-gamma".into(), major: 17 };
         // Off or unknown Java: nothing changes
-        assert_eq!(plan_launch_tweaks(Some(&java17), JvmProfile::Off, 4096, 16000), LaunchPlan::unchanged());
+        assert_eq!(plan(Some(&java17), "mojang", false, "forge", JvmProfile::Off), LaunchPlan::unchanged());
         for profile in [JvmProfile::Low, JvmProfile::Balanced, JvmProfile::High] {
-            assert_eq!(plan_launch_tweaks(None, profile, 4096, 16000), LaunchPlan::unchanged());
-            let plan = plan_launch_tweaks(Some(&java17), profile, 4096, 16000);
-            assert_eq!(plan.profile, profile);
-            assert_eq!(plan.jvm_args, jvm_flags::profile_args(profile, 17, 4096, 16000));
-            assert!(!plan.jvm_args.is_empty());
+            assert_eq!(plan(None, "mojang", false, "forge", profile), LaunchPlan::unchanged());
+            let p = plan(Some(&java17), "mojang", false, "forge", profile);
+            assert_eq!(p.profile, profile);
+            assert_eq!(p.jvm_args, jvm_flags::profile_args(profile, 17, 4096, 16000));
+            assert!(!p.jvm_args.is_empty());
+            assert_eq!(p.runtime_dir, None);
         }
+    }
+
+    #[test]
+    fn distribution_table() {
+        let java21 = JavaRequirement { component: "java-runtime-delta".into(), major: 21 };
+        let java8 = JavaRequirement { component: "jre-legacy".into(), major: 8 };
+        let java16 = JavaRequirement { component: "java-runtime-alpha".into(), major: 16 };
+        let root = PathBuf::from("meta/java_temurin");
+
+        // Mojang (default): never Temurin, never a download, ready or not
+        for ready in [false, true] {
+            let p = plan(Some(&java21), "mojang", ready, "fabric", JvmProfile::Off);
+            assert_eq!(p, LaunchPlan::unchanged());
+        }
+        // Temurin ready: use it
+        let p = plan(Some(&java21), "temurin", true, "fabric", JvmProfile::Off);
+        assert_eq!(p.runtime_dir, Some(root.clone()));
+        assert_eq!(p.queue_temurin, None);
+        // Temurin not ready: Mojang this time, download queued by component
+        let p = plan(Some(&java21), "temurin", false, "fabric", JvmProfile::Off);
+        assert_eq!(p.runtime_dir, None);
+        assert_eq!(p.queue_temurin, Some(("java-runtime-delta".to_string(), 21)));
+        // Unknown Java requirement: nothing at all
+        assert_eq!(plan(None, "temurin", true, "fabric", JvmProfile::High), LaunchPlan::unchanged());
+        // No Temurin for this case (Forge + Java 8, Java 16): Mojang, no download
+        for (java, loader) in [(&java8, "forge"), (&java16, "fabric")] {
+            let p = plan(Some(java), "temurin", false, loader, JvmProfile::Off);
+            assert_eq!((p.runtime_dir, p.queue_temurin), (None, None), "{:?} {}", java, loader);
+        }
+        // Fabric + Java 8 does get Temurin 8
+        assert_eq!(plan(Some(&java8), "temurin", false, "fabric", JvmProfile::Off).queue_temurin, Some(("jre-legacy".to_string(), 8)));
+        // Unknown distribution value behaves like Mojang
+        assert_eq!(plan(Some(&java21), "graalvm", true, "fabric", JvmProfile::Off), LaunchPlan::unchanged());
+        // Temurin and the profile are independent
+        let p = plan(Some(&java21), "temurin", true, "fabric", JvmProfile::Balanced);
+        assert_eq!(p.runtime_dir, Some(root));
+        assert_eq!(p.profile, JvmProfile::Balanced);
+        assert!(!p.jvm_args.is_empty());
     }
 }
 

@@ -50,6 +50,7 @@ import { matchKnownError, initKnownErrors, type KnownError } from '../utils/know
 import { showMenuPresence, showPlayingPresence, clearPresence } from '../services/discordPresence';
 import { shouldRunPeriodicRefresh } from '../utils/periodicRefresh';
 import { listenJvmProfileFallback } from '../utils/jvmProfile';
+import { listenJavaRuntimeFailed } from '../utils/javaRuntime';
 
 interface LauncherContextType {
   modpacksData: ModpacksData | null;
@@ -459,6 +460,16 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   // ---------------------------------------------------------------------------
   // Periodic data refresh (every 5 minutes) - uses stale-while-revalidate pattern
   // ---------------------------------------------------------------------------
+  // Eclipse Temurin could not be downloaded: the standard Java keeps working; tell once per session
+  useEffect(() => {
+    const unlisten = listenJavaRuntimeFailed(() => {
+      toast.error(t('settings.javaRuntime.failed'));
+    });
+    return () => {
+      void unlisten.then((fn) => fn()).catch(() => {});
+    };
+  }, [t]);
+
   const periodicRefreshSkippedRef = useRef(false);
   useEffect(() => {
     // Set up interval to refresh data every 5 minutes

@@ -51,6 +51,8 @@ struct InstallGuard(String);
 /// True while any modpack is being installed/updated
 pub fn any_install_running() -> bool {
     installs_in_progress().lock().map(|set| !set.is_empty()).unwrap_or(true)
+        // Background Temurin downloads also write into the data folder
+        || crate::java_runtime::any_download_running()
 }
 
 impl InstallGuard {

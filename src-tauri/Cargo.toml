@@ -50,6 +50,9 @@ walkdir = "2.5.0"
 discord-rich-presence = "1.1.0"
 # Log redaction before sharing (src/share_log.rs); already in Cargo.lock via other crates
 regex = "1"
+# Eclipse Temurin .tar.gz packages (src/java_runtime.rs); already in Cargo.lock via other crates
+flate2 = "1"
+tar = "0.4"
 
 [features]
 # No features here, they're now in the tauri dependency

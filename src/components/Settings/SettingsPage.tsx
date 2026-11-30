@@ -8,6 +8,7 @@ import MetaStorageSettings from './MetaStorageSettings';
 import DataLocationSettings from './DataLocationSettings';
 import toast from 'react-hot-toast';
 import { JVM_PROFILES } from '../../utils/jvmProfile';
+import JavaRuntimeSettings from './JavaRuntimeSettings';
 
 interface SettingsPageProps {
   onNavigationBlocked?: () => void;
@@ -556,6 +557,15 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                     </option>
                   ))}
                 </select>
+              </div>
+
+              {/* Java distribution: optional Eclipse Temurin */}
+              <div>
+                <h3 className="text-white text-sm font-semibold mb-2">{t('settings.java')}</h3>
+                <JavaRuntimeSettings
+                  enabled={formData.javaDistribution === 'temurin'}
+                  onEnabledChange={(on) => handleInputChange('javaDistribution', on ? 'temurin' : 'mojang')}
+                />
               </div>
             </div>
           </div>

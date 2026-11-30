@@ -143,6 +143,7 @@ export interface UserSettings {
   hideToTrayOnLaunch?: boolean; // Hide the launcher in the system tray while a game runs (default: false)
   lowPowerMode?: boolean; // Frontend only: forces animations and blur effects off (default: false)
   jvmProfile?: JvmProfile; // Extra JVM arguments for every instance using the global setting (default: 'off')
+  javaDistribution?: 'mojang' | 'temurin'; // 'temurin' = Eclipse Temurin, downloaded on demand (default: 'mojang')
 }
 
 export type JvmProfile = 'off' | 'low' | 'balanced' | 'high';
