@@ -50,6 +50,7 @@ import { matchKnownError, initKnownErrors, type KnownError } from '../utils/know
 import { showMenuPresence, showPlayingPresence, clearPresence } from '../services/discordPresence';
 import { shouldRunPeriodicRefresh } from '../utils/periodicRefresh';
 import { listenJvmProfileFallback } from '../utils/jvmProfile';
+import { createProgressThrottle } from '../utils/progressThrottle';
 import { listenJavaRuntimeFailed } from '../utils/javaRuntime';
 
 interface LauncherContextType {
@@ -828,6 +829,15 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   };
 
   const installModpackVersion = async (id: string, versionData: any): Promise<boolean> => {
+    const progressThrottle = createProgressThrottle<ProgressInfo>((progress) => {
+      dispatch({
+        type: 'UPDATE_MODPACK_PROGRESS',
+        payload: {
+          id,
+          progress
+        }
+      });
+    });
     try {
       // Create a temporary modpack ID for checking rate limits of the correct modpack
       const rateLimitCheck = await launcherService.checkDownloadRateLimit(id, state.userSettings.clientToken);
@@ -849,15 +859,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         }
       });
 
-      await launcherService.installModpackVersion(id, versionData, (progress) => {
-        dispatch({
-          type: 'UPDATE_MODPACK_PROGRESS',
-          payload: {
-            id,
-            progress
-          }
-        });
-      });
+      await launcherService.installModpackVersion(id, versionData, progressThrottle.push);
+      progressThrottle.cancel();
 
       // Update state to installed
       const status = await launcherService.getModpackStatus(id);
@@ -871,6 +874,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
       return true;
     } catch (error) {
+      progressThrottle.cancel();
       console.error('Error installing modpack version:', error);
       dispatch({
         type: 'SET_MODPACK_STATE',
@@ -1043,6 +1047,16 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     });
 
     try {
+      // At most one progress re-render every 250 ms; a delayed update is dropped once the
+      // action is over so it can't overwrite the final state
+      const progressThrottle = createProgressThrottle<ProgressInfo>((progress) => {
+        dispatch({
+          type: 'UPDATE_MODPACK_PROGRESS',
+          payload: { id: modpackId, progress },
+        });
+      }, {
+        isActive: () => busyModpacksRef.current.has(modpackId) || backgroundInstallsRef.current.has(modpackId),
+      });
       const onProgress = (progress: ProgressInfo) => {
         // Customize messages for repair action
         let generalMessage = translateBackendMessage(progress.generalMessage || '');
@@ -1056,20 +1070,14 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        dispatch({
-          type: 'UPDATE_MODPACK_PROGRESS',
-          payload: {
-            id: modpackId,
-            progress: {
-              percentage: progress.percentage,
-              currentFile: progress.currentFile,
-              downloadSpeed: progress.downloadSpeed,
-              eta: progress.eta,
-              step: progress.step,
-              generalMessage: generalMessage,
-              detailMessage: progress.detailMessage
-            }
-          },
+        progressThrottle.push({
+          percentage: progress.percentage,
+          currentFile: progress.currentFile,
+          downloadSpeed: progress.downloadSpeed,
+          eta: progress.eta,
+          step: progress.step,
+          generalMessage: generalMessage,
+          detailMessage: progress.detailMessage
         });
       };
 
@@ -1919,29 +1927,33 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         }
       });
 
-      // Create progress callback
+      // Create progress callback (at most one re-render every 250 ms)
+      const progressThrottle = createProgressThrottle<ProgressInfo>((progress) => {
+        dispatch({
+          type: 'UPDATE_MODPACK_PROGRESS',
+          payload: { id: safeName, progress },
+        });
+      });
       const onProgress = (progress: ProgressInfo) => {
         const generalMessage = translateBackendMessage(progress.generalMessage || '');
 
-        dispatch({
-          type: 'UPDATE_MODPACK_PROGRESS',
-          payload: {
-            id: safeName,
-            progress: {
-              percentage: progress.percentage,
-              currentFile: progress.currentFile,
-              downloadSpeed: progress.downloadSpeed,
-              eta: progress.eta,
-              step: progress.step,
-              generalMessage: generalMessage,
-              detailMessage: progress.detailMessage
-            }
-          },
+        progressThrottle.push({
+          percentage: progress.percentage,
+          currentFile: progress.currentFile,
+          downloadSpeed: progress.downloadSpeed,
+          eta: progress.eta,
+          step: progress.step,
+          generalMessage: generalMessage,
+          detailMessage: progress.detailMessage
         });
       };
 
       // Install the modpack
-      await launcherService.installModpackFromZip(filePath, onProgress);
+      try {
+        await launcherService.installModpackFromZip(filePath, onProgress);
+      } finally {
+        progressThrottle.cancel();
+      }
 
       // Update state to installed
       dispatch({
