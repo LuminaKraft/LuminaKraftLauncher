@@ -565,6 +565,12 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       // Refresh launcher data to update modpack states from backend
       await refreshData();
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('INSTALL_CANCELLED')) {
+        // Cancelled by the player: nothing went wrong, no error toast
+        console.log('[Import] Import cancelled by the player');
+        return;
+      }
       console.error('[Import] Error installing modpack from ZIP:', error);
       toast.error(error instanceof Error ? error.message : t('errors.failedInstallModpack'));
     } finally {

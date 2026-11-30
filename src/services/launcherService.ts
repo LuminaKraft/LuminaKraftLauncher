@@ -21,6 +21,7 @@ import { IntegrityError } from './IntegrityError';
 import toast from 'react-hot-toast';
 import { automaticRamMb, ramExceedsSystem } from '../utils/ram';
 import { concurrencySetting, MAX_CONCURRENT_DOWNLOADS, MAX_CONCURRENT_WRITES } from '../utils/concurrency';
+import { importedModpackId, importedModpackName } from '../utils/importedModpack';
 
 /**
  * Cache TTL constants in milliseconds
@@ -1774,17 +1775,9 @@ class LauncherService {
         throw new Error('No manifest found in ZIP file (expected manifest.json or modrinth.index.json)');
       }
 
-      // Extract file name from path
-      const fileName = filePath.split('/').pop() || 'modpack.zip';
-
-      // Create a safe ID for event names and folder names
-      // Keep original case and replace only invalid filesystem characters with underscores
-      const safeName = (manifest.name || fileName.replace(/\.(zip|mrpack)$/, ''))
-        .replace(/[^a-zA-Z0-9\-_]/g, '_')
-        .replace(/_{2,}/g, '_');
-
-      // Create a temporary modpack object from manifest
-      const modpackName = manifest.name || fileName.replace(/\.(zip|mrpack)$/, '');
+      // Same id as LauncherContext uses for the UI state and the Cancel button
+      const safeName = importedModpackId(manifest.name, filePath);
+      const modpackName = importedModpackName(manifest.name, filePath);
 
       // Parse modloader info based on manifest type
       let minecraftVersion = '1.20.1';

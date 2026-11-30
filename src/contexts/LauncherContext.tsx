@@ -53,6 +53,7 @@ import { listenJvmProfileFallback, turnOffInstanceJvmProfile } from '../utils/jv
 import { createProgressThrottle } from '../utils/progressThrottle';
 import { listenWorldBackupFailed } from '../utils/worldBackups';
 import { listenJavaRuntimeFailed } from '../utils/javaRuntime';
+import { importedModpackId, importedModpackName } from '../utils/importedModpack';
 
 interface LauncherContextType {
   modpacksData: ModpacksData | null;
@@ -1871,12 +1872,9 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         throw new Error('No manifest found in ZIP file (expected manifest.json or modrinth.index.json)');
       }
 
-      // Create a safe ID for event names (alphanumeric, -, /, :, _ only)
-      const fileName = filePath.split('/').pop() || 'modpack';
-      const safeName = (manifest.name || fileName.replace(/\.(zip|mrpack)$/, ''))
-        .replace(/[^a-zA-Z0-9\-/:_]/g, '_')
-        .replace(/_{2,}/g, '_')
-        .toLowerCase();
+      // Same id as the service gives the backend install, so Cancel can find it
+      const safeName = importedModpackId(manifest.name, filePath);
+      const modpackName = importedModpackName(manifest.name, filePath);
 
       // Parse modloader info based on manifest type
       let modloaderInfo = { loader: 'forge', version: '' };
@@ -1909,7 +1907,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       try {
         const modpackData = {
           id: safeName,
-          name: manifest.name || fileName.replace(/\.(zip|mrpack)$/, ''),
+          name: modpackName,
           version: manifest.version || manifest.versionId || '',
           minecraftVersion,
           modloader: modloaderInfo.loader,
@@ -1933,7 +1931,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
               downloadSpeed: '',
               eta: '',
               step: 'initializing',
-              generalMessage: `Importing ${manifest.name || fileName.replace(/\.(zip|mrpack)$/, '')}...`,
+              generalMessage: `Importing ${modpackName}...`,
               detailMessage: ''
             }
           })
@@ -1964,6 +1962,20 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       // Install the modpack
       try {
         await launcherService.installModpackFromZip(filePath, onProgress);
+      } catch (installError) {
+        // Failed or cancelled: leave "installing", or the card stays stuck with a
+        // Cancel button that has nothing left to stop
+        try {
+          localStorage.removeItem(`installing_modpack_${safeName}`);
+        } catch (_e) {
+          // Ignore cleanup errors
+        }
+        dispatch({
+          type: 'SET_MODPACK_STATE',
+          payload: { id: safeName, state: createModpackState('not_installed') },
+        });
+        await loadModpackStates();
+        throw installError;
       } finally {
         progressThrottle.cancel();
       }
