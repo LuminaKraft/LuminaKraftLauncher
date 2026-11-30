@@ -461,7 +461,16 @@
       "title": "Soporte",
       "description": "Si el launcher o una instalación falla, abre esta carpeta y envía a soporte launcher.log (sesión actual) y launcher.old.log (sesión anterior).",
       "openFolder": "Abrir carpeta de logs",
-      "openFailed": "No se pudo abrir la carpeta de logs"
+      "openFailed": "No se pudo abrir la carpeta de logs",
+      "descriptionShare": "Si el launcher o una instalación falla, comparte o copia el log del launcher para soporte. Antes se ocultan los tokens, las IPs, los correos y el nombre de usuario de tu PC. La sesión anterior sirve si el launcher se cerró solo.",
+      "whichLog": "Qué log del launcher",
+      "currentSession": "Sesión actual (launcher.log)",
+      "previousSession": "Sesión anterior (launcher.old.log)",
+      "copyRedacted": "Copiar log censurado",
+      "copied": "Log censurado copiado",
+      "copiedHidden": "Log censurado copiado. Se ha ocultado: {{list}}",
+      "copyFailed": "No se pudo copiar el log",
+      "noLog": "Ese log del launcher todavía no existe."
     }
   },
   "onboarding": {

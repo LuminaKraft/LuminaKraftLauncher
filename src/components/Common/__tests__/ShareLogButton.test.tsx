@@ -67,4 +67,31 @@ describe('ShareLogButton', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('shareLog.noLog'));
     expect(screen.queryByText('shareLog.confirmButton')).not.toBeInTheDocument();
   });
+
+  it('shares the launcher log through its own commands', async () => {
+    invokeMock.mockResolvedValueOnce({
+      counts: { tokens: 1, ips: 0, emails: 0, paths: 0 },
+      previewLines: ['=== LuminaKraft Launcher ==='],
+      truncated: false,
+    });
+    render(<ShareLogButton launcherLog="previous" />);
+    fireEvent.click(screen.getByRole('button', { name: /shareLog.button/ }));
+
+    await waitFor(() => expect(screen.getByTestId('share-log-summary')).toBeInTheDocument());
+    expect(invokeMock).toHaveBeenLastCalledWith('preview_launcher_log', { previous: true });
+
+    invokeMock.mockResolvedValueOnce('https://mclo.gs/xyz');
+    fireEvent.click(screen.getByText('shareLog.confirmButton'));
+    await waitFor(() => expect(screen.getByText('mclo.gs/xyz')).toBeInTheDocument());
+    expect(invokeMock).toHaveBeenLastCalledWith('share_launcher_log', { previous: true });
+  });
+
+  it('uses the launcher message when the launcher log is missing', async () => {
+    invokeMock.mockRejectedValueOnce('LOG_NOT_FOUND');
+    render(<ShareLogButton launcherLog="current" />);
+    fireEvent.click(screen.getByRole('button', { name: /shareLog.button/ }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('settings.supportLogs.noLog'));
+    expect(invokeMock).toHaveBeenLastCalledWith('preview_launcher_log', { previous: false });
+  });
 });

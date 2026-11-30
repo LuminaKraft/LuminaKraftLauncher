@@ -9,6 +9,7 @@ import DataLocationSettings from './DataLocationSettings';
 import toast from 'react-hot-toast';
 import { JVM_PROFILES } from '../../utils/jvmProfile';
 import JavaRuntimeSettings from './JavaRuntimeSettings';
+import SupportLogs from './SupportLogs';
 
 interface SettingsPageProps {
   onNavigationBlocked?: () => void;
@@ -725,10 +726,11 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
               <FileText className="w-6 h-6 text-lumina-500" />
               <h2 className="text-white text-xl font-semibold">{t('settings.supportLogs.title')}</h2>
             </div>
-            <p className="text-dark-300 text-sm mb-4">{t('settings.supportLogs.description')}</p>
+            <p className="text-dark-300 text-sm mb-4">{t('settings.supportLogs.descriptionShare')}</p>
+            <SupportLogs />
             <button
               onClick={() => invoke('open_logs_folder').catch(() => toast.error(t('settings.supportLogs.openFailed')))}
-              className="btn-secondary flex items-center space-x-2"
+              className="btn-secondary flex items-center space-x-2 mt-4"
             >
               <FolderOpen className="w-4 h-4" />
               <span>{t('settings.supportLogs.openFolder')}</span>

@@ -1689,6 +1689,9 @@ fn main() {
             share_log::share_instance_log,
             share_log::preview_shared_log,
             share_log::redact_log_text,
+            share_log::preview_launcher_log,
+            share_log::share_launcher_log,
+            share_log::copy_launcher_log,
         ])
         .setup(|app| {
             // Initialize app data directory

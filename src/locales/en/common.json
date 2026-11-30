@@ -466,7 +466,16 @@
       "title": "Support",
       "description": "If the launcher or an install fails, open this folder and send launcher.log (current session) and launcher.old.log (previous session) to support.",
       "openFolder": "Open logs folder",
-      "openFailed": "Could not open the logs folder"
+      "openFailed": "Could not open the logs folder",
+      "descriptionShare": "If the launcher or an install fails, share or copy the launcher log for support. Tokens, IPs, emails and your PC user name are hidden first. The previous session is useful if the launcher closed on its own.",
+      "whichLog": "Which launcher log",
+      "currentSession": "Current session (launcher.log)",
+      "previousSession": "Previous session (launcher.old.log)",
+      "copyRedacted": "Copy censored log",
+      "copied": "Censored log copied",
+      "copiedHidden": "Censored log copied. Hidden: {{list}}",
+      "copyFailed": "Could not copy the log",
+      "noLog": "That launcher log doesn't exist yet."
     }
   },
   "onboarding": {

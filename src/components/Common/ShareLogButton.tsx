@@ -6,8 +6,20 @@ import toast from 'react-hot-toast';
 import { formatHiddenList, type RedactionCounts } from '../../utils/redactionSummary';
 
 interface ShareLogButtonProps {
-  modpackId: string;
+  /** Shares this instance's latest.log */
+  modpackId?: string;
+  /** Shares the launcher's own log instead (Settings → Support) */
+  launcherLog?: 'current' | 'previous';
   className?: string;
+}
+
+/** Which Rust commands back the button. Both redact in Rust before anything leaves. */
+export function shareLogCommands({ modpackId, launcherLog }: Pick<ShareLogButtonProps, 'modpackId' | 'launcherLog'>) {
+  if (launcherLog) {
+    const args = { previous: launcherLog === 'previous' };
+    return { preview: 'preview_launcher_log', share: 'share_launcher_log', args, noLogKey: 'settings.supportLogs.noLog' };
+  }
+  return { preview: 'preview_shared_log', share: 'share_instance_log', args: { modpackId }, noLogKey: 'shareLog.noLog' };
 }
 
 /** Response of the `preview_shared_log` command */
@@ -25,8 +37,9 @@ type Step = 'idle' | 'checking' | 'confirm' | 'uploading' | 'done';
  * Before confirming, the player sees what the launcher hides (tokens, IPs, emails, user paths)
  * and can look at the last lines exactly as they will be sent. Redaction happens in Rust.
  */
-export function ShareLogButton({ modpackId, className = '' }: ShareLogButtonProps) {
+export function ShareLogButton({ modpackId, launcherLog, className = '' }: ShareLogButtonProps) {
   const { t, i18n } = useTranslation();
+  const commands = shareLogCommands({ modpackId, launcherLog });
   const [step, setStep] = useState<Step>('idle');
   const [url, setUrl] = useState<string | null>(null);
   const [preview, setPreview] = useState<SharePreview | null>(null);
@@ -36,12 +49,12 @@ export function ShareLogButton({ modpackId, className = '' }: ShareLogButtonProp
     setStep('checking');
     setShowPreview(false);
     try {
-      setPreview(await invoke<SharePreview>('preview_shared_log', { modpackId }));
+      setPreview(await invoke<SharePreview>(commands.preview, commands.args));
       setStep('confirm');
     } catch (err) {
       if (String(err).includes('LOG_NOT_FOUND')) {
         setStep('idle');
-        toast.error(t('shareLog.noLog'));
+        toast.error(t(commands.noLogKey));
         return;
       }
       // Without a preview the upload still goes through the same redaction in Rust
@@ -53,7 +66,7 @@ export function ShareLogButton({ modpackId, className = '' }: ShareLogButtonProp
   const upload = async () => {
     setStep('uploading');
     try {
-      const link = await invoke<string>('share_instance_log', { modpackId });
+      const link = await invoke<string>(commands.share, commands.args);
       setUrl(link);
       setStep('done');
       try {
@@ -64,7 +77,7 @@ export function ShareLogButton({ modpackId, className = '' }: ShareLogButtonProp
       }
     } catch (err) {
       setStep('idle');
-      toast.error(String(err).includes('LOG_NOT_FOUND') ? t('shareLog.noLog') : t('shareLog.failed'));
+      toast.error(String(err).includes('LOG_NOT_FOUND') ? t(commands.noLogKey) : t('shareLog.failed'));
     }
   };
 

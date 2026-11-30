@@ -6,6 +6,7 @@
 //! folder. Redaction always happens here in Rust, never in the frontend.
 
 use std::net::Ipv6Addr;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use once_cell::sync::Lazy;
@@ -275,8 +276,13 @@ pub(crate) fn home_dir_string() -> Option<String> {
 async fn load_redacted_log(modpack_id: &str) -> Result<(String, RedactionCounts, bool), String> {
     validate_modpack_id(modpack_id)?;
     let instance_dir = filesystem::get_instance_dir(modpack_id).map_err(|e| e.to_string())?;
-    let log_path = instance_dir.join("logs").join("latest.log");
-    let bytes = tokio::fs::read(&log_path).await.map_err(|_| "LOG_NOT_FOUND".to_string())?;
+    load_redacted_file(&instance_dir.join("logs").join("latest.log")).await
+}
+
+/// Any log file, redacted and cut to the upload limits. Missing or empty => LOG_NOT_FOUND.
+/// Returns (text, counts, truncated).
+async fn load_redacted_file(log_path: &Path) -> Result<(String, RedactionCounts, bool), String> {
+    let bytes = tokio::fs::read(log_path).await.map_err(|_| "LOG_NOT_FOUND".to_string())?;
     // Redacting a 9 MiB log takes a moment: keep it off the async runtime threads
     tokio::task::spawn_blocking(move || {
         let raw = String::from_utf8_lossy(&bytes);
@@ -295,7 +301,11 @@ async fn load_redacted_log(modpack_id: &str) -> Result<(String, RedactionCounts,
 #[tauri::command]
 pub async fn share_instance_log(modpack_id: String) -> Result<String, String> {
     let (content, _, _) = load_redacted_log(&modpack_id).await?;
+    upload_to_mclogs(&content).await
+}
 
+/// Uploads already-redacted text to mclo.gs and returns the public link
+async fn upload_to_mclogs(content: &str) -> Result<String, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .user_agent("LuminaKraft-Launcher")
@@ -303,7 +313,7 @@ pub async fn share_instance_log(modpack_id: String) -> Result<String, String> {
         .map_err(|e| e.to_string())?;
     let response: MclogsResponse = client
         .post(MCLOGS_API)
-        .form(&[("content", content.as_str())])
+        .form(&[("content", content)])
         .send()
         .await
         .map_err(|e| format!("UPLOAD_FAILED: {}", e))?
@@ -333,13 +343,49 @@ pub struct SharePreview {
 #[tauri::command]
 pub async fn preview_shared_log(modpack_id: String) -> Result<SharePreview, String> {
     let (content, counts, truncated) = load_redacted_log(&modpack_id).await?;
+    Ok(make_preview(&content, counts, truncated))
+}
+
+fn make_preview(content: &str, counts: RedactionCounts, truncated: bool) -> SharePreview {
     let lines: Vec<&str> = content.lines().collect();
     let start = lines.len().saturating_sub(PREVIEW_LINES);
-    Ok(SharePreview {
+    SharePreview {
         counts,
         preview_lines: lines[start..].iter().map(|l| l.to_string()).collect(),
         truncated,
-    })
+    }
+}
+
+/// launcher.log (this session) or launcher.old.log (the previous one). It also holds
+/// every game line, so it is redacted like latest.log before it leaves the computer.
+fn launcher_log_file(logs_dir: &Path, previous: bool) -> PathBuf {
+    logs_dir.join(if previous { "launcher.old.log" } else { "launcher.log" })
+}
+
+fn launcher_log_path(previous: bool) -> Result<PathBuf, String> {
+    let dir = crate::log_file::logs_dir().ok_or_else(|| "LOG_NOT_FOUND".to_string())?;
+    Ok(launcher_log_file(&dir, previous))
+}
+
+/// What "Share launcher log" will upload (Settings → Support)
+#[tauri::command]
+pub async fn preview_launcher_log(previous: bool) -> Result<SharePreview, String> {
+    let (content, counts, truncated) = load_redacted_file(&launcher_log_path(previous)?).await?;
+    Ok(make_preview(&content, counts, truncated))
+}
+
+/// Uploads the redacted launcher log to mclo.gs and returns the link
+#[tauri::command]
+pub async fn share_launcher_log(previous: bool) -> Result<String, String> {
+    let (content, _, _) = load_redacted_file(&launcher_log_path(previous)?).await?;
+    upload_to_mclogs(&content).await
+}
+
+/// The redacted launcher log for the clipboard (its last MiB: where the error is)
+#[tauri::command]
+pub async fn copy_launcher_log(previous: bool) -> Result<RedactedText, String> {
+    let (content, counts, _) = load_redacted_file(&launcher_log_path(previous)?).await?;
+    Ok(RedactedText { text: keep_end(&content, MAX_COPY_BYTES), counts })
 }
 
 /// "Copy" sends the visible lines (at most 500); anything bigger keeps its end
@@ -567,6 +613,49 @@ mod tests {
     fn copy_input_keeps_its_end() {
         assert_eq!(keep_end("abcdef", 3), "def");
         assert_eq!(keep_end("ab", 3), "ab");
+    }
+
+    #[test]
+    fn launcher_log_names() {
+        let dir = std::path::Path::new("logs");
+        assert_eq!(super::launcher_log_file(dir, false), dir.join("launcher.log"));
+        assert_eq!(super::launcher_log_file(dir, true), dir.join("launcher.old.log"));
+    }
+
+    fn temp_log_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("lk-share-log-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[tokio::test]
+    async fn launcher_log_is_redacted_before_it_leaves() {
+        let dir = temp_log_dir("redact");
+        let path = super::launcher_log_file(&dir, false);
+        std::fs::write(
+            &path,
+            "=== LuminaKraft Launcher v0.1.10 | windows x86_64 ===\n\
+             [Render thread/INFO]: --accessToken eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijklmnop\n\
+             Connecting to 203.0.113.7:25565 as player@example.com\n",
+        )
+        .unwrap();
+        let (text, counts, truncated) = super::load_redacted_file(&path).await.unwrap();
+        assert!(text.starts_with("=== LuminaKraft Launcher v0.1.10"), "{text}");
+        assert!(!text.contains("eyJhbGci") && !text.contains("203.0.113.7") && !text.contains("player@example.com"), "{text}");
+        assert!(counts.tokens >= 1 && counts.ips == 1 && counts.emails == 1, "{counts:?}");
+        assert!(!truncated);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn missing_or_empty_launcher_log_is_log_not_found() {
+        let dir = temp_log_dir("missing");
+        let old = super::launcher_log_file(&dir, true);
+        assert_eq!(super::load_redacted_file(&old).await.unwrap_err(), "LOG_NOT_FOUND");
+        std::fs::write(&old, "  \n").unwrap();
+        assert_eq!(super::load_redacted_file(&old).await.unwrap_err(), "LOG_NOT_FOUND");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Redact a real log without the UI and print only the counts:
