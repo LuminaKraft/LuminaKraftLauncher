@@ -198,6 +198,13 @@ where
     // Check if instance already exists
     let is_update = instance_dirs.instance_dir.exists();
 
+    // Settings the player chose for this instance, kept when instance.json is rebuilt below
+    let previous_metadata = if is_update {
+        filesystem::get_instance_metadata(&modpack.id).await.ok().flatten()
+    } else {
+        None
+    };
+
     // For updates/reinstalls, read existing metadata to get old installed files and detect if aggressive cleanup needed
     // Aggressive cleanup (disk vs manifest) happens when:
     // 1. force_clean_install=true (user explicitly wants reset via reinstall), OR
@@ -574,7 +581,7 @@ where
     };
 
     // Save instance metadata
-    let metadata = InstanceMetadata {
+    let mut metadata = InstanceMetadata {
         id: modpack.id.clone(),
         name: modpack.name.clone(),
         version: modpack.version.clone(),
@@ -593,7 +600,11 @@ where
         allow_custom_resourcepacks: modpack.allow_custom_resourcepacks,
         // Custom relative paths to protect from modification
         custom_protected_paths: modpack.custom_protected_paths.clone(),
+        jvm_profile: None,
     };
+    if let Some(previous) = &previous_metadata {
+        filesystem::carry_over_user_fields(previous, &mut metadata);
+    }
     
     filesystem::save_instance_metadata(&metadata).await?;
 

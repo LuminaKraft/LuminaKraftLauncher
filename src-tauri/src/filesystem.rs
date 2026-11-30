@@ -472,7 +472,15 @@ pub fn create_instance_metadata(
         allow_custom_mods: Some(true),
         allow_custom_resourcepacks: Some(true),
         custom_protected_paths: None,
+        jvm_profile: None,
     }
+}
+
+/// Copies the choices the player made on an instance into its regenerated metadata
+/// (install, update and repair rebuild instance.json from the modpack).
+/// Only the Java profile for now; RAM keeps its current behaviour.
+pub fn carry_over_user_fields(old: &InstanceMetadata, new: &mut InstanceMetadata) {
+    new.jvm_profile = old.jvm_profile.clone();
 }
 
 /// Check if an instance exists

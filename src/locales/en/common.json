@@ -339,6 +339,15 @@
     "enableAnimationsDesc": "Disable animations for better performance on low-end devices or personal preference",
     "lowPowerMode": "Low power mode",
     "lowPowerModeDesc": "Turns off animations and blur effects to use less CPU and GPU. Tip: also enable \"Hide the launcher while playing\".",
+    "jvmProfile": {
+      "title": "Java performance profile",
+      "desc": "Extra Java arguments tuned for Minecraft. \"Off\" launches exactly as before.",
+      "off": "Off",
+      "low": "Low (older PCs)",
+      "balanced": "Balanced (recommended)",
+      "high": "High (16 GB RAM or more)",
+      "global": "Use global setting"
+    },
     "animationsEnabled": "Animations are enabled",
     "discordPresence": {
       "title": "Show activity on Discord",

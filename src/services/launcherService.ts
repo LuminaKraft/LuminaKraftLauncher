@@ -882,6 +882,7 @@ class LauncherService {
       supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY,
       enablePrereleases: settings.enablePrereleases || false,
       enableAnimations: settings.enableAnimations || true,
+      jvmProfile: settings.jvmProfile ?? null,
     };
 
 

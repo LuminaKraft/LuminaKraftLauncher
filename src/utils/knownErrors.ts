@@ -85,6 +85,14 @@ const LOCAL_FALLBACK: KnownError[] = [
         es: { title: "Versión de Java Incorrecta", solution: "Un mod necesita un Java más nuevo que el que se está usando.\n\n1. En las opciones del modpack, quita la ruta de Java personalizada para que el launcher use el suyo\n2. Pulsa Reparar y vuelve a intentarlo" }
     },
     {
+        id: 'crash_jvm_args',
+        patterns: ['^crash_cause:jvm_args$'],
+        canRetry: false,
+        isAutoRetryable: false,
+        en: { title: "Java Profile Not Compatible", solution: "Your Java rejected the selected Java performance profile, so the game was started without it.\n\n1. In Settings (or in the modpack options), set the Java performance profile to \"Off\" or try another one\n2. The details below show what Java said" },
+        es: { title: "Perfil de Java No Compatible", solution: "Tu Java ha rechazado el perfil de rendimiento de Java elegido, así que el juego se ha abierto sin él.\n\n1. En Ajustes (o en las opciones del modpack), pon el perfil de rendimiento de Java en \"Desactivado\" o prueba otro\n2. Abajo tienes lo que respondió Java" }
+    },
+    {
         id: 'crash_duplicate_mods',
         patterns: ['^crash_cause:duplicate_mods$'],
         canRetry: false,

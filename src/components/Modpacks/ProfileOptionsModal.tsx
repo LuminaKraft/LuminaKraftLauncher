@@ -5,6 +5,7 @@ import { AlertTriangle, HardDrive, Shield, ShieldOff, X, ChevronDown, ChevronUp,
 import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
 import { useLauncher } from '../../contexts/LauncherContext';
+import { JVM_PROFILES } from '../../utils/jvmProfile';
 
 interface ProfileOptionsModalProps {
   modpackId: string;
@@ -22,6 +23,7 @@ interface ProfileOptionsModalProps {
     allow_custom_resourcepacks?: boolean;
     custom_protected_paths?: string[];
     category?: string;
+    jvmProfile?: string; // 'global' (or missing) | JvmProfile
   };
 }
 
@@ -50,6 +52,8 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
   const [customRamValue, setCustomRamValue] = useState<number>(
     metadata?.customRam || userSettings.allocatedRam || 4096
   );
+  const savedJvmProfile = metadata?.jvmProfile ?? 'global';
+  const [jvmProfile, setJvmProfile] = useState<string>(savedJvmProfile);
   const [isSaving, setIsSaving] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
@@ -144,6 +148,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
 
       setAllowCustomMods(metadata.allow_custom_mods ?? true);
       setAllowCustomResourcepacks(metadata.allow_custom_resourcepacks ?? true);
+      setJvmProfile(metadata.jvmProfile ?? 'global');
     }
   }, [metadata, userSettings.allocatedRam]);
 
@@ -289,6 +294,11 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
         allowCustomMods,
         allowCustomResourcepacks,
       });
+
+      // Java profile: only written when the player changed it
+      if (jvmProfile !== savedJvmProfile) {
+        await invoke('update_instance_jvm_settings', { modpackId, jvmProfile });
+      }
 
       toast.success(t('settings.saved'));
 
@@ -714,6 +724,29 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                 </div>
               </label>
             </div>
+          </div>
+
+          {/* Java performance profile for this instance */}
+          <div className="mt-4">
+            <label htmlFor="jvm-profile-instance" className="block text-white font-medium mb-1">
+              {t('settings.jvmProfile.title')}
+            </label>
+            <p className="text-dark-400 text-xs mb-2">{t('settings.jvmProfile.desc')}</p>
+            <select
+              id="jvm-profile-instance"
+              value={jvmProfile}
+              onChange={(e) => setJvmProfile(e.target.value)}
+              className="input-field w-full cursor-pointer"
+            >
+              <option value="global" className="bg-dark-800 text-white">
+                {t('settings.jvmProfile.global')}
+              </option>
+              {JVM_PROFILES.map((profile) => (
+                <option key={profile} value={profile} className="bg-dark-800 text-white">
+                  {t(`settings.jvmProfile.${profile}`)}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 

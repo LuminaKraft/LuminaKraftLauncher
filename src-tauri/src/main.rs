@@ -20,6 +20,7 @@ mod parallel_download;
 mod tray;
 mod discord_presence;
 mod share_log;
+mod jvm_flags;
 #[cfg(test)]
 mod e2e_tests;
 #[cfg_attr(debug_assertions, allow(dead_code))] // init() only runs in release builds
@@ -154,6 +155,9 @@ pub struct UserSettings {
     pub max_concurrent_downloads: Option<u32>,
     #[serde(rename = "maxConcurrentWrites")]
     pub max_concurrent_writes: Option<u32>,
+    /// Java performance profile: "off" | "low" | "balanced" | "high" (missing = off)
+    #[serde(rename = "jvmProfile", default, skip_serializing_if = "Option::is_none")]
+    pub jvm_profile: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -189,6 +193,9 @@ pub struct InstanceMetadata {
     /// Custom relative paths to protect from modification
     #[serde(rename = "customProtectedPaths")]
     pub custom_protected_paths: Option<Vec<String>>,
+    /// Java performance profile for this instance: "global" or a profile (missing = global)
+    #[serde(rename = "jvmProfile", default, skip_serializing_if = "Option::is_none")]
+    pub jvm_profile: Option<String>,
 }
 
 #[tauri::command]
@@ -370,6 +377,27 @@ async fn update_instance_ram_settings(
         Ok(_) => Ok(()),
         Err(e) => Err(format!("Failed to save instance metadata: {}", e)),
     }
+}
+
+#[tauri::command]
+async fn update_instance_jvm_settings(
+    modpack_id: String,
+    jvm_profile: Option<String>,
+) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
+    jvm_flags::validate_instance_setting(jvm_profile.as_deref()).map_err(|e| e.to_string())?;
+
+    let mut metadata = match filesystem::get_instance_metadata(&modpack_id).await {
+        Ok(Some(metadata)) => metadata,
+        Ok(None) => return Err(format!("Instance {} not found", modpack_id)),
+        Err(e) => return Err(format!("Failed to get instance metadata: {}", e)),
+    };
+
+    metadata.jvm_profile = jvm_profile;
+
+    filesystem::save_instance_metadata(&metadata)
+        .await
+        .map_err(|e| format!("Failed to save instance metadata: {}", e))
 }
 
 #[tauri::command]
@@ -782,11 +810,14 @@ async fn get_platform() -> Result<String, String> {
 
 #[tauri::command]
 async fn get_system_memory() -> Result<u64, String> {
-    use sysinfo::System;
-    // Only memory is needed: new_all() would also enumerate every process
-    let mut sys = System::new();
+    Ok(total_memory_bytes())
+}
+
+/// Total RAM in bytes. Only memory is refreshed: new_all() would also enumerate every process.
+pub fn total_memory_bytes() -> u64 {
+    let mut sys = sysinfo::System::new();
     sys.refresh_memory();
-    Ok(sys.total_memory())
+    sys.total_memory()
 }
 
 #[tauri::command]
@@ -1574,6 +1605,7 @@ fn main() {
             save_modpack_metadata_json,
             get_file_as_data_url,
             update_instance_ram_settings,
+            update_instance_jvm_settings,
             get_local_modpacks,
             get_all_instance_metadata,
             install_modpack_with_minecraft,
@@ -1685,5 +1717,68 @@ mod tests {
         let full = sysinfo::System::new_all().total_memory();
         assert!(reported > 0);
         assert_eq!(reported, full);
+    }
+
+    const OLD_INSTANCE_JSON: &str = r#"{
+        "id": "pack", "name": "Pack", "version": "1.0.0", "installedAt": "2026-01-01T00:00:00Z",
+        "modloader": "forge", "modloaderVersion": "47.2.0", "minecraftVersion": "1.20.1",
+        "ramAllocation": "custom", "customRam": 6144,
+        "allowCustomMods": true, "allowCustomResourcepacks": true, "customProtectedPaths": null
+    }"#;
+
+    #[test]
+    fn old_instance_metadata_reads_and_saves_without_new_fields() {
+        let metadata: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        assert_eq!(metadata.jvm_profile, None);
+        let saved = serde_json::to_string(&metadata).unwrap();
+        assert!(!saved.contains("jvmProfile"), "{}", saved);
+    }
+
+    #[test]
+    fn instance_jvm_profile_round_trips_as_camel_case() {
+        let mut metadata: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        metadata.jvm_profile = Some("balanced".into());
+        let saved = serde_json::to_value(&metadata).unwrap();
+        assert_eq!(saved["jvmProfile"], "balanced");
+        let back: super::InstanceMetadata = serde_json::from_value(saved).unwrap();
+        assert_eq!(back.jvm_profile.as_deref(), Some("balanced"));
+    }
+
+    #[test]
+    fn regenerated_metadata_keeps_the_java_profile() {
+        let mut old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        old.jvm_profile = Some("high".into());
+        let mut new = crate::filesystem::create_instance_metadata(
+            "pack".into(), "Pack".into(), "1.1.0".into(), "forge".into(), "47.3.0".into(), "1.20.1".into(),
+        );
+        crate::filesystem::carry_over_user_fields(&old, &mut new);
+        assert_eq!(new.jvm_profile.as_deref(), Some("high"));
+        // RAM keeps today's behaviour (open question 9.2.5): not carried over
+        assert_eq!(new.ram_allocation.as_deref(), Some("global"));
+        assert_eq!(new.custom_ram, None);
+    }
+
+    #[test]
+    fn user_settings_without_jvm_profile_still_parse() {
+        let settings: super::UserSettings = serde_json::from_value(serde_json::json!({
+            "username": "P", "allocatedRam": 4096, "authMethod": "offline",
+            "microsoftAccount": null, "clientToken": null, "supabaseAccessToken": null,
+            "supabaseAnonKey": null, "maxConcurrentDownloads": null, "maxConcurrentWrites": null
+        })).unwrap();
+        assert_eq!(settings.jvm_profile, None);
+        let with: super::UserSettings = serde_json::from_value(serde_json::json!({
+            "username": "P", "allocatedRam": 4096, "authMethod": "offline", "jvmProfile": "low",
+            "microsoftAccount": null, "clientToken": null, "supabaseAccessToken": null,
+            "supabaseAnonKey": null, "maxConcurrentDownloads": null, "maxConcurrentWrites": null
+        })).unwrap();
+        assert_eq!(with.jvm_profile.as_deref(), Some("low"));
+    }
+
+    #[tokio::test]
+    async fn update_instance_jvm_settings_validates_before_touching_disk() {
+        let bad_id = super::update_instance_jvm_settings("../etc".into(), Some("low".into())).await;
+        assert!(bad_id.is_err());
+        let bad_profile = super::update_instance_jvm_settings("lk-test-no-such-pack".into(), Some("turbo".into())).await;
+        assert_eq!(bad_profile, Err("INVALID_PROFILE".to_string()));
     }
 }

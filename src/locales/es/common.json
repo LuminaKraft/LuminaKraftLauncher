@@ -334,6 +334,15 @@
     "enableAnimationsDesc": "Desactiva las animaciones para mejor rendimiento en dispositivos de bajos recursos o preferencia personal",
     "lowPowerMode": "Modo bajo consumo",
     "lowPowerModeDesc": "Desactiva animaciones y desenfoques para gastar menos CPU y GPU. Consejo: activa también \"Esconder el launcher al jugar\".",
+    "jvmProfile": {
+      "title": "Perfil de rendimiento de Java",
+      "desc": "Argumentos de Java ajustados para Minecraft. \"Desactivado\" lanza igual que antes.",
+      "off": "Desactivado",
+      "low": "Bajo (PCs antiguos)",
+      "balanced": "Equilibrado (recomendado)",
+      "high": "Alto (16 GB de RAM o más)",
+      "global": "Usar el ajuste global"
+    },
     "animationsEnabled": "Las animaciones están habilitadas",
     "discordPresence": {
       "title": "Mostrar actividad en Discord",

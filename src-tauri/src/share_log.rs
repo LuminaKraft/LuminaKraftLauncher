@@ -266,7 +266,7 @@ fn keep_end(text: &str, max_bytes: usize) -> String {
     text[start..].to_string()
 }
 
-fn home_dir_string() -> Option<String> {
+pub(crate) fn home_dir_string() -> Option<String> {
     dirs::home_dir().map(|p| p.to_string_lossy().into_owned())
 }
 

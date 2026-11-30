@@ -142,7 +142,10 @@ export interface UserSettings {
   discordRichPresence?: boolean; // Show what the player is doing on their Discord profile (default: true)
   hideToTrayOnLaunch?: boolean; // Hide the launcher in the system tray while a game runs (default: false)
   lowPowerMode?: boolean; // Frontend only: forces animations and blur effects off (default: false)
+  jvmProfile?: JvmProfile; // Extra JVM arguments for every instance using the global setting (default: 'off')
 }
+
+export type JvmProfile = 'off' | 'low' | 'balanced' | 'high';
 
 export interface ProgressInfo {
   downloaded?: number;

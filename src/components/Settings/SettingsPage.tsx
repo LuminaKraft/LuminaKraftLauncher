@@ -7,6 +7,7 @@ import LauncherService from '../../services/launcherService';
 import MetaStorageSettings from './MetaStorageSettings';
 import DataLocationSettings from './DataLocationSettings';
 import toast from 'react-hot-toast';
+import { JVM_PROFILES } from '../../utils/jvmProfile';
 
 interface SettingsPageProps {
   onNavigationBlocked?: () => void;
@@ -535,6 +536,26 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                     <span>{MAX_RAM} MB</span>
                   </div>
                 </div>
+              </div>
+
+              {/* Java performance profile (extra JVM arguments); "off" launches as before */}
+              <div>
+                <label htmlFor="jvm-profile-global" className="block text-dark-300 text-sm font-medium mb-1">
+                  {t('settings.jvmProfile.title')}
+                </label>
+                <p className="text-dark-400 text-xs mb-2">{t('settings.jvmProfile.desc')}</p>
+                <select
+                  id="jvm-profile-global"
+                  value={formData.jvmProfile ?? 'off'}
+                  onChange={(e) => handleInputChange('jvmProfile', e.target.value)}
+                  className="input-field w-full cursor-pointer"
+                >
+                  {JVM_PROFILES.map((profile) => (
+                    <option key={profile} value={profile} className="bg-dark-800 text-white">
+                      {t(`settings.jvmProfile.${profile}`)}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
           </div>

@@ -49,6 +49,7 @@ import { updateService } from '../services/updateService';
 import { matchKnownError, initKnownErrors, type KnownError } from '../utils/knownErrors';
 import { showMenuPresence, showPlayingPresence, clearPresence } from '../services/discordPresence';
 import { shouldRunPeriodicRefresh } from '../utils/periodicRefresh';
+import { listenJvmProfileFallback } from '../utils/jvmProfile';
 
 interface LauncherContextType {
   modpacksData: ModpacksData | null;
@@ -1194,6 +1195,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
           let unlistenStart: (() => void) | null = null;
           let unlistenExit: (() => void) | null = null;
+          let unlistenJvmFallback: (() => void) | null = null;
           let startTime: number | null = null;
           let activeStatusInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -1297,6 +1299,15 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
               // Cleanup listeners once exited
               if (unlistenStart) unlistenStart();
               if (unlistenExit) unlistenExit();
+              if (unlistenJvmFallback) unlistenJvmFallback();
+            });
+
+            // Java rejected the Java profile: the game still launches without it; explain once per session
+            unlistenJvmFallback = await listenJvmProfileFallback(modpackId, (details) => {
+              const knownError = matchKnownError('crash_cause:jvm_args');
+              if (knownError) {
+                setKnownErrorDialog({ isOpen: true, modpackId, knownError, originalError: details });
+              }
             });
           } catch (err) {
             console.error('Error setting up runtime listeners', err);
@@ -1307,6 +1318,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
             await launcherService.launchModpack(modpackId);
           } catch (err: any) {
             console.error(`Failed to launch modpack ${modpackId}:`, err);
+            if (unlistenJvmFallback) unlistenJvmFallback();
 
             // A newer version was published: go back to 'outdated' so the button offers Update
             const launchErrorText = String(err?.message ?? err);

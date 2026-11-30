@@ -6,8 +6,10 @@ use lyceris::minecraft::{
     emitter::{Emitter as LycerisEmitter, Event},
     install::install,
     launch::launch,
+    config::Config,
     loader::{fabric::Fabric, forge::Forge, quilt::Quilt, neoforge::NeoForge, Loader},
 };
+use crate::jvm_flags::{self, JvmProfile, ProbeVerdict};
 use crate::filesystem;
 use lyceris::auth::AuthMethod;
 use crate::{Modpack, UserSettings};
@@ -501,7 +503,7 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
     // Build config with or without mod loader
     if !modpack.modloader.is_empty() && !modpack.modloader_version.is_empty() {
         let loader = get_loader_by_name(&modpack.modloader, &modpack.modloader_version)?;
-        let config = config_builder.loader(loader).build();
+        let mut config = config_builder.loader(loader).build();
     
         // Install/verify Minecraft installation first
         // We wrap this in a customized error handling block to allow offline usage
@@ -509,6 +511,9 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
             Ok(_) => println!("✅ Minecraft verification passed"),
             Err(e) => eprintln!("⚠️ Warning: Minecraft verification failed: {}. Assuming offline and attempting to launch...", e),
         }
+
+        // Java profile (extra JVM arguments) if it is set and the real Java accepts it
+        apply_launch_tweaks(&mut config, &app, &settings, &modpack.id, memory_mb).await;
     
         // Guard against double-launch
         {
@@ -534,7 +539,7 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
         // Wait for exit
         watch_game_exit(app.clone(), modpack.id.clone(), instance_dir.clone(), child_arc);
     } else {
-        let config = config_builder.build();
+        let mut config = config_builder.build();
 
         // Install/verify Minecraft installation first
         // We wrap this in a customized error handling block to allow offline usage
@@ -542,6 +547,9 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
             Ok(_) => println!("✅ Minecraft verification passed"),
             Err(e) => eprintln!("⚠️ Warning: Minecraft verification failed: {}. Assuming offline and attempting to launch...", e),
         }
+
+        // Java profile (extra JVM arguments) if it is set and the real Java accepts it
+        apply_launch_tweaks(&mut config, &app, &settings, &modpack.id, memory_mb).await;
 
         // Guard against double-launch
         {
@@ -569,6 +577,169 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
     }
 
     Ok(())
+}
+
+/// Java the game will run with, read from the merged version JSON that `launch()` uses
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JavaRequirement {
+    /// Mojang runtime name (`jre-legacy`, `java-runtime-gamma`...): the runtime folder name
+    pub component: String,
+    pub major: u32,
+}
+
+/// Same field and defaults that Lyceris reads (`java_version.unwrap_or_default()`)
+#[derive(serde::Deserialize)]
+struct VersionJavaOnly {
+    #[serde(rename = "javaVersion")]
+    java_version: Option<lyceris::json::version::meta::vanilla::JavaVersion>,
+}
+
+/// Pure: unknown (`None`) when the JSON has no usable `javaVersion`
+fn parse_java_requirement(version_json: &str) -> Option<JavaRequirement> {
+    let parsed: VersionJavaOnly = serde_json::from_str(version_json).ok()?;
+    let java = parsed.java_version.unwrap_or_default();
+    let major = u32::try_from(java.major_version).ok().filter(|m| *m > 0)?;
+    if java.component.is_empty() {
+        return None;
+    }
+    Some(JavaRequirement { component: java.component, major })
+}
+
+async fn required_java<T: Loader>(config: &Config<T>) -> Option<JavaRequirement> {
+    let text = tokio::fs::read_to_string(config.get_version_json_path()).await.ok()?;
+    parse_java_requirement(&text)
+}
+
+/// What `apply_launch_tweaks` will do. Pure, so it can be tested without disk or Java.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchPlan {
+    pub profile: JvmProfile,
+    pub jvm_args: Vec<String>,
+}
+
+impl LaunchPlan {
+    fn unchanged() -> Self {
+        Self { profile: JvmProfile::Off, jvm_args: Vec::new() }
+    }
+}
+
+/// Unknown Java => profile off (today's behaviour)
+pub fn plan_launch_tweaks(java: Option<&JavaRequirement>, profile: JvmProfile, heap_mb: u32, system_mb: u32) -> LaunchPlan {
+    match java {
+        Some(java) if profile != JvmProfile::Off => LaunchPlan {
+            profile,
+            jvm_args: jvm_flags::profile_args(profile, java.major, heap_mb, system_mb),
+        },
+        _ => LaunchPlan::unchanged(),
+    }
+}
+
+/// Runs after `install()` and before `launch()`: applies the Java profile if the real Java
+/// accepts it (dry run), otherwise launches exactly as before. Never fails the launch.
+async fn apply_launch_tweaks<T: Loader>(
+    config: &mut Config<T>,
+    app: &tauri::AppHandle,
+    settings: &UserSettings,
+    modpack_id: &str,
+    memory_mb: u32,
+) -> LaunchPlan {
+    let instance_profile = filesystem::get_instance_metadata(modpack_id)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|m| m.jvm_profile);
+    let profile = jvm_flags::resolve_profile(instance_profile.as_deref(), settings.jvm_profile.as_deref());
+    if profile == JvmProfile::Off {
+        println!("☕ Java profile: off (no extra JVM arguments)");
+        return LaunchPlan::unchanged();
+    }
+
+    let Some(java) = required_java(config).await else {
+        println!("☕ Java profile {}: required Java unknown, launching without extra JVM arguments", profile.as_str());
+        return LaunchPlan::unchanged();
+    };
+    let system_mb = u32::try_from(crate::total_memory_bytes() / (1024 * 1024)).unwrap_or(u32::MAX);
+    let plan = plan_launch_tweaks(Some(&java), profile, memory_mb, system_mb);
+    let java_path = jvm_flags::probe_java_path(&config.get_runtime_path(), &java.component);
+    let probe = jvm_flags::probe_args(&plan.jvm_args, memory_mb);
+
+    match jvm_flags::probe_profile(&java_path, &probe).await {
+        (ProbeVerdict::Compatible, _) => {
+            println!(
+                "☕ Java {} ({}) with profile {}: {}",
+                java.major,
+                java_path.display(),
+                profile.as_str(),
+                plan.jvm_args.join(" ")
+            );
+            config.custom_java_args = plan.jvm_args.clone();
+            plan
+        }
+        (ProbeVerdict::Incompatible { stderr }, cached) => {
+            eprintln!(
+                "⚠️ Java {} ({}) rejected profile {}{}; launching without it. Java said:\n{}",
+                java.major,
+                java_path.display(),
+                profile.as_str(),
+                if cached { " (cached result)" } else { "" },
+                stderr.trim()
+            );
+            let lines = jvm_flags::fallback_lines(&stderr, crate::share_log::home_dir_string().as_deref());
+            let _ = app.emit(
+                &format!("jvm-profile-fallback-{}", modpack_id),
+                serde_json::json!({ "profile": profile.as_str(), "stderr": lines }),
+            );
+            LaunchPlan::unchanged()
+        }
+        (ProbeVerdict::Transient { reason }, _) => {
+            eprintln!(
+                "⚠️ Could not check Java profile {} ({}): {}. Launching without it this time.",
+                profile.as_str(),
+                java_path.display(),
+                reason
+            );
+            LaunchPlan::unchanged()
+        }
+    }
+}
+
+#[cfg(test)]
+mod launch_tweak_tests {
+    use super::*;
+
+    #[test]
+    fn reads_java_requirement_from_version_json() {
+        let vanilla_1_12 = r#"{"id":"1.12.2","javaVersion":{"component":"jre-legacy","majorVersion":8},"mainClass":"net.minecraft.client.main.Main"}"#;
+        let forge_1_20 = r#"{"id":"1.20.1-forge-47.2.0","inheritsFrom":"1.20.1","javaVersion":{"component":"java-runtime-gamma","majorVersion":17}}"#;
+        let neoforge_1_21 = r#"{"id":"neoforge-21.1.77","javaVersion":{"component":"java-runtime-delta","majorVersion":21}}"#;
+        assert_eq!(parse_java_requirement(vanilla_1_12), Some(JavaRequirement { component: "jre-legacy".into(), major: 8 }));
+        assert_eq!(parse_java_requirement(forge_1_20), Some(JavaRequirement { component: "java-runtime-gamma".into(), major: 17 }));
+        assert_eq!(parse_java_requirement(neoforge_1_21), Some(JavaRequirement { component: "java-runtime-delta".into(), major: 21 }));
+    }
+
+    #[test]
+    fn unknown_java_requirement_is_none() {
+        // No javaVersion: the Lyceris default (empty component, major 0) means "unknown"
+        assert_eq!(parse_java_requirement(r#"{"id":"1.6.4"}"#), None);
+        assert_eq!(parse_java_requirement(r#"{"javaVersion":{"majorVersion":0}}"#), None);
+        assert_eq!(parse_java_requirement(r#"{"javaVersion":{"component":"x","majorVersion":-1}}"#), None);
+        assert_eq!(parse_java_requirement(r#"{"javaVersion":{"component":"","majorVersion":17}}"#), None);
+        assert_eq!(parse_java_requirement("not json"), None);
+    }
+
+    #[test]
+    fn plan_table() {
+        let java17 = JavaRequirement { component: "java-runtime-gamma".into(), major: 17 };
+        // Off or unknown Java: nothing changes
+        assert_eq!(plan_launch_tweaks(Some(&java17), JvmProfile::Off, 4096, 16000), LaunchPlan::unchanged());
+        for profile in [JvmProfile::Low, JvmProfile::Balanced, JvmProfile::High] {
+            assert_eq!(plan_launch_tweaks(None, profile, 4096, 16000), LaunchPlan::unchanged());
+            let plan = plan_launch_tweaks(Some(&java17), profile, 4096, 16000);
+            assert_eq!(plan.profile, profile);
+            assert_eq!(plan.jvm_args, jvm_flags::profile_args(profile, 17, 4096, 16000));
+            assert!(!plan.jvm_args.is_empty());
+        }
+    }
 }
 
 /// Instances the player asked to stop, so their non-zero exit isn't reported as a crash
