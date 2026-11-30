@@ -129,6 +129,8 @@
     "refreshDisabledDuringInstall": "Cannot refresh while a modpack is installing",
     "availableCount": "{{count}} modpacks available",
     "availableCount_plural": "{{count}} modpacks available",
+    "availableCount_one": "{{count}} modpack available",
+    "availableCount_other": "{{count}} modpacks available",
     "descriptionNotAvailable": "Description not available",
     "recommendedRAM": "Recommended RAM",
     "ramMinRecommended": "Minimum: {{min}}GB / Recommended: {{recommended}}GB",
