@@ -18,7 +18,7 @@ interface ModpackCardProps {
   onSelect: () => void;
   index?: number;
   hideServerBadges?: boolean; // Hide category and status badges for local modpacks
-  isReadOnly?: boolean; // Read-only mode: only show Install/Installed buttons (for Home/Explore)
+  isReadOnly?: boolean; // Home/Explore: no management menu; Install also navigates to My Modpacks
   onNavigateToMyModpacks?: () => void; // Callback to navigate to My Modpacks after install
   onModpackUpdated?: (_updates: { name?: string; logo?: string; backgroundImage?: string }) => void; // Called when modpack is updated
 }
@@ -94,42 +94,10 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
       };
     }
 
-    // Read-only mode (Home/Explore): Show Install or Installed (disabled) only
-    if (isReadOnly) {
-      // Show installing/updating/reinstalling state
-      if (['installing', 'updating', 'reinstalling'].includes(state.status)) {
-        return {
-          text: state.status === 'installing' ? t('modpacks.installing')
-            : state.status === 'reinstalling' ? t('modpacks.reinstalling', 'Reinstalling...')
-              : t('modpacks.updating'),
-          icon: Loader2,
-          onClick: () => { },
-          className: 'btn-secondary',
-          disabled: true
-        };
-      }
-
-      if (['installed', 'outdated', 'error'].includes(state.status)) {
-        // Show Repair for error state, Installed for others
-        if (state.status === 'error') {
-          return {
-            text: t('modpacks.repair'),
-            icon: Wrench,
-            onClick: () => repairModpack(modpack.id),
-            className: 'btn-warning',
-            disabled: false
-          };
-        }
-        return {
-          text: t('modpacks.installed'),
-          icon: Download,
-          onClick: () => { },
-          className: 'btn-secondary',
-          disabled: true
-        };
-      }
-
-      // Not installed in read-only mode: Show Install with navigation
+    // Home/Explore: installing from here also takes the player to My Modpacks.
+    // Every other state uses the same buttons as My Modpacks, so an installed
+    // modpack shows Play (or Update) instead of a grey "Installed" label.
+    if (isReadOnly && state.status === 'not_installed' && requiresModpack) {
       return {
         text: t('modpacks.install'),
         icon: Download,
@@ -209,6 +177,15 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
           disabled: true
         };
       case 'error':
+        if (state.failedFirstInstall) {
+          return {
+            text: t('modpacks.retryInstall'),
+            icon: Download,
+            onClick: () => installModpack(modpack.id),
+            className: 'btn-primary',
+            disabled: false
+          };
+        }
         return {
           text: t('modpacks.repair'),
           icon: Wrench,

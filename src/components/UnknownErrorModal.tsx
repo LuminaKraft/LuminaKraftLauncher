@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, FolderOpen, X, ExternalLink } from 'lucide-react';
-import { open } from '@tauri-apps/plugin-shell';
+import { invoke } from '@tauri-apps/api/core';
 import LauncherService from '../services/launcherService';
 
 interface UnknownErrorModalProps {
@@ -84,7 +84,7 @@ export function UnknownErrorModal({
                     <div className="flex items-center gap-2 text-sm text-dark-400">
                         <span>{t('knownErrors.needHelp')}</span>
                         <button
-                            onClick={() => open('https://discord.gg/UJZRrcUFMj')}
+                            onClick={() => invoke('open_url', { url: 'https://discord.gg/5wwpdpu83K' }).catch(console.error)}
                             className="inline-flex items-center gap-1 text-lumina-400 hover:text-lumina-300 transition-colors"
                         >
                             {t('knownErrors.openTicket')}

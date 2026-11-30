@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
-import { User, HardDrive, Save, Wifi, WifiOff, RefreshCw, Trash2, Server, Languages, XCircle, Zap, Shield } from 'lucide-react';
+import { User, HardDrive, Save, Wifi, WifiOff, RefreshCw, Trash2, Server, Languages, XCircle, Zap, Shield, FileText, FolderOpen } from 'lucide-react';
 import { useLauncher } from '../../contexts/LauncherContext';
 import LauncherService from '../../services/launcherService';
 import MetaStorageSettings from './MetaStorageSettings';
+import DataLocationSettings from './DataLocationSettings';
 import toast from 'react-hot-toast';
 
 interface SettingsPageProps {
@@ -418,6 +419,50 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                   <p className="text-red-500 text-xs mt-1 flex items-center"><XCircle className="w-4 h-4 mr-1" /> {usernameError}</p>
                 )}
               </div>
+
+              <div className="flex items-center justify-between">
+                <div className="flex-1">
+                  <label className="block text-dark-300 text-sm font-medium mb-1">
+                    {t('settings.tray.hideOnLaunch')}
+                  </label>
+                  <p className="text-dark-400 text-xs">
+                    {t('settings.tray.hideOnLaunchDesc')}
+                  </p>
+                </div>
+                <div className="flex items-center">
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.hideToTrayOnLaunch === true}
+                      onChange={(e) => handleInputChange('hideToTrayOnLaunch', e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-dark-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-lumina-300/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-lumina-600"></div>
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <div className="flex-1">
+                  <label className="block text-dark-300 text-sm font-medium mb-1">
+                    {t('settings.discordPresence.title')}
+                  </label>
+                  <p className="text-dark-400 text-xs">
+                    {t('settings.discordPresence.desc')}
+                  </p>
+                </div>
+                <div className="flex items-center">
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.discordRichPresence !== false}
+                      onChange={(e) => handleInputChange('discordRichPresence', e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-dark-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-lumina-300/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-lumina-600"></div>
+                  </label>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -610,6 +655,31 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
             </div>
 
             <MetaStorageSettings />
+          </div>
+
+          {/* Data folder location */}
+          <div className="card">
+            <div className="flex items-center space-x-3 mb-4">
+              <FolderOpen className="w-6 h-6 text-lumina-500" />
+              <h2 className="text-white text-xl font-semibold">{t('settings.dataLocation.title')}</h2>
+            </div>
+            <DataLocationSettings />
+          </div>
+
+          {/* Support: launcher logs */}
+          <div className="card">
+            <div className="flex items-center space-x-3 mb-4">
+              <FileText className="w-6 h-6 text-lumina-500" />
+              <h2 className="text-white text-xl font-semibold">{t('settings.supportLogs.title')}</h2>
+            </div>
+            <p className="text-dark-300 text-sm mb-4">{t('settings.supportLogs.description')}</p>
+            <button
+              onClick={() => invoke('open_logs_folder').catch(() => toast.error(t('settings.supportLogs.openFailed')))}
+              className="btn-secondary flex items-center space-x-2"
+            >
+              <FolderOpen className="w-4 h-4" />
+              <span>{t('settings.supportLogs.openFolder')}</span>
+            </button>
           </div>
 
           {/* Prereleases Settings */}

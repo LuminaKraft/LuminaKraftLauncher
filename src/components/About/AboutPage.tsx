@@ -323,7 +323,7 @@ const AboutPage: React.FC = () => {
               </button>
 
               <button
-                onClick={() => handleOpenUrl('https://discord.gg/UJZRrcUFMj')}
+                onClick={() => handleOpenUrl('https://discord.gg/5wwpdpu83K')}
                 className="flex items-center space-x-3 p-3 bg-dark-700 rounded-lg hover:bg-dark-600 transition-colors group w-full text-left"
               >
                 <div className="w-5 h-5 bg-indigo-500 rounded flex items-center justify-center">

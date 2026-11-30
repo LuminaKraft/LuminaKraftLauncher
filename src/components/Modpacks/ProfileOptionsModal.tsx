@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, HardDrive, Shield, ShieldOff, X, ChevronDown, ChevronUp, Wrench, RefreshCcw } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
-import { appDataDir } from '@tauri-apps/api/path';
 import toast from 'react-hot-toast';
 import { useLauncher } from '../../contexts/LauncherContext';
 
@@ -91,7 +90,8 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
         setMaxAllocatableRam(totalMB); // Allow allocating up to total RAM (or maybe slightly less?)
 
         if (!appDataDirRef.current) {
-          const appData = await appDataDir();
+          // The data folder can be moved by the player (Settings), so ask the backend
+          const appData = await invoke<string>('get_launcher_data_dir_path');
           appDataDirRef.current = appData.endsWith('/') ? appData.slice(0, -1) : appData;
         }
 

@@ -9,6 +9,8 @@ import { ConfirmDialog } from '../../../Common/ConfirmDialog';
 interface VersionsSectionProps {
     modpackId: string;
     currentVersion?: string;
+    /** false for server modpacks (official/partner): an older version can't join the server */
+    allowOtherVersions?: boolean;
 }
 
 interface VersionData {
@@ -22,7 +24,7 @@ interface VersionData {
     createdAt: string;
 }
 
-const VersionsSection: React.FC<VersionsSectionProps> = ({ modpackId, currentVersion }) => {
+const VersionsSection: React.FC<VersionsSectionProps> = ({ modpackId, currentVersion, allowOtherVersions = true }) => {
     const { t, i18n } = useTranslation();
     const { getAnimationClass, getAnimationStyle } = useAnimation();
     const { installModpackVersion, modpackStates } = useLauncher();
@@ -178,7 +180,11 @@ const VersionsSection: React.FC<VersionsSectionProps> = ({ modpackId, currentVer
                                             </div>
 
                                             <div className="flex-shrink-0">
-                                                {!isCurrent ? (
+                                                {!isCurrent && !allowOtherVersions ? (
+                                                    <span className="text-xs text-dark-400 max-w-[10rem] text-right block">
+                                                        {t('modpacks.versions.lockedToServer')}
+                                                    </span>
+                                                ) : !isCurrent ? (
                                                     <button
                                                         onClick={() => handleInstallClick(version)}
                                                         disabled={isBusy || installingVersion !== null}

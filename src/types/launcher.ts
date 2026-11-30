@@ -139,6 +139,8 @@ export interface UserSettings {
   onboardingCompleted?: boolean;
   maxConcurrentDownloads?: number; // Max parallel downloads (1-20, default 10)
   maxConcurrentWrites?: number; // Max parallel disk writes (1-50, default 10)
+  discordRichPresence?: boolean; // Show what the player is doing on their Discord profile (default: true)
+  hideToTrayOnLaunch?: boolean; // Hide the launcher in the system tray while a game runs (default: false)
 }
 
 export interface ProgressInfo {
@@ -189,6 +191,9 @@ export interface ModpackState {
   features?: Feature[];
   status: ModpackStatus;
   error?: string;
+  /** The error came from an install that never completed: there is no instance.json,
+   *  so Repair can't work and the UI must offer a full install retry instead */
+  failedFirstInstall?: boolean;
 }
 
 export interface ModpackTranslations {

@@ -171,12 +171,35 @@ where P: Fn(usize, usize) + Send + Sync
         }
     }
     
-    // Log if we had partial failures
+    // A failed batch means up to BATCH_SIZE mods are missing from the list. Continuing would
+    // install an incomplete modpack silently, and the cleanup step would treat the missing
+    // mods as obsolete and delete them from an existing install. Fail the whole fetch instead
+    // so the caller can retry or show the error.
     if let Some(error) = last_error {
-        println!("⚠️ Some CurseForge API requests failed, but continuing with partial data: {}", error);
+        println!("❌ Some CurseForge API requests failed, aborting to avoid an incomplete install: {}", error);
+        return Err(error);
     }
-    
+
     Ok(all_file_infos)
+}
+
+/// True when a .zip is a shader pack (has a top-level `shaders/` folder)
+pub fn is_shader_pack(path: &std::path::Path) -> bool {
+    let Ok(file) = std::fs::File::open(path) else { return false };
+    let Ok(archive) = zip::ZipArchive::new(file) else { return false };
+    let is_shader = archive.file_names().any(|n| n.replace('\\', "/").starts_with("shaders/"));
+    is_shader
+}
+
+fn move_to_shaderpacks(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    if std::fs::rename(from, to).is_err() {
+        std::fs::copy(from, to)?;
+        std::fs::remove_file(from)?;
+    }
+    Ok(())
 }
 
 /// Verify if a file exists and has the correct hash
@@ -246,7 +269,8 @@ where
     let all_file_infos = if let Some(infos) = pre_fetched_infos {
         infos
     } else {
-        // Infinite retry loop for fetching mod info
+        // Bounded wait for the network when fetching mod info (~100s)
+        let mut network_waits: u32 = 0;
         loop {
             match fetch_mod_files_batch(&file_ids, auth_token, anon_key, |current, total| {
                 let percent = start_percentage + (current as f32 / total as f32) * 5.0;
@@ -261,9 +285,12 @@ where
                     let error_msg = e.to_string();
                     println!("DEBUG: Fetch mod info error: {:?}", e);
                     
-                    if error_msg.contains("Error de red") || error_msg.contains("TIMEDOUT") || error_msg.contains("unreachable") || error_msg.to_lowercase().contains("offline") 
-                        || error_msg.contains("dns") || error_msg.contains("connection closed") || error_msg.contains("hyper::Error") {
+                    if crate::utils::net::is_network_error_message(&error_msg) {
                          
+                         network_waits += 1;
+                         if network_waits > 20 {
+                             return Err(anyhow::anyhow!("Network error reaching CurseForge API after waiting ~100s: {}", e));
+                         }
                          emit_progress("progress.waitingForNetwork".to_string(), start_percentage, "waiting_for_network".to_string());
                          println!("⚠️ Network error fetching mod info, waiting for connection...");
                          tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
@@ -315,7 +342,7 @@ where
             let _permit = download_semaphore.acquire().await.ok()?;
             
             let file_name = file_info.file_name.as_deref().unwrap_or("unknown_file");
-            let is_resourcepack = file_name.ends_with(".zip");
+            let is_resourcepack = file_name.to_lowercase().ends_with(".zip");
             let target_dir = if is_resourcepack {
                 let rp_dir = instance_dir.join("resourcepacks");
                 if !rp_dir.exists() {
@@ -326,6 +353,14 @@ where
                 mods_dir.clone()
             };
             let mod_path = target_dir.join(file_name);
+            // Shader packs are .zip too but belong in shaderpacks/ (Iris/Oculus only look there)
+            let shader_path = instance_dir.join("shaderpacks").join(file_name);
+            if is_resourcepack && verify_file_hash(&shader_path, &file_info.hashes) {
+                let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
+                let mod_progress = start_percentage + (completed as f32 / total_mods as f32) * progress_range;
+                emit(format!("progress.downloadingModsProgress|{}|{}", completed, total_mods), mod_progress, "mod_already_exists".to_string());
+                return Some(());
+            }
             
             // Handle files without download URL
             let download_url = match &file_info.download_url {
@@ -383,11 +418,20 @@ where
                 return Some(());
             }
             
-            // Download with retry loop
+            // Download with bounded retry loop so a bad mirror or dead network can't hang the install
+            const MAX_HASH_RETRIES: u32 = 5;
+            const MAX_NETWORK_WAITS: u32 = 20; // ~100s at 5s per wait
+            let mut hash_retries: u32 = 0;
+            let mut network_waits: u32 = 0;
             loop {
                 match download_file(&download_url, &mod_path).await {
                     Ok(()) => {
                         if verify_file_hash(&mod_path, &file_info.hashes) {
+                            if is_resourcepack && is_shader_pack(&mod_path) {
+                                if let Err(e) = move_to_shaderpacks(&mod_path, &shader_path) {
+                                    println!("⚠️ Could not move shader pack {}: {}", file_name, e);
+                                }
+                            }
                             let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
                             let mod_progress = start_percentage + (completed as f32 / total_mods as f32) * progress_range;
                             emit(
@@ -397,7 +441,23 @@ where
                             );
                             break;
                         } else {
-                            println!("⚠️ Hash mismatch for {}, retrying...", file_name);
+                            let _ = std::fs::remove_file(&mod_path);
+                            hash_retries += 1;
+                            if hash_retries >= MAX_HASH_RETRIES {
+                                println!("❌ Hash mismatch for {} after {} retries, marking as failed", file_name, MAX_HASH_RETRIES);
+                                let mut failed = failed_mods.lock().await;
+                                failed.push(serde_json::json!({
+                                    "fileId": file_info.id,
+                                    "fileName": file_name,
+                                    "url": download_url,
+                                    "error": "SHA1 hash mismatch after retries"
+                                }));
+                                let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
+                                let mod_progress = start_percentage + (completed as f32 / total_mods as f32) * progress_range;
+                                emit(format!("progress.downloadingModsProgress|{}|{}", completed, total_mods), mod_progress, "mod_download_error".to_string());
+                                break;
+                            }
+                            println!("⚠️ Hash mismatch for {} (attempt {}/{}), retrying...", file_name, hash_retries, MAX_HASH_RETRIES);
                             tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
                             continue;
                         }
@@ -405,11 +465,13 @@ where
                     Err(e) => {
                         let error_msg = e.to_string();
                         
-                        if error_msg.contains("Error de red") || error_msg.contains("TIMEDOUT") || 
-                           error_msg.contains("unreachable") || error_msg.to_lowercase().contains("offline") {
-                            println!("⚠️ Network error for {}, retrying...", file_name);
-                            tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
-                            continue;
+                        if crate::utils::net::is_network_error_message(&error_msg) {
+                            network_waits += 1;
+                            if network_waits < MAX_NETWORK_WAITS {
+                                println!("⚠️ Network error for {} (wait {}/{}), retrying...", file_name, network_waits, MAX_NETWORK_WAITS);
+                                tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
+                                continue;
+                            }
                         }
                         
                         // Fatal error
@@ -477,7 +539,8 @@ where
         "fetching_mod_info".to_string()
     );
     
-    // Infinite retry loop for fetching filenames
+    // Bounded wait for the network when fetching filenames (~100s)
+    let mut network_waits: u32 = 0;
     let all_file_infos = loop {
         match fetch_mod_files_batch(&file_ids, auth_token, anon_key, |current, total| {
             let percent = start_percentage + (current as f32 / total as f32) * 5.0;
@@ -492,9 +555,12 @@ where
                 let error_msg = e.to_string();
                 println!("DEBUG: Fetch filenames error: {:?}", e);
                 
-                if error_msg.contains("Error de red") || error_msg.contains("TIMEDOUT") || error_msg.contains("unreachable") || error_msg.to_lowercase().contains("offline") 
-                    || error_msg.contains("dns") || error_msg.contains("connection closed") || error_msg.contains("hyper::Error") {
+                if crate::utils::net::is_network_error_message(&error_msg) {
                         
+                        network_waits += 1;
+                        if network_waits > 20 {
+                            return Err(anyhow::anyhow!("Network error reaching CurseForge API after waiting ~100s: {}", e));
+                        }
                         emit_progress("progress.waitingForNetwork".to_string(), start_percentage + 2.0, "waiting_for_network".to_string());
                         println!("⚠️ Network error fetching filenames, waiting for connection...");
                         tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
@@ -530,4 +596,33 @@ where
     ).await?;
     
     Ok((failed_mods, expected_filenames))
-} 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_shader_pack;
+    use std::io::Write;
+
+    fn make_zip(dir: &std::path::Path, name: &str, entries: &[&str]) -> std::path::PathBuf {
+        let path = dir.join(name);
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for entry in entries {
+            zip.start_file(*entry, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(b"x").unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn detects_shader_packs_by_their_shaders_folder() {
+        let dir = std::env::temp_dir().join(format!("lk-shader-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shader = make_zip(&dir, "shader.zip", &["shaders/final.fsh", "shaders/lang/en_us.lang"]);
+        let texture = make_zip(&dir, "pack.zip", &["pack.mcmeta", "assets/minecraft/textures/a.png"]);
+        assert!(is_shader_pack(&shader));
+        assert!(!is_shader_pack(&texture));
+        assert!(!is_shader_pack(&dir.join("missing.zip")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

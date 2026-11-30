@@ -19,6 +19,26 @@ class UpdateService {
   private readonly CHECK_INTERVAL = 60 * 60 * 1000; // 1 hour
   private currentUpdate: Update | null = null;
   private eventListeners: Map<string, Function[]> = new Map();
+  // Reports whether an install/update/launch is running. Installing the launcher update
+  // exits the app (NSIS on Windows), which used to kill installs halfway through.
+  private busyChecker: () => boolean = () => false;
+
+  // Result of the latest check, shared by the sidebar badge and the auto-updater
+  private recentCheck: { promise: Promise<UpdateInfo>; time: number } | null = null;
+  private readonly RECENT_CHECK_MS = 60 * 1000;
+
+  setBusyChecker(checker: () => boolean): void {
+    this.busyChecker = checker;
+  }
+
+  private async waitUntilIdle(): Promise<void> {
+    if (!this.busyChecker()) return;
+    console.log('⏳ Launcher update downloaded; waiting for running installs to finish before restarting...');
+    this.emit('update-waiting-for-idle', {});
+    while (this.busyChecker()) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+  }
 
   private constructor() { }
 
@@ -51,6 +71,19 @@ class UpdateService {
    * Check for updates using a hybrid approach: Tauri updater + GitHub API for prereleases
    */
   async checkForUpdates(): Promise<UpdateInfo> {
+    // Several parts of the UI ask at startup: reuse a check made in the last minute
+    if (this.recentCheck && Date.now() - this.recentCheck.time < this.RECENT_CHECK_MS) {
+      return this.recentCheck.promise;
+    }
+    const promise = this.runUpdateCheck();
+    this.recentCheck = { promise, time: Date.now() };
+    promise.catch(() => {
+      if (this.recentCheck?.promise === promise) this.recentCheck = null;
+    });
+    return promise;
+  }
+
+  private async runUpdateCheck(): Promise<UpdateInfo> {
     try {
       console.log('🔍 Checking for updates...');
       const [currentVersion, platform, enablePrereleases] = await Promise.all([
@@ -398,7 +431,8 @@ class UpdateService {
         // Don't log the full body as it can be very long
       });
 
-      await this.currentUpdate.downloadAndInstall((_event: any) => {
+      // Download first, install (which exits the app) only once nothing is running
+      await this.currentUpdate.download((_event: any) => {
         const data = _event.data || {};
         switch (_event.event) {
           case 'Started':
@@ -421,6 +455,9 @@ class UpdateService {
             console.log('Update event:', _event);
         }
       });
+
+      await this.waitUntilIdle();
+      await this.currentUpdate.install();
 
       console.log('🎉 Update installed successfully! Restarting application...');
 

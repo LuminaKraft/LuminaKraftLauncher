@@ -1,0 +1,168 @@
+<title>Pendiente LuminaKraft 0.1.11</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* Layout: una columna de tareas agrupadas por quién las hace, con resumen arriba y casillas que recuerda el navegador */
+:root{
+  --bg:#f5f6f8; --surface:#ffffff; --fg:#1b1f2a; --muted:#5d6577; --line:#dde1e8;
+  --accent:#6d4ae0; --accent-soft:#ece7fd;
+  --block:#b42318; --block-soft:#fde8e6; --warn:#a15c00; --warn-soft:#fdf1dc; --ok:#17784a; --ok-soft:#e3f5eb;
+  --display:"Space Grotesk",system-ui,sans-serif; --body:"Inter",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#12141b; --surface:#1a1d27; --fg:#e7e9f0; --muted:#9aa2b4; --line:#2c3141;
+  --accent:#a68cff; --accent-soft:#2a2346;
+  --block:#ff8a7a; --block-soft:#3a1d1b; --warn:#f2b35a; --warn-soft:#352812; --ok:#5fd39a; --ok-soft:#14301f; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12141b; --surface:#1a1d27; --fg:#e7e9f0; --muted:#9aa2b4; --line:#2c3141;
+  --accent:#a68cff; --accent-soft:#2a2346;
+  --block:#ff8a7a; --block-soft:#3a1d1b; --warn:#f2b35a; --warn-soft:#352812; --ok:#5fd39a; --ok-soft:#14301f; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.55;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 64px}
+.wrap{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:32px}
+h1,h2{font-family:var(--display);text-wrap:balance;margin:0}
+h1{font-size:2rem;line-height:1.15}
+h2{font-size:1.25rem;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.eyebrow{font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+header p{margin:8px 0 0;color:var(--muted);max-width:65ch}
+code{font-family:var(--mono);font-size:.85em;background:var(--accent-soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.progress{display:flex;flex-direction:column;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
+.bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden}
+.bar>span{display:block;height:100%;background:var(--accent);width:0;transition:width .3s}
+.progress .row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.rule{border-left:3px solid var(--accent);padding:4px 0 4px 12px;color:var(--muted);font-size:.9rem}
+.rule strong{color:var(--fg);display:block}
+section{display:flex;flex-direction:column;gap:12px}
+.who{font-family:var(--body);font-size:.75rem;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent)}
+.sub{margin:-4px 0 0;color:var(--muted);font-size:.9rem;max-width:65ch}
+ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+li{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:start}
+li input{width:18px;height:18px;margin:3px 0 0;accent-color:var(--accent);cursor:pointer}
+li input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+li .t{font-weight:600;display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0}
+li .d{grid-column:2;color:var(--muted);font-size:.9rem;min-width:0}
+li.done .t{text-decoration:line-through;color:var(--muted)}
+li.done{opacity:.7}
+.tag{font-size:.7rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;padding:1px 7px;border-radius:4px;white-space:nowrap}
+.tag.b{background:var(--block-soft);color:var(--block)} .tag.w{background:var(--warn-soft);color:var(--warn)} .tag.o{background:var(--ok-soft);color:var(--ok)}
+.tag.c{background:var(--line);color:var(--muted)}
+footer{color:var(--muted);font-size:.85rem}
+@media (prefers-reduced-motion:reduce){.bar>span{transition:none}}
+</style>
+
+<div class="wrap">
+<header>
+  <div class="eyebrow">Launcher LuminaKraft · Forge 1.20.1 · premium y no premium</div>
+  <h1>Lo que queda para la 0.1.11</h1>
+  <p>Todo lo pendiente antes de sacar la versión y abrir el servidor, agrupado por quién lo hace. Las casillas se guardan solo en este navegador.</p>
+</header>
+
+<div class="progress" aria-live="polite">
+  <div class="row"><strong id="pct">0 de 0 hechas</strong><span id="blk"></span></div>
+  <div class="bar"><span id="fill"></span></div>
+</div>
+
+<div class="rules">
+  <div class="rule"><strong>Primero el login del servidor</strong>Al aceptar no premium, sin contraseña cualquiera entra con el nombre de otro.</div>
+  <div class="rule"><strong>Release solo tras probar la app</strong>No se saca la 0.1.11 sin la prueba con la app abierta.</div>
+  <div class="rule"><strong>Sin mods en el servidor salvo el de login</strong>Ni plugins, ni el login de Microsoft obligatorio.</div>
+</div>
+
+<section>
+  <h2>Servidor <span class="who">Tú</span></h2>
+  <ul>
+    <li data-id="s1"><input type="checkbox" id="s1" aria-labelledby="s1t"><div class="t" id="s1t">Instalar DirectAuth y probarlo con una copia del mundo <span class="tag b">Bloquea apertura</span></div>
+      <div class="d">Comprobar que al usar <code>/online</code> se mantienen inventario, misiones FTB, dinero SDM y equipos. Probar <code>/online</code> con un nombre premium que no sea tuyo: si te deja, no usar esa función.</div></li>
+    <li data-id="s2"><input type="checkbox" id="s2" aria-labelledby="s2t"><div class="t" id="s2t">Registrar los nombres de los admins antes de abrir <span class="tag b">Bloquea apertura</span></div>
+      <div class="d">El primero que se registra con un nombre se lo queda. Hasta entonces, nadie con OP dentro del juego (<code>ops.json</code> vacío).</div></li>
+    <li data-id="s3"><input type="checkbox" id="s3" aria-labelledby="s3t"><div class="t" id="s3t">Dejar en el servidor los 65 mods obligatorios y quitar los 46 de cliente <span class="tag w">Importante</span></div>
+      <div class="d">Lista y huellas en <code>docs/mods-servidor.md</code>. Copiar los archivos tal cual del modpack (varios tienen otra versión por dentro).</div></li>
+    <li data-id="s4"><input type="checkbox" id="s4" aria-labelledby="s4t"><div class="t" id="s4t">Prueba de 5 minutos: el servidor echa a quien le falta un mod <span class="tag w">Importante</span></div>
+      <div class="d">Quitar <code>zipline</code> → te echa. Quitar <code>bbb</code> → te echa. Quitar <code>xaerominimap</code> → te deja entrar.</div></li>
+    <li data-id="s5"><input type="checkbox" id="s5" aria-labelledby="s5t"><div class="t" id="s5t">Abrir el puerto UDP 24454 para Voice Chat <span class="tag c">Normal</span></div>
+      <div class="d">Es obligatorio en el modpack (lo exige Transponder Snails). Sin el puerto se entra, pero no hay voz.</div></li>
+    <li data-id="s6"><input type="checkbox" id="s6" aria-labelledby="s6t"><div class="t" id="s6t">Instalar el modpack desde cero en un PC limpio <span class="tag w">Importante</span></div>
+      <div class="d">Si un mod no se descarga, los jugadores se quedan atascados. Revisar también <code>minepiecearmors… - Copy.jar</code>, que tiene un nombre raro.</div></li>
+    <li data-id="s7"><input type="checkbox" id="s7" aria-labelledby="s7t"><div class="t" id="s7t">Copia de seguridad del mundo antes de abrir <span class="tag c">Normal</span></div>
+      <div class="d">Para poder recuperar si alguien suplanta a otro o rompe algo.</div></li>
+  </ul>
+</section>
+
+<section>
+  <h2>Base de datos y seguridad <span class="who">Compañero</span></h2>
+  <p class="sub">Todo está explicado en <code>docs/prompt-base-de-datos.md</code> y <code>docs/seguridad-ataques.md</code>.</p>
+  <ul>
+    <li data-id="c1"><input type="checkbox" id="c1" aria-labelledby="c1t"><div class="t" id="c1t">Impedir que un usuario se haga admin o partner (🔴-8) <span class="tag b">Bloquea apertura</span></div>
+      <div class="d">Hay un script listo: <code>docs/sql/02-proteger-users.sql</code>. Aplicarlo primero en una copia de pruebas.</div></li>
+    <li data-id="c2"><input type="checkbox" id="c2" aria-labelledby="c2t"><div class="t" id="c2t">Comprobar en el servidor quién puede subir versiones de un modpack <span class="tag b">Bloquea apertura</span></div>
+      <div class="d">Si no se comprueba, alguien podría subir un ZIP con malware como "actualización" obligatoria.</div></li>
+    <li data-id="c3"><input type="checkbox" id="c3" aria-labelledby="c3t"><div class="t" id="c3t">Cambiar la clave de integridad pública (🟡-14) y la parte de servidor del 🟡-24 <span class="tag c">Normal</span></div>
+      <div class="d">Solo se puede arreglar en el servidor.</div></li>
+    <li data-id="c4"><input type="checkbox" id="c4" aria-labelledby="c4t"><div class="t" id="c4t">Pasarte las dos claves para el archivo <code>.env.local</code> <span class="tag w">Desbloquea la prueba</span></div>
+      <div class="d">Sin ellas no se puede abrir la app en modo desarrollo.</div></li>
+  </ul>
+</section>
+
+<section>
+  <h2>Launcher <span class="who">Tú + Claude</span></h2>
+  <ul>
+    <li data-id="l1"><input type="checkbox" id="l1" aria-labelledby="l1t"><div class="t" id="l1t">Prueba con la app abierta (<code>npm run tauri:dev-stable</code>) <span class="tag b">Bloquea release</span></div>
+      <div class="d">Nada de la interfaz se ha visto funcionando todavía: diálogo de crash, Detener, Cancelar, login de Microsoft y web, RAM, carpeta de datos. Hay comprobaciones de 1-5 min por mejora en <code>docs/estado-sesion.md</code>. Necesita el <code>.env.local</code>.</div></li>
+    <li data-id="l2" class="done"><input type="checkbox" id="l2" aria-labelledby="l2t" checked><div class="t" id="l2t">Guardar la sesión de Microsoft en el llavero también en Linux <span class="tag o">Hecho</span></div>
+      <div class="d">Hecho el 29/11. Compila para Linux, pero solo se comprobará de verdad cuando GitHub compile la versión y alguien lo pruebe en un Linux.</div></li>
+    <li data-id="l3"><input type="checkbox" id="l3" aria-labelledby="l3t"><div class="t" id="l3t">Opción B de la mejora 5: whitelist por RCON <span class="tag c">Opcional</span></div>
+      <div class="d">Solo si te preocupan los mods de cliente (X-ray…) y tu compañero puede cerrar RCON a internet. Con DirectAuth ya hay login, así que no es urgente.</div></li>
+    <li data-id="l4" class="done"><input type="checkbox" id="l4" aria-labelledby="l4t" checked><div class="t" id="l4t">🟡-21: unificar los comandos de instalación <span class="tag o">Hecho</span></div>
+      <div class="d">Hecho el 29/11 en su versión segura: fuera los 2 comandos sin uso y los 3 que quedan comparten el mismo código. Falta verlo en la prueba con la app abierta (instalar, actualizar, cambiar de versión, importar ZIP).</div></li>
+  </ul>
+</section>
+
+<section>
+  <h2>Sacar la versión <span class="who">Tú + Claude</span></h2>
+  <ul>
+    <li data-id="r0" class="done"><input type="checkbox" id="r0" aria-labelledby="r0t" checked><div class="t" id="r0t">Escribir la entrada 0.1.11 del CHANGELOG <span class="tag o">Hecho</span></div>
+      <div class="d">Ya está en <code>CHANGELOG.md</code>. Cambiar la fecha por la del día de la release y añadir lo que se haga a partir de ahora.</div></li>
+    <li data-id="r1"><input type="checkbox" id="r1" aria-labelledby="r1t"><div class="t" id="r1t">Convertir la carpeta en un repositorio git <span class="tag w">Desbloquea release</span></div>
+      <div class="d">Sin git, <code>release.js</code> no puede crear la versión ni lanzar la compilación. Hay que conectarla al repositorio de GitHub existente.</div></li>
+    <li data-id="r2"><input type="checkbox" id="r2" aria-labelledby="r2t"><div class="t" id="r2t">Comprobar el workflow de GitHub Actions <span class="tag w">Importante</span></div>
+      <div class="d">Nunca se ha visto funcionar tras los cambios del actualizador (URLs con versión, comprobación de versiones).</div></li>
+    <li data-id="r3"><input type="checkbox" id="r3" aria-labelledby="r3t"><div class="t" id="r3t">Pasar lint, tests y cargo, y sacar la versión con <code>npm run release:patch</code> <span class="tag c">Último paso</span></div>
+      <div class="d">Solo después de la prueba con la app abierta y con el login del servidor funcionando.</div></li>
+  </ul>
+</section>
+
+<footer>Actualizado el 29/11/2026. Fuentes: <code>docs/estado-sesion.md</code>, <code>docs/prompt-siguiente-sesion.md</code>, <code>docs/mods-servidor.md</code>, <code>docs/prompt-base-de-datos.md</code>.</footer>
+</div>
+
+<script>
+(function(){
+  var KEY='lk-pendiente-0111';
+  var saved={};
+  try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(e){}
+  var items=[].slice.call(document.querySelectorAll('li[data-id]'));
+  function update(){
+    var done=0,blocking=0;
+    items.forEach(function(li){
+      var cb=li.querySelector('input');
+      li.classList.toggle('done',cb.checked);
+      if(cb.checked)done++;
+      else if(li.querySelector('.tag.b'))blocking++;
+    });
+    document.getElementById('pct').textContent=done+' de '+items.length+' hechas';
+    document.getElementById('blk').textContent=blocking?blocking+' bloquean la apertura o la release':'Nada bloqueante pendiente';
+    document.getElementById('fill').style.width=(items.length?done/items.length*100:0)+'%';
+  }
+  items.forEach(function(li){
+    var cb=li.querySelector('input'),id=li.dataset.id;
+    if(id in saved)cb.checked=!!saved[id];
+    cb.addEventListener('change',function(){
+      saved[id]=cb.checked;
+      try{localStorage.setItem(KEY,JSON.stringify(saved));}catch(e){}
+      update();
+    });
+  });
+  update();
+})();
+</script>

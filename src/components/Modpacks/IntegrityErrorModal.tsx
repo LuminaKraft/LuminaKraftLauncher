@@ -2,6 +2,7 @@ import { ShieldAlert, Wrench } from 'lucide-react';
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { translateIntegrityIssue } from '../../utils/backendMessages';
 
 interface IntegrityErrorModalProps {
     isOpen: boolean;
@@ -65,7 +66,7 @@ export function IntegrityErrorModal({
                             {issues.map((issue, index) => (
                                 <li key={index} className="text-sm text-red-400/90 flex items-start gap-2.5">
                                     <span className="mt-1.5 w-1 h-1 rounded-full bg-red-500/80 flex-shrink-0" />
-                                    <span className="leading-snug break-words">{issue}</span>
+                                    <span className="leading-snug break-words">{translateIntegrityIssue(issue, t)}</span>
                                 </li>
                             ))}
                         </ul>

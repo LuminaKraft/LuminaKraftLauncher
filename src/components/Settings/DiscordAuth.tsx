@@ -275,7 +275,7 @@ export default function DiscordAuth({
                       {t('auth.discordJoinRequired')}
                     </p>
                     <a
-                      href="https://discord.gg/UJZRrcUFMj"
+                      href="https://discord.gg/5wwpdpu83K"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-sm text-yellow-700 dark:text-yellow-300 underline hover:text-yellow-900 dark:hover:text-yellow-100 mt-1 inline-block"

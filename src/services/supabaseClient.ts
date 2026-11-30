@@ -22,6 +22,21 @@ export { supabaseUrl };
  * This client is configured with the anon key and will use Row Level Security (RLS)
  * to enforce permissions based on the authenticated user or anonymous session.
  */
+/** Database/auth requests give up after this long instead of leaving the launcher loading forever */
+export const SUPABASE_REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * fetch with a timeout for database and auth calls. Edge functions (`/functions/v1/`)
+ * are left alone: uploads and other server work can legitimately take longer.
+ */
+export function fetchWithTimeout(...[input, init]: Parameters<typeof fetch>): Promise<Response> {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (url.includes('/functions/v1/') || init?.signal || typeof AbortSignal.timeout !== 'function') {
+    return fetch(input, init);
+  }
+  return fetch(input, { ...init, signal: AbortSignal.timeout(SUPABASE_REQUEST_TIMEOUT_MS) });
+}
+
 export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: {
     // Auto-refresh tokens
@@ -37,6 +52,7 @@ export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
     headers: {
       'x-luminakraft-client': 'luminakraft-launcher',
     },
+    fetch: fetchWithTimeout,
   },
 });
 

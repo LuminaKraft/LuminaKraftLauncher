@@ -1,0 +1,47 @@
+# Mejoras pendientes (para más adelante)
+
+Apuntado el 2026-11-29. **No empezar hasta que el dueño lo pida y dé el OK al plan.**
+
+Contexto: el servidor acepta jugadores **premium y no premium**, así que el login de Microsoft no debe ser obligatorio (por eso 🟠-5 del informe se descartó).
+
+## Reglas para cuando se haga
+
+- Haz solo un plan de lectura. No toques `src/` hasta que yo diga OK.
+- Usa `rg` y lecturas por rango. Cita `path:line`. No escanees todo el repo.
+- Cambios mínimos. No hagas refactors que no pedí.
+- No hagas `git push`. Pregunta antes de `git commit`.
+- Si algo no está comprobado, escribe "unverified" y el comando para comprobarlo.
+- Antes de empezar, dame el coste estimado en una línea.
+
+## Mejoras
+
+1. **Comprobación previa a instalar:** disco libre, RAM, Java, red y sesión Microsoft. Si falla algo, muestra un mensaje traducido con la solución.
+2. **Descargas robustas:** reanudar con `Range`, reintentar cada archivo con espera creciente y un espejo de CDN de reserva.
+3. **Cancelar instalación:** token de cancelación, comando `cancel_install` y botón Cancelar. Que no haga falta matar el proceso.
+4. **Diálogo de crash:** si el juego sale con código distinto de 0, o dura menos de 60 s, explica la causa. Usa `latest.log` y el último crash report.
+5. **Plugin de servidor que verifica los mods:** solo entra el jugador que tiene exactamente los mods del modpack. El launcher envía la lista con hashes. El servidor la compara con la oficial. Esto sustituye al anti-trampas del cliente, porque la clave HMAC es pública. Dime si el plugin va en un repo aparte y para qué servidor (Paper, Forge o Fabric).
+6. **RAM automática** según el equipo del jugador. Mínimo 2 GB. Avisa si cambias su elección.
+7. **Ocultar funciones de creador** (publicar, importar ZIP) si `userPermissions.canManage` es falso.
+8. **Guardar los tokens de Microsoft en el llavero del sistema** (crate `keyring`) en vez de `localStorage`.
+9. **Permitir elegir la carpeta de datos.** Evita fallos con tildes o ñ en la ruta.
+
+## Entrega
+
+Primero el plan: orden, archivos afectados y riesgos por mejora. Espera mi OK.
+Al terminar cada mejora, informa así: **Hecho** (path:line + build/test), **Decisiones**, **Comprobación** (<5 min).
+
+## Lo que ya existe de esta lista (hecho el 2026-11-29, revisar antes de planificar)
+
+- **3. Cancelar:** ya hecho. `launcher::install_modpack_cancellable` + comando `cancel_install` + botón Cancelar en `ModpackActions.tsx`. Aborta la tarea de Tokio (no hace falta token). Probado con `cargo test e2e_cancel -- --ignored`.
+- **4. Crash:** hecho en parte. El evento `minecraft-exited` ya envía `crashed`, `exitCode` y la ruta del último `crash-reports/*.txt`, y se muestra el diálogo "El juego se ha cerrado". Falta: la regla de "menos de 60 s" y leer/analizar `latest.log`.
+- **2. Descargas:** hecho en parte. Ya hay `.part`, tiempo de espera por inactividad, reintentos por archivo y detección real de errores de red (`src-tauri/src/utils/net.rs`). Falta: reanudar con `Range`, espera creciente y espejo de CDN.
+- **6, 7, 8 y 9:** hechas el 2026-11-29 (ver `docs/estado-sesion.md`).
+- **1, 2 y 4:** hechas el 2026-11-29. La RAM se avisa al lanzar (mejora 6) y la sesión de Microsoft caducada ya se avisaba al pulsar Jugar.
+- **5:** cambiada a "sin mod ni plugin, Forge 1.20.1". Análisis y opciones en `docs/mejora-5-verificar-mods.md`; espera tu decisión. Solo existe el aviso traducido de sesión de Microsoft caducada al pulsar Jugar.
+
+## Hecho pero sin probar (2026-11-29)
+
+Las dos están en el código. Esperan algo de fuera para poder probarlas.
+
+- **Esconder en la bandeja al jugar** (`src-tauri/src/tray.rs`, ajuste `hideToTrayOnLaunch`, apagado por defecto). Falta: probar que la ventana vuelve sola al cerrar Minecraft. Hace falta `.env.local` (lo pasa el compañero) para poder lanzar el juego en desarrollo.
+- **Discord Rich Presence** (`src-tauri/src/discord_presence.rs`, ajuste `discordRichPresence`, encendido por defecto). Falta: crear una aplicación en el Developer Portal de Discord llamada "LuminaKraft" y pegar su Application ID en `DISCORD_APP_ID`. Hasta entonces no hace nada.

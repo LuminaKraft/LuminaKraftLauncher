@@ -4,7 +4,9 @@ import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { createPortal } from 'react-dom';
+import { translateRejectedManualMods } from '../utils/backendMessages';
 import { supabase } from '../services/supabaseClient';
+import AuthService from '../services/authService';
 import { appDataDir, join } from '@tauri-apps/api/path';
 import { writeFile, mkdir, exists } from '@tauri-apps/plugin-fs';
 
@@ -28,14 +30,14 @@ interface FailedModsDialogProps {
   isOpen: boolean;
   onClose: () => void;
   failedMods: FailedMod[];
-  instancePath?: string; // Path to the modpack instance
+  modpackId?: string; // Instance the failed mods belong to
 }
 
 export const FailedModsDialog: React.FC<FailedModsDialogProps> = ({
   isOpen,
   onClose,
   failedMods,
-  instancePath
+  modpackId
 }) => {
   const { t } = useTranslation();
   const [modInfos, setModInfos] = useState<ModInfo[]>([]);
@@ -175,49 +177,47 @@ export const FailedModsDialog: React.FC<FailedModsDialogProps> = ({
   };
 
   const handleInstallUploadedMods = async () => {
-    if (!instancePath || uploadedFiles.size === 0) return;
+    if (!modpackId || uploadedFiles.size === 0) return;
 
-    const loadingToast = toast.loading('Installing uploaded mods...');
+    const loadingToast = toast.loading(t('failedMods.verifyingUploads'));
     try {
-      // Dynamic import removed
-      // const { writeFile, mkdir, exists } = await import('@tauri-apps/plugin-fs');
-
-      // Write files to temporary directory first, then call Tauri command
+      // Write files to a temporary directory first, then let the backend verify them
       const tempDir = await join(await appDataDir(), 'temp', 'uploaded_mods');
 
-      // Create directory if it doesn't exist
       if (!(await exists(tempDir))) {
         await mkdir(tempDir, { recursive: true });
       }
 
-      const filePaths: string[] = [];
+      const uploads: { path: string; fileId: number }[] = [];
 
-      // Write each file to temp directory
-      for (const file of uploadedFiles.values()) {
-        const buffer = await file.arrayBuffer();
-        const uint8Array = new Uint8Array(buffer);
-        const tempFilePath = await join(tempDir, file.name);
+      for (const [projectId, file] of uploadedFiles.entries()) {
+        const failedMod = failedMods.find(mod => mod.projectId === projectId);
+        if (!failedMod) continue;
+
+        const uint8Array = new Uint8Array(await file.arrayBuffer());
+        // Prefix with the fileId so two uploads with the same name can't overwrite each other
+        const tempFilePath = await join(tempDir, `${failedMod.fileId}-${file.name}`);
 
         await writeFile(tempFilePath, uint8Array);
-        filePaths.push(tempFilePath);
+        uploads.push({ path: tempFilePath, fileId: failedMod.fileId });
       }
 
-      // Extract modpack ID from instancePath (format: .../instances/{modpackId}/.minecraft)
-      const pathParts = instancePath.split('/');
-      const instancesIndex = pathParts.indexOf('instances');
-      const modpackId = pathParts[instancesIndex + 1];
-
-      // Call Tauri command to copy files to instance
-      await invoke('add_mods_to_instance', {
+      // The backend only accepts files identical to the official CurseForge download,
+      // and registers them so protected modpacks still pass the integrity check
+      const supabaseAccessToken = await AuthService.getInstance().getSupabaseAccessToken();
+      const installed = await invoke<number>('add_verified_mods_to_instance', {
         modpackId,
-        filePaths
+        uploads,
+        supabaseAccessToken,
+        supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY ?? '',
       });
 
-      toast.success(t('toast.filesInstalledSuccessfully', { count: uploadedFiles.size }), { id: loadingToast });
+      toast.success(t('toast.filesInstalledSuccessfully', { count: installed }), { id: loadingToast });
       onClose();
     } catch (error) {
       console.error('Error installing mods:', error);
-      toast.error(t('errors.failedInstallModpack'), { id: loadingToast });
+      const details = translateRejectedManualMods(error, t) ?? String(error);
+      toast.error(t('failedMods.uploadsRejected', { details }), { id: loadingToast, duration: 10000, style: { whiteSpace: 'pre-line' } });
     }
   };
 
@@ -385,7 +385,7 @@ export const FailedModsDialog: React.FC<FailedModsDialogProps> = ({
                 })}
               </div>
 
-              {uploadedFiles.size > 0 && instancePath && (
+              {uploadedFiles.size > 0 && modpackId && (
                 <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
                   <p className="text-sm text-blue-800 dark:text-blue-200">
                     {uploadedFiles.size} file(s) ready to install. Click "Install & Close" to add them to your modpack instance.
@@ -404,7 +404,7 @@ export const FailedModsDialog: React.FC<FailedModsDialogProps> = ({
           >
             {uploadedFiles.size > 0 ? 'Skip Installation' : t('failedMods.close')}
           </button>
-          {uploadedFiles.size > 0 && instancePath && (
+          {uploadedFiles.size > 0 && modpackId && (
             <button
               onClick={handleInstallUploadedMods}
               className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors"

@@ -4,6 +4,7 @@ import { Terminal, Copy, Check, Download, Search, X, Filter } from 'lucide-react
 import { useAnimation } from '../../../../contexts/AnimationContext';
 import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
+import { ShareLogButton } from '../../../Common/ShareLogButton';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
 
@@ -194,6 +195,7 @@ const LogsSection: React.FC<LogsSectionProps> = ({ logs, modpackId }) => {
                 <Download className="w-4 h-4" />
                 <span className="hidden sm:inline">{t('modpacks.download')}</span>
               </button>
+              <ShareLogButton modpackId={modpackId} />
               <button
                 type="button"
                 onClick={() => setShowFilters(!showFilters)}

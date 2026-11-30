@@ -465,6 +465,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
                   <VersionsSection
                     modpackId={modpack.id}
                     currentVersion={liveState.installed ? (instanceMetadata?.version || modpack.version) : undefined}
+                    allowOtherVersions={modpack.category !== 'official' && modpack.category !== 'partner'}
                   />
                 )}
               </div>

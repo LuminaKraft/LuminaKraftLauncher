@@ -476,10 +476,10 @@ const AccountPage: React.FC = () => {
                       <button
                         onClick={async () => {
                           try {
-                            await invoke('open_url', { url: 'https://discord.gg/UJZRrcUFMj' });
+                            await invoke('open_url', { url: 'https://discord.gg/5wwpdpu83K' });
                           } catch (error) {
                             console.warn('Tauri command not available, using fallback:', error);
-                            window.open('https://discord.gg/UJZRrcUFMj', '_blank', 'noopener,noreferrer');
+                            window.open('https://discord.gg/5wwpdpu83K', '_blank', 'noopener,noreferrer');
                           }
                         }}
                         className="w-full p-3 bg-[#5865F2] hover:bg-[#4752C4] rounded-lg transition-colors flex items-center justify-center gap-2 group"

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Download, FolderOpen, Loader } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
-import { appDataDir, tempDir } from '@tauri-apps/api/path';
+import { tempDir } from '@tauri-apps/api/path';
 import { remove, readFile, writeFile } from '@tauri-apps/plugin-fs';
 import { open } from '@tauri-apps/plugin-dialog';
 import JSZip from 'jszip';
@@ -58,9 +58,8 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   const resolveImagePaths = async (modpack: Modpack): Promise<Modpack> => {
     if (!launcherDataDirRef.current) {
       try {
-        const appData = await appDataDir();
-        // appDataDir() already returns the full app data directory including app name
-        // It returns /Users/.../Library/Application Support/LKLauncher
+        // The data folder can be moved by the player (Settings), so ask the backend
+        const appData = await invoke<string>('get_launcher_data_dir_path');
         launcherDataDirRef.current = appData.endsWith('/') ? appData.slice(0, -1) : appData;
       } catch (error) {
         console.error('Failed to get app data directory:', error);

@@ -4,6 +4,7 @@ import { UserIcon, CheckCircleIcon, XCircleIcon } from 'lucide-react';
 import AuthService from '../../services/authService';
 import type { MicrosoftAccount, UserSettings } from '../../types/launcher';
 import { ModpackManagementService } from '../../services/modpackManagementService';
+import { classifyMicrosoftAuthError } from '../../utils/microsoftAuthError';
 
 interface MicrosoftAuthProps {
   userSettings: UserSettings;
@@ -49,21 +50,8 @@ export default function MicrosoftAuth({
       onAuthSuccess(account);
 
     } catch (error) {
-      // Determine type of error and message
-      let errorMessage = t('auth.authFailed');
-
-      if (error instanceof Error) {
-        const msg = error.message.toLowerCase();
-        if (msg.includes('timeout')) {
-          errorMessage = t('auth.authTimeout');
-        } else if (msg.includes('closed') || msg.includes('cancel')) {
-          errorMessage = t('auth.authCanceled');
-        } else {
-          errorMessage = error.message;
-        }
-      }
-
-      onError(errorMessage);
+      // Translated, player-friendly reason (also handles the plain-string errors from Tauri)
+      onError(t(classifyMicrosoftAuthError(error)));
     } finally {
       setIsAuthenticating(false);
       onAuthStop?.();
@@ -103,8 +91,8 @@ export default function MicrosoftAuth({
     }
 
     try {
-      // Sign out from Supabase (this will clean Microsoft data and remove provider)
-      await authService.signOutSupabase();
+      // Only forget the Microsoft account: the LuminaKraft/Discord session is separate
+      // and must stay signed in (signing out of Supabase here logged the player out of both)
       onAuthClear();
     } catch (error) {
       console.error('Error signing out:', error);

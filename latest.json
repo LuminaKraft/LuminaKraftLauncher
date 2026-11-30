@@ -5,19 +5,19 @@
   "platforms": {
     "darwin-x86_64": {
       "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNVlLSjhXbjFxT25TVEU4WllObUc2b09BSkF5VGJQZmtvU2lscGFXamdkV1gzQ2o5RXdUOFczZ2lFeDFXVVRwYWpEUG54clZ6TDlPK2FtR200REFUK0g4OVlQM3pOYVFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzc5MTE4OTE0CWZpbGU6THVtaW5hS3JhZnQgTGF1bmNoZXIuYXBwLnRhci5nego3QUpvY3BTVDBjbE9PbkQ0R1VCaVBvZlA1NDZIam4wL2E3SWpheGhTNnhPRVNCYlZZRjVpVTVIWnRXNEtQTHBxaTF5dTdRVmR0MGxaM25nMWU1elNBQT09Cg==",
-      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/latest/download/LuminaKraft.Launcher_x64.app.tar.gz"
+      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/download/v0.1.10/LuminaKraft.Launcher_x64.app.tar.gz"
     },
     "darwin-aarch64": {
       "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNVlLSjhXbjFxT3BTaHN6aUdyVHFiZzRWNldPYkxsSFJRdSswbmkwRVZocW1xOFBWYmZvU1NRN21HMmQ5ZmkwRldXQUdoY2JOd1NjSDgrOTRxdVNiczhVR29vSGcvYXdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzc5MTE4OTcwCWZpbGU6THVtaW5hS3JhZnQgTGF1bmNoZXIuYXBwLnRhci5negpLcTB0K3IrSnVoRVIwZU9yY09JNEZOcHVHVjlUOG1mUFd5cysxWHRpTnBDTkFOYjdiN3B0M2tMVWUxR2dMN2tqN3dEMHcreThXK0Qva2dyVUxPalRCdz09Cg==",
-      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/latest/download/LuminaKraft.Launcher_aarch64.app.tar.gz"
+      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/download/v0.1.10/LuminaKraft.Launcher_aarch64.app.tar.gz"
     },
     "linux-x86_64": {
       "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNVlLSjhXbjFxT3Z2b1pFaWs1SkVpM0UrRW5LRHVMQnZROFFCbXNDOUJ0d2RxdjNLa3BvS24zRXEwekxMNG5ydlorMi96eHRLQU1QY0dOWHA5YllEcEw1c1BsNGQ3a3cwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzc5MTE5MDgxCWZpbGU6THVtaW5hS3JhZnQgTGF1bmNoZXJfMC4xLjEwX2FtZDY0LkFwcEltYWdlCjNsSG9Pc1pIRDRaZ0ZjUktWaCtlaCs4U2xqWnFSZTc1NkJ4RUdOTVgrMzZYblpuMTJnbE00R2VGaFp6akkzQ203NEJGNXkxS3liUW5TZ09nbEJZYUNRPT0K",
-      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/latest/download/LuminaKraft.Launcher_0.1.10_amd64.AppImage"
+      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/download/v0.1.10/LuminaKraft.Launcher_0.1.10_amd64.AppImage"
     },
     "windows-x86_64": {
       "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNVlLSjhXbjFxT3ZKT3RGV2VnWk1INExzbGdWdGFjcDFXSUJiVzcxeHpiSi9rM0ppaWJVU01qOXFCNzJyVDVQQlVwQ25TL2JPNnU0dzN3S0tPclJ0WXFrMVdiNHpYWlFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzc5MTE5MTg5CWZpbGU6THVtaW5hS3JhZnQgTGF1bmNoZXJfMC4xLjEwX3g2NC1zZXR1cC5leGUKcWlxZU5ZYUpNQUo4SEs3MktJeHBKblBWd3lyandhUHlwYWtoKzlJRURGeUszK2ZnV1B3anpsL1h3SFpXOUVud1Q4elBwQkZ1clVTK0c5T0h5bEdKQmc9PQo=",
-      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/latest/download/LuminaKraft.Launcher_0.1.10_x64-setup.exe"
+      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/download/v0.1.10/LuminaKraft.Launcher_0.1.10_x64-setup.exe"
     }
   }
 }

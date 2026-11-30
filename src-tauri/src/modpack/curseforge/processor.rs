@@ -57,7 +57,7 @@ where
         .map_err(|e| anyhow!("Failed to create temp directory {}: {}", temp_dir.display(), e))?;
     
     emit_progress(
-        "Extrayendo archivos del modpack".to_string(),
+        "progress.extractingModpack".to_string(),
         5.0,
         "extracting_modpack".to_string()
     );
@@ -73,7 +73,7 @@ where
     }
     
     emit_progress(
-        "Leyendo información del modpack".to_string(),
+        "progress.readingManifest".to_string(),
         10.0,
         "reading_manifest".to_string()
     );
@@ -119,8 +119,13 @@ where
     
     // Add mods from expected_filenames (from CurseForge API)
     for filename in &expected_filenames {
-        if filename.ends_with(".zip") {
-            all_new_expected.insert(format!("resourcepacks/{}", filename));
+        if filename.to_lowercase().ends_with(".zip") {
+            // Shader packs were moved to shaderpacks/ by the downloader
+            if instance_dir.join("shaderpacks").join(filename).exists() {
+                all_new_expected.insert(format!("shaderpacks/{}", filename));
+            } else {
+                all_new_expected.insert(format!("resourcepacks/{}", filename));
+            }
         } else {
             all_new_expected.insert(format!("mods/{}", filename));
         }
@@ -188,7 +193,11 @@ where
         97.0,
         "finalizing".to_string()
     );
-    fs::remove_dir_all(&temp_dir)?;
+    // Not fatal: an antivirus/indexer lock here used to fail the whole install at 97%
+    // after all the work was done. Leftover temp_extract_* folders are swept on the next run.
+    if let Err(e) = fs::remove_dir_all(&temp_dir) {
+        eprintln!("⚠️ Could not remove temp folder {}: {}", temp_dir.display(), e);
+    }
     
     // Get modloader info
     let (modloader, modloader_version) = get_modloader_info(&manifest)?;
@@ -203,26 +212,19 @@ where
     );
 
     // Add files on disk in custom protected paths so they're tracked in integrity data
-    if let Some(ref paths) = custom_protected_paths {
-        for custom_path in paths {
-            let trimmed = custom_path.trim();
-            if trimmed.is_empty() || trimmed.contains("..") || trimmed.starts_with('/') || trimmed.starts_with('\\') {
-                continue;
-            }
-            let dir = instance_dir.join(trimmed);
-            if dir.exists() {
-                for entry in walkdir::WalkDir::new(&dir).into_iter().flatten() {
-                    let path = entry.path();
-                    if path.is_file() {
-                        if let Ok(rel) = path.strip_prefix(instance_dir) {
-                            all_new_expected.insert(rel.to_string_lossy().replace('\\', "/"));
-                        }
+    for protected in crate::modpack::integrity::sanitize_protected_paths(&custom_protected_paths) {
+        let dir = instance_dir.join(&protected);
+        if dir.exists() {
+            for entry in walkdir::WalkDir::new(&dir).into_iter().flatten() {
+                let path = entry.path();
+                if path.is_file() {
+                    if let Ok(rel) = path.strip_prefix(instance_dir) {
+                        all_new_expected.insert(rel.to_string_lossy().replace('\\', "/"));
                     }
                 }
             }
         }
     }
-
     Ok((modloader, modloader_version, recommended_ram, failed_mods, all_new_expected))
 }
 
@@ -245,24 +247,10 @@ fn cleanup_unauthorized_files(
     }
 
     // Clean custom protected paths
-    if let Some(paths) = custom_protected_paths {
-        for custom_path in paths {
-            // Sanitize: reject empty or path-traversal attempts
-            let trimmed = custom_path.trim();
-            if trimmed.is_empty()
-                || trimmed.contains("..")
-                || trimmed.starts_with('/')
-                || trimmed.starts_with('\\')
-                || (trimmed.len() >= 2 && trimmed.chars().nth(1) == Some(':'))
-            {
-                println!("⚠️ Skipping unsafe custom protected path: {}", trimmed);
-                continue;
-            }
-            println!("🛡️ Cleaning custom protected path: {}", trimmed);
-            total_removed += cleanup_directory_by_path(instance_dir, trimmed, expected_files, "*", true);
-        }
+    for protected in crate::modpack::integrity::sanitize_protected_paths(custom_protected_paths) {
+        println!("🛡️ Cleaning custom protected path: {}", protected);
+        total_removed += cleanup_directory_by_path(instance_dir, &protected, expected_files, "*", true);
     }
-    
     if total_removed > 0 {
         println!("🧹 Anti-cheat cleaned up {} unauthorized file(s) total", total_removed);
     }

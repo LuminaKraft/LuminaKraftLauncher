@@ -1,95 +1,427 @@
 use anyhow::{Result, anyhow};
-use std::path::PathBuf;
-use reqwest::Client;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use reqwest::{Client, StatusCode, header};
 use futures::StreamExt;
 use tokio::io::AsyncWriteExt;
 
+/// Attempts per URL before moving on to the next mirror
+const MAX_RETRIES: u32 = 4;
 
+/// Base wait between attempts; doubles every time (2 s, 4 s, 8 s...) up to MAX_BACKOFF
+#[cfg(not(test))]
+const BACKOFF_BASE: Duration = Duration::from_secs(2);
+#[cfg(test)]
+const BACKOFF_BASE: Duration = Duration::from_millis(10);
+const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
-/// Download a file from a URL to a local path with retry logic
-pub async fn download_file(url: &str, output_path: &PathBuf) -> Result<()> {
-    if url.is_empty() {
-        return Err(anyhow!("URL de descarga vacía"));
+fn backoff(attempt: u32) -> Duration {
+    BACKOFF_BASE.saturating_mul(1u32 << attempt.min(5)).min(MAX_BACKOFF)
+}
+
+/// `<file>.part`: where a download is written until it is complete
+pub fn part_path_for(output_path: &Path) -> PathBuf {
+    let mut name = output_path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(".part");
+    output_path.with_file_name(name)
+}
+
+/// Other servers that host the same file. CurseForge serves every file from both
+/// edge.forgecdn.net and mediafilez.forgecdn.net, so one can stand in for the other.
+pub fn mirrors_for(url: &str) -> Vec<String> {
+    let mut urls = vec![url.to_string()];
+    for (a, b) in [("://edge.forgecdn.net/", "://mediafilez.forgecdn.net/"), ("://mediafilez.forgecdn.net/", "://edge.forgecdn.net/")] {
+        if url.contains(a) {
+            urls.push(url.replacen(a, b, 1));
+        }
     }
-    
-    let client = Client::builder()
+    urls
+}
+
+fn client() -> Result<Client> {
+    // Idle timeout instead of a total one: a total cap made big ZIPs fail on slow
+    // connections even while they were still downloading.
+    Ok(Client::builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36")
-        .timeout(std::time::Duration::from_secs(300)) // 5 minute timeout
-        .connect_timeout(std::time::Duration::from_secs(10)) // 10s connect timeout
-        .build()?;
-    
-    let max_retries = 3;
-    let mut retry_count = 0;
-    
-    // Create parent directory if needed
-    if let Some(parent) = output_path.parent() {
-        if !parent.exists() {
-            std::fs::create_dir_all(parent)?;
-        }
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(30))
+        .build()?)
+}
+
+/// Stream a response body into `path` (appending when resuming), returning the bytes written
+async fn write_stream_to(response: reqwest::Response, path: &Path, append: bool) -> Result<u64> {
+    let mut file = if append {
+        tokio::fs::OpenOptions::new().append(true).open(path).await?
+    } else {
+        tokio::fs::File::create(path).await?
+    };
+    let mut stream = response.bytes_stream();
+    let mut written = 0u64;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| anyhow!("Failed to read chunk: {}", super::net::error_chain(&e)))?;
+        file.write_all(&chunk).await?;
+        written += chunk.len() as u64;
     }
-    
+    file.flush().await?;
+    Ok(written)
+}
+
+/// "bytes 100-999/1000" → (100, Some(1000))
+fn parse_content_range(response: &reqwest::Response) -> Option<(u64, Option<u64>)> {
+    let value = response.headers().get(header::CONTENT_RANGE)?.to_str().ok()?;
+    let rest = value.strip_prefix("bytes ")?;
+    let (range, total) = rest.split_once('/')?;
+    let start = range.split_once('-')?.0.trim().parse().ok()?;
+    Some((start, total.trim().parse().ok()))
+}
+
+fn retry_after(response: &reqwest::Response) -> Option<Duration> {
+    let secs: u64 = response.headers().get(header::RETRY_AFTER)?.to_str().ok()?.trim().parse().ok()?;
+    Some(Duration::from_secs(secs.min(60)))
+}
+
+enum Failure {
+    /// The server answered with an error status (404, 500...): not a network problem
+    Http(StatusCode),
+    /// Connection problem or cut download: the .part is kept to resume
+    Network(String),
+}
+
+/// Download one URL into `part`, resuming what is already there, with growing waits
+async fn download_from(client: &Client, url: &str, output: &Path, part: &Path) -> Result<(), Failure> {
+    let mut attempt = 0;
     loop {
-        match client.get(url).send().await {
-            Ok(response) => {
-                if !response.status().is_success() {
-                    if response.status() == 429 {
-                        let delay_secs = 5 * (retry_count + 1);
-                        tokio::time::sleep(tokio::time::Duration::from_secs(delay_secs)).await;
-                    } else {
-                        tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
-                    }
-                    
-                    retry_count += 1;
-                    if retry_count >= max_retries {
-                        return Err(anyhow!("Error al descargar el archivo después de {} intentos: HTTP {}", 
-                                           max_retries, response.status()));
-                    }
-                    continue;
-                }
-                
-                let content_length = response.content_length().unwrap_or(0);
-                
-                let mut file = tokio::fs::File::create(output_path).await?;
-                let mut stream = response.bytes_stream();
-                let mut _downloaded_bytes = 0u64;
-                
-                while let Some(chunk) = stream.next().await {
-                    let chunk = chunk.map_err(|e| anyhow!("Failed to read chunk: {}", e))?;
-                    
-                    file.write_all(&chunk).await?;
-                    _downloaded_bytes += chunk.len() as u64;
-                }
-                
-                file.flush().await?;
-                drop(file);
-                
-                // Validate downloaded file
-                if !output_path.exists() {
-                    return Err(anyhow!("Download completed but file not found: {}", output_path.display()));
-                }
-                
-                let actual_size = std::fs::metadata(output_path)?.len();
-                if actual_size == 0 {
-                    return Err(anyhow!("Downloaded file is empty: {}", output_path.display()));
-                }
-                
-                if content_length > 0 && actual_size != content_length {
-                    println!("⚠️ Warning: Expected {} bytes but downloaded {} bytes", content_length, actual_size);
-                }
-                
-                return Ok(());
-            },
-            Err(e) => {
-                println!("DEBUG: RAW NETWORK ERROR in download_file: {:?}", e);
-                retry_count += 1;
-                if retry_count >= max_retries {
-                    return Err(anyhow!("Error de red después de {} intentos: {}", max_retries, e));
-                }
-                tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
-                continue;
-            }
+        let existing = tokio::fs::metadata(part).await.map(|m| m.len()).unwrap_or(0);
+        let mut request = client.get(url);
+        if existing > 0 {
+            request = request.header(header::RANGE, format!("bytes={}-", existing));
         }
+
+        let (failure, wait) = match request.send().await {
+            Err(e) => (Failure::Network(super::net::error_chain(&e)), None),
+            Ok(response) if response.status() == StatusCode::RANGE_NOT_SATISFIABLE => {
+                // Our partial file doesn't match the server's: start over
+                let _ = tokio::fs::remove_file(part).await;
+                (Failure::Network("could not resume, restarting".to_string()), Some(Duration::ZERO))
+            }
+            Ok(response) if !response.status().is_success() => {
+                let status = response.status();
+                let wait = if status == StatusCode::TOO_MANY_REQUESTS { retry_after(&response) } else { None };
+                (Failure::Http(status), wait)
+            }
+            Ok(response) => {
+                // 206 continues our .part; a 200 means the server ignored Range: start over
+                let resuming = existing > 0
+                    && response.status() == StatusCode::PARTIAL_CONTENT
+                    && parse_content_range(&response).map(|(start, _)| start) == Some(existing);
+                let start = if resuming { existing } else { 0 };
+                let expected_total = if resuming {
+                    parse_content_range(&response)
+                        .and_then(|(_, total)| total)
+                        .or_else(|| response.content_length().map(|len| len + existing))
+                } else {
+                    response.content_length()
+                };
+
+                match write_stream_to(response, part, resuming).await {
+                    Ok(written) => {
+                        let total = start + written;
+                        match expected_total {
+                            Some(expected) if total == expected && total > 0 => {
+                                tokio::fs::rename(part, output).await.map_err(|e| Failure::Network(e.to_string()))?;
+                                return Ok(());
+                            }
+                            None if total > 0 => {
+                                tokio::fs::rename(part, output).await.map_err(|e| Failure::Network(e.to_string()))?;
+                                return Ok(());
+                            }
+                            Some(expected) if total > expected => {
+                                let _ = tokio::fs::remove_file(part).await;
+                                (Failure::Network(format!("download larger than expected ({} of {} bytes)", total, expected)), None)
+                            }
+                            _ => (Failure::Network(format!("incomplete download ({} of {:?} bytes)", total, expected_total)), None),
+                        }
+                    }
+                    Err(e) => (Failure::Network(e.to_string()), None),
+                }
+            }
+        };
+
+        attempt += 1;
+        if attempt >= MAX_RETRIES {
+            return Err(failure);
+        }
+        let reason = match &failure {
+            Failure::Http(status) => format!("HTTP {}", status),
+            Failure::Network(msg) => msg.clone(),
+        };
+        let wait = wait.unwrap_or_else(|| backoff(attempt - 1));
+        println!("⚠️ Download of {} failed ({}), retrying in {:?} (attempt {}/{})",
+            output.display(), reason, wait, attempt, MAX_RETRIES);
+        tokio::time::sleep(wait).await;
     }
 }
 
- 
+/// Download a file, trying each URL in turn (mirrors) and resuming interrupted downloads.
+/// The file is written to `<name>.part` and only renamed once complete, so an interrupted
+/// download never leaves a truncated .jar/.zip where the game or the installer will use it.
+/// With `keep_partial` the .part survives a final failure so a later call can resume it
+/// (used for the big modpack ZIP, whose caller retries and cleans it up).
+pub async fn download_file_from(urls: &[String], output_path: &Path, keep_partial: bool) -> Result<()> {
+    let urls: Vec<&String> = urls.iter().filter(|u| !u.is_empty()).collect();
+    if urls.is_empty() {
+        return Err(anyhow!("Empty download URL"));
+    }
+    if let Some(parent) = output_path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let client = client()?;
+    let part = part_path_for(output_path);
+
+    let mut last = None;
+    for (i, url) in urls.iter().enumerate() {
+        if i > 0 {
+            println!("🔁 Trying mirror {} for {}", url, output_path.display());
+            // A different server may not have the same partial bytes
+            let _ = tokio::fs::remove_file(&part).await;
+        }
+        match download_from(&client, url, output_path, &part).await {
+            Ok(()) => return Ok(()),
+            Err(failure) => last = Some(failure),
+        }
+    }
+
+    if !keep_partial {
+        let _ = tokio::fs::remove_file(&part).await;
+    }
+    Err(match last {
+        Some(Failure::Http(status)) => anyhow!("Failed to download the file after {} attempts: HTTP {}", MAX_RETRIES, status),
+        Some(Failure::Network(reason)) => anyhow!("Network error after {} attempts: {}", MAX_RETRIES, reason),
+        None => anyhow!("Download failed"),
+    })
+}
+
+/// Download a file from a URL (plus its known mirrors) to a local path
+pub async fn download_file(url: &str, output_path: &Path) -> Result<()> {
+    if url.is_empty() {
+        return Err(anyhow!("Empty download URL"));
+    }
+    download_file_from(&mirrors_for(url), output_path, false).await
+}
+
+/// Like download_file, but keeps the partial file on failure so the next call resumes it
+pub async fn download_file_resumable(url: &str, output_path: &Path) -> Result<()> {
+    if url.is_empty() {
+        return Err(anyhow!("Empty download URL"));
+    }
+    download_file_from(&mirrors_for(url), output_path, true).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write as _};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    /// Tiny HTTP server: request N gets `responses[min(N, last)]`.
+    /// Each response is (declared Content-Length, body actually sent before closing).
+    fn serve(responses: Vec<(usize, Vec<u8>)>) -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file.jar", listener.local_addr().unwrap());
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_srv = hits.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut buf = [0u8; 2048];
+                let _ = stream.read(&mut buf);
+                let n = hits_srv.fetch_add(1, Ordering::SeqCst);
+                let (len, body) = &responses[n.min(responses.len() - 1)];
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", len);
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(body);
+                let _ = stream.flush();
+                // dropping the stream closes the connection, truncating short bodies
+            }
+        });
+        (url, hits)
+    }
+
+    /// Server that honours Range: the first request is cut after `cut` bytes, later
+    /// requests send the rest with 206. Records the Range header of each request.
+    fn serve_resumable(body: Vec<u8>, cut: usize) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/pack.zip", listener.local_addr().unwrap());
+        let ranges = Arc::new(Mutex::new(Vec::new()));
+        let ranges_srv = ranges.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).to_string();
+                let range = request.lines()
+                    .find(|l| l.to_lowercase().starts_with("range:"))
+                    .map(|l| l.split_once(':').unwrap().1.trim().to_string());
+                ranges_srv.lock().unwrap().push(range.clone());
+                let start = range.as_deref()
+                    .and_then(|r| r.strip_prefix("bytes="))
+                    .and_then(|r| r.trim_end_matches('-').parse::<usize>().ok());
+                match start {
+                    Some(start) => {
+                        let rest = &body[start..];
+                        let head = format!(
+                            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nConnection: close\r\n\r\n",
+                            rest.len(), start, body.len() - 1, body.len());
+                        let _ = stream.write_all(head.as_bytes());
+                        let _ = stream.write_all(rest);
+                    }
+                    None => {
+                        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                        let _ = stream.write_all(head.as_bytes());
+                        let _ = stream.write_all(&body[..cut]);
+                    }
+                }
+                let _ = stream.flush();
+            }
+        });
+        (url, ranges)
+    }
+
+    /// Server that always answers with an HTTP status and no body
+    fn serve_status(status: &'static str) -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/missing.jar", listener.local_addr().unwrap());
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_srv = hits.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut buf = [0u8; 2048];
+                let _ = stream.read(&mut buf);
+                hits_srv.fetch_add(1, Ordering::SeqCst);
+                let _ = stream.write_all(format!("HTTP/1.1 {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", status).as_bytes());
+            }
+        });
+        (url, hits)
+    }
+
+    fn temp_target(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lk-dl-test-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir.join("mods").join("example.jar")
+    }
+
+    fn cleanup(target: &Path) {
+        let _ = std::fs::remove_dir_all(target.parent().unwrap().parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn complete_download_lands_at_final_path_without_part_file() {
+        let body = b"PK-fake-jar-content".to_vec();
+        let (url, _) = serve(vec![(body.len(), body.clone())]);
+        let target = temp_target("ok");
+
+        download_file(&url, &target).await.unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        assert!(!part_path_for(&target).exists());
+        cleanup(&target);
+    }
+
+    #[tokio::test]
+    async fn interrupted_download_is_retried_and_then_succeeds() {
+        let body = b"0123456789abcdef".to_vec();
+        // first attempt is cut after 5 bytes, second is complete (server ignores Range)
+        let (url, hits) = serve(vec![(body.len(), body[..5].to_vec()), (body.len(), body.clone())]);
+        let target = temp_target("retry");
+
+        download_file(&url, &target).await.unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+        cleanup(&target);
+    }
+
+    #[tokio::test]
+    async fn interrupted_download_resumes_from_where_it_stopped() {
+        let body: Vec<u8> = (0..200u8).collect();
+        let (url, ranges) = serve_resumable(body.clone(), 80);
+        let target = temp_target("resume");
+
+        download_file(&url, &target).await.unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        let ranges = ranges.lock().unwrap().clone();
+        assert_eq!(ranges, vec![None, Some("bytes=80-".to_string())], "second request must only ask for the missing part");
+        cleanup(&target);
+    }
+
+    #[tokio::test]
+    async fn always_truncated_download_fails_and_leaves_no_partial_jar() {
+        let (url, hits) = serve(vec![(100, b"short".to_vec())]);
+        let target = temp_target("fail");
+
+        let err = download_file(&url, &target).await.unwrap_err().to_string();
+
+        assert!(crate::utils::net::is_network_error_message(&err), "error should be retryable: {}", err);
+        assert!(!target.exists(), "a truncated .jar must never be left in mods/");
+        assert!(!part_path_for(&target).exists());
+        assert_eq!(hits.load(Ordering::SeqCst), MAX_RETRIES as usize);
+        cleanup(&target);
+    }
+
+    #[tokio::test]
+    async fn resumable_download_keeps_the_partial_file_for_the_next_call() {
+        let (url, _) = serve(vec![(100, b"short".to_vec())]);
+        let target = temp_target("keep");
+
+        assert!(download_file_resumable(&url, &target).await.is_err());
+        assert!(part_path_for(&target).exists());
+        assert!(!target.exists());
+        cleanup(&target);
+    }
+
+    #[tokio::test]
+    async fn http_errors_are_not_reported_as_network_errors() {
+        let (url, hits) = serve_status("404 Not Found");
+        let target = temp_target("404");
+
+        let err = download_file(&url, &target).await.unwrap_err().to_string();
+
+        assert!(err.contains("HTTP 404"), "{}", err);
+        assert!(!crate::utils::net::is_network_error_message(&err), "{}", err);
+        assert_eq!(hits.load(Ordering::SeqCst), MAX_RETRIES as usize);
+        cleanup(&target);
+    }
+
+    #[tokio::test]
+    async fn falls_back_to_the_next_mirror() {
+        let (bad, _) = serve_status("503 Service Unavailable");
+        let body = b"from-mirror".to_vec();
+        let (good, _) = serve(vec![(body.len(), body.clone())]);
+        let target = temp_target("mirror");
+
+        download_file_from(&[bad, good], &target, false).await.unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        cleanup(&target);
+    }
+
+    #[test]
+    fn curseforge_files_have_a_mirror() {
+        assert_eq!(
+            mirrors_for("https://edge.forgecdn.net/files/1/2/a.jar"),
+            vec!["https://edge.forgecdn.net/files/1/2/a.jar", "https://mediafilez.forgecdn.net/files/1/2/a.jar"]
+        );
+        assert_eq!(mirrors_for("https://cdn.modrinth.com/x.jar").len(), 1);
+    }
+
+    #[test]
+    fn waits_grow_and_are_capped() {
+        assert!(backoff(1) > backoff(0));
+        assert!(backoff(10) <= MAX_BACKOFF);
+    }
+}

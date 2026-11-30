@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Home, Settings, Info, AlertCircle, Pin, PinOff, FolderOpen, UploadCloud, User, Compass } from 'lucide-react';
 import { useLauncher } from '../../contexts/LauncherContext';
 import PlayerHeadLoader from '../PlayerHeadLoader';
-import { check } from '@tauri-apps/plugin-updater';
+import { updateService } from '../../services/updateService';
 import MinecraftAccountDropdown from './AccountDropdown'; // Using the file we just refactored
 
 interface SidebarProps {
@@ -13,7 +13,9 @@ interface SidebarProps {
 
 const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => {
   const { t } = useTranslation();
-  const { userSettings, updateUserSettings } = useLauncher(); // Added updateUserSettings
+  const { userSettings, updateUserSettings, userPermissions } = useLauncher();
+  // Publishing is for admins/partners only: players don't see a menu entry that leads to a "Discord required" wall
+  const canManage = userPermissions?.canManage === true;
   const [isExpanded, setIsExpanded] = useState(false);
   const [isPinned, setIsPinned] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -40,23 +42,18 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
     hasCheckedUpdates.current = true;
     const checkUpdates = async () => {
       try {
-        const enablePrereleases = userSettings?.enablePrereleases ?? false;
-
-        const update = await check();
-        if (update?.available) {
-          const isPrerelease = update.version.includes('alpha') || update.version.includes('beta') || update.version.includes('rc');
-
-          if (!isPrerelease || enablePrereleases) {
-            setHasUpdate(true);
-            setLatestVersion(update.version);
-          }
+        // Same checker as the auto-updater (it already honours the prerelease setting)
+        const info = await updateService.checkForUpdates();
+        if (info.hasUpdate) {
+          setHasUpdate(true);
+          setLatestVersion(info.latestVersion);
         }
       } catch (error) {
         console.error('Error checking for updates:', error);
       }
     };
     checkUpdates();
-    // Intentionally empty deps — runs once. enablePrereleases read fresh inside the async fn.
+    // Intentionally empty deps — runs once.
   }, []);
 
   // Version is automatically updated by release.js
@@ -68,9 +65,9 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
     { id: 'my-modpacks', label: t('navigation.myModpacks'), icon: FolderOpen, description: t('navigation.myModpacksDesc') },
     { id: 'published-modpacks', label: t('navigation.publishedModpacks'), icon: UploadCloud, description: t('navigation.publishedModpacksDesc') },
     { id: 'account', label: t('navigation.account'), icon: User, description: t('navigation.accountDesc') },
-    { id: 'settings', label: t('navigation.settings'), icon: Settings, description: 'Ajustes del launcher' },
-    { id: 'about', label: t('navigation.about'), icon: Info, description: 'Información del launcher' }
-  ], [t]);
+    { id: 'settings', label: t('navigation.settings'), icon: Settings, description: t('navigation.settingsDesc') },
+    { id: 'about', label: t('navigation.about'), icon: Info, description: t('navigation.aboutDesc') }
+  ].filter(item => item.id !== 'published-modpacks' || canManage), [t, canManage]);
 
   const handleAvatarClick = () => {
     setIsAccountDropdownOpen(!isAccountDropdownOpen);

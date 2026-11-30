@@ -6,6 +6,29 @@ describe('matchKnownError', () => {
     expect(matchKnownError('')).toBeNull();
   });
 
+  it('matches the game crash marker only exactly, not real error text', () => {
+    expect(matchKnownError('game_crashed')?.id).toBe('game_crashed');
+    expect(matchKnownError('the game_crashed while loading')?.id).not.toBe('game_crashed');
+  });
+
+  it('matches the outdated modpack error from the pre-launch check', () => {
+    const e = matchKnownError('MODPACK_OUTDATED: Modpack version does not match the server');
+    expect(e?.id).toBe('modpack_outdated');
+    expect(e?.canRetry).toBe(false);
+  });
+
+  it('matches CurseForge API batch failures', () => {
+    const e = matchKnownError('Failed to connect to CurseForge API after 3 attempts: timeout');
+    expect(e?.id).toBe('curseforge_api');
+    expect(e?.canRetry).toBe(true);
+  });
+
+  it('matches the expired Microsoft session error from launch', () => {
+    const e = matchKnownError('MICROSOFT_SESSION_EXPIRED: could not refresh Microsoft session: 400');
+    expect(e?.id).toBe('microsoft_session_expired');
+    expect(e?.canRetry).toBe(false);
+  });
+
   it('matches eocd / corrupted zip patterns case-insensitively', () => {
     const e = matchKnownError('Error: Could not find EOCD signature');
     expect(e?.id).toBe('eocd');
@@ -31,5 +54,13 @@ describe('matchKnownError', () => {
 
   it('returns null for unknown errors', () => {
     expect(matchKnownError('completely unrelated bug 42')).toBeNull();
+  });
+
+  it('has a specific explanation for every crash cause the backend reports', () => {
+    for (const cause of ['out_of_memory', 'wrong_java', 'duplicate_mods', 'missing_dependency', 'mod_conflict', 'graphics_driver', 'corrupt_file']) {
+      expect(matchKnownError(`crash_cause:${cause}`)?.id).toBe(`crash_${cause}`);
+    }
+    // The generic crash entry is still matched only by its exact marker
+    expect(matchKnownError('crash_cause:out_of_memory')?.id).not.toBe('game_crashed');
   });
 });

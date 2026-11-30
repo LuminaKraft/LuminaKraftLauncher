@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use std::fs;
 use reqwest::Client;
 use lyceris::util::hash::calculate_sha1;
-use crate::utils::downloader::download_file;
 use super::types::{ModrinthManifest, ModrinthFile, ModrinthVersion};
 
 /// Download files from Modrinth modpack using direct CDN URLs
@@ -132,8 +131,14 @@ where
             // Download with bounded retry loop (max 5 hash mismatch retries to avoid infinite spin)
             const MAX_HASH_RETRIES: u32 = 5;
             let mut hash_retries: u32 = 0;
+            const MAX_NETWORK_WAITS: u32 = 20; // ~100s at 5s per wait
+            let mut network_waits: u32 = 0;
             loop {
-                match download_file(&download_url, &dest_path).await {
+                // All the URLs the pack lists for this file, so a dead one falls back to the next
+                let mut urls = file.downloads.clone();
+                urls.retain(|u| !u.is_empty());
+                if urls.is_empty() { urls.push(download_url.clone()); }
+                match crate::utils::downloader::download_file_from(&urls, &dest_path, false).await {
                     Ok(()) => {
                         if verify_file_hash(&dest_path, &file.hashes.sha1) {
                             let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
@@ -166,12 +171,13 @@ where
                     Err(e) => {
                         let error_msg = e.to_string();
 
-                        if error_msg.contains("Error de red") || error_msg.contains("TIMEDOUT") ||
-                           error_msg.contains("unreachable") || error_msg.to_lowercase().contains("offline") ||
-                           error_msg.contains("dns") || error_msg.contains("connection closed") {
-                            println!("⚠️ [Modrinth] Network error for {}, retrying...", filename);
-                            tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
-                            continue;
+                        if crate::utils::net::is_network_error_message(&error_msg) {
+                            network_waits += 1;
+                            if network_waits < MAX_NETWORK_WAITS {
+                                println!("⚠️ [Modrinth] Network error for {} (wait {}/{}), retrying...", filename, network_waits, MAX_NETWORK_WAITS);
+                                tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
+                                continue;
+                            }
                         }
 
                         // Fatal error

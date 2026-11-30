@@ -17,155 +17,70 @@ use tokio::sync::Mutex as AsyncMutex;
 
 pub static RUNNING_PROCS: Lazy<std::sync::Mutex<HashMap<String, std::sync::Arc<AsyncMutex<tokio::process::Child>>>>> = Lazy::new(|| std::sync::Mutex::new(HashMap::new()));
 
-// Add helper to find and kill Java processes for an instance
-async fn kill_java_processes_for_instance(instance_id: &str) -> Result<bool, anyhow::Error> {
-    let launcher_data_dir = dirs::data_dir()
-        .ok_or_else(|| anyhow::anyhow!("Could not determine data directory"))?
-        .join("LKLauncher");
-    
-    let instance_dir = launcher_data_dir
-        .join("instances")
-        .join(instance_id);
-    
-    let instance_path = instance_dir.to_string_lossy();
-    
+/// PIDs of running game processes, so Stop can kill them without taking the child's lock
+/// (the exit watcher holds that lock for the whole session, which made Stop hang forever)
+static RUNNING_PIDS: Lazy<std::sync::Mutex<HashMap<String, u32>>> = Lazy::new(|| std::sync::Mutex::new(HashMap::new()));
+
+/// True while any instance of the game is running
+pub fn any_game_running() -> bool {
+    RUNNING_PIDS.lock().map(|pids| !pids.is_empty()).unwrap_or(true)
+}
+
+/// Modpacks between "Play" and the game process being registered. Installing/verifying the
+/// game takes seconds, and a second click in that window used to open two clients.
+static LAUNCHING: Lazy<std::sync::Mutex<std::collections::HashSet<String>>> =
+    Lazy::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+
+/// Holds a modpack in LAUNCHING until the launch attempt finishes
+struct LaunchGuard(String);
+
+impl LaunchGuard {
+    fn acquire(modpack_id: &str) -> Result<Self> {
+        let already_running = RUNNING_PROCS.lock().map(|m| m.contains_key(modpack_id)).unwrap_or(false);
+        let mut launching = LAUNCHING.lock().map_err(|_| anyhow!("Launch lock poisoned"))?;
+        if already_running || !launching.insert(modpack_id.to_string()) {
+            return Err(anyhow!("Modpack {} is already running", modpack_id));
+        }
+        Ok(Self(modpack_id.to_string()))
+    }
+}
+
+impl Drop for LaunchGuard {
+    fn drop(&mut self) {
+        if let Ok(mut launching) = LAUNCHING.lock() {
+            launching.remove(&self.0);
+        }
+    }
+}
+
+/// Kill a process and its children (the launcher may start Java through a wrapper)
+async fn kill_process_tree(pid: u32) {
+    println!("🔄 Killing game process tree, PID: {}", pid);
     #[cfg(target_os = "windows")]
     {
-        // On Windows, find Java processes with the instance path in their command line
-        let output = std::process::Command::new("wmic")
-            .args([
-                "process", "where", 
-                &format!("name='java.exe' and CommandLine like '%{}%'", instance_path),
-                "get", "ProcessId", "/value"
-            ])
-            .output()?;
-        
-        if output.status.success() {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let mut killed_any = false;
-            
-            for line in stdout.lines() {
-                if line.starts_with("ProcessId=") {
-                    if let Some(pid_str) = line.strip_prefix("ProcessId=") {
-                        if let Ok(pid) = pid_str.parse::<u32>() {
-                            println!("🔄 Killing Java process PID: {}", pid);
-                            let _ = std::process::Command::new("taskkill")
-                                .args(["/F", "/PID", &pid.to_string()])
-                                .output();
-                            killed_any = true;
-                        }
-                    }
-                }
-            }
-            return Ok(killed_any);
-        }
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &pid.to_string()])
+            .output();
     }
-    
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        // On Unix-like systems, find Java processes with the instance path
-        let output = std::process::Command::new("pgrep")
-            .args(["-f", &format!("java.*{}", instance_path)])
-            .output()?;
-        
-        if output.status.success() {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let mut killed_any = false;
-            
-            for line in stdout.lines() {
-                if let Ok(pid) = line.trim().parse::<i32>() {
-                    println!("🔄 Killing Java process PID: {}", pid);
-                    
-                    // First try SIGTERM (graceful shutdown)
-                    let _ = std::process::Command::new("kill")
-                        .args(["-TERM", &pid.to_string()])
-                        .output();
-                    
-                    // Wait a moment
-                    tokio::time::sleep(tokio::time::Duration::from_millis(1000)).await;
-                    
-                    // Then force kill with SIGKILL if needed
-                    let _ = std::process::Command::new("kill")
-                        .args(["-KILL", &pid.to_string()])
-                        .output();
-                    
-                    killed_any = true;
-                }
-            }
-            return Ok(killed_any);
-        }
+        let _ = std::process::Command::new("kill").args(["-TERM", &pid.to_string()]).output();
+        tokio::time::sleep(tokio::time::Duration::from_millis(2000)).await;
+        let _ = std::process::Command::new("kill").args(["-KILL", &pid.to_string()]).output();
     }
-    
-    Ok(false)
 }
 
 // Add helper
 pub async fn stop_instance_process(instance_id: &str) -> crate::Result<()> {
     println!("🔄 Stopping Minecraft instance: {}", instance_id);
-    
-    // First, try to find and kill Java processes directly
-    match kill_java_processes_for_instance(instance_id).await {
-        Ok(true) => {
-            println!("✅ Successfully killed Java processes for instance {}", instance_id);
-        }
-        Ok(false) => {
-            println!("⚠️ No Java processes found for instance {}", instance_id);
-        }
-        Err(e) => {
-            println!("⚠️ Error searching for Java processes: {}", e);
-        }
+    if let Ok(mut set) = STOP_REQUESTED.lock() {
+        set.insert(instance_id.to_string());
     }
     
-    // Also try to kill via the tracked process (if any)
-    let maybe_child_arc = {
-        let map_guard = RUNNING_PROCS.lock().unwrap_or_else(|e| {
-            eprintln!("⚠️ RUNNING_PROCS mutex poisoned (stop_instance_process), recovering: {}", e);
-            e.into_inner()
-        });
-        map_guard.get(instance_id).cloned()
-    };
-
-    if let Some(child_arc) = maybe_child_arc {
-        let mut guard = child_arc.lock().await;
-        
-        // Get the process ID to kill the entire process tree
-        if let Some(pid) = guard.id() {
-            println!("🔄 Stopping tracked process PID: {}", pid);
-            
-            // Kill the entire process tree (including Java process)
-            #[cfg(target_os = "windows")]
-            {
-                // On Windows, use taskkill to terminate the entire process tree
-                let _ = std::process::Command::new("taskkill")
-                    .args(["/F", "/T", "/PID", &pid.to_string()])
-                    .output();
-            }
-            
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            {
-                // On Unix-like systems, send SIGTERM to the process group
-                use std::process::Command;
-                
-                // First try SIGTERM (graceful shutdown)
-                let _ = Command::new("kill")
-                    .args(["-TERM", &format!("-{}", pid)]) // Negative PID kills process group
-                    .output();
-                
-                // Wait a bit for graceful shutdown
-                tokio::time::sleep(tokio::time::Duration::from_millis(2000)).await;
-                
-                // If still running, force kill with SIGKILL
-                let _ = Command::new("kill")
-                    .args(["-KILL", &format!("-{}", pid)]) // Negative PID kills process group
-                    .output();
-            }
-        }
-        
-        // Also call the standard kill method as fallback
-        #[allow(clippy::let_underscore_future)]
-        let _ = guard.kill().await;
-    } else {
-        println!("⚠️ No running process tracked for instance {}", instance_id);
+    let pid = RUNNING_PIDS.lock().ok().and_then(|m| m.get(instance_id).copied());
+    match pid {
+        Some(pid) => kill_process_tree(pid).await,
+        None => println!("⚠️ No running process tracked for instance {}", instance_id),
     }
 
     println!("✅ Stop instance process completed for {}", instance_id);
@@ -232,7 +147,11 @@ fn get_loader_by_name(name: &str, loader_version: &str) -> Result<Box<dyn Loader
 
 /// Get the appropriate auth method based on user settings with token validation and refresh
 /// Returns (AuthMethod, Option<RefreshedAccount>) where RefreshedAccount contains the new token if refreshed
-async fn get_auth_method_with_validation(settings: &UserSettings) -> Result<(AuthMethod, Option<lyceris::auth::microsoft::MinecraftAccount>)> {
+///
+/// `allow_offline_fallback` must be false when launching the game: silently falling back to an
+/// offline profile gets the player kicked from online-mode servers with no explanation.
+/// Install flows can pass true because they only need a profile to build the loader config.
+async fn get_auth_method_with_validation(settings: &UserSettings, allow_offline_fallback: bool) -> Result<(AuthMethod, Option<lyceris::auth::microsoft::MinecraftAccount>)> {
     match settings.auth_method.as_str() {
         "microsoft" => {
             if let Some(ref account) = settings.microsoft_account {
@@ -264,7 +183,10 @@ async fn get_auth_method_with_validation(settings: &UserSettings) -> Result<(Aut
                         }
                         Err(e) => {
                             println!("❌ Failed to refresh Microsoft token: {}", e);
-                            println!("🔄 Falling back to offline mode");
+                            if !allow_offline_fallback {
+                                return Err(anyhow!("MICROSOFT_SESSION_EXPIRED: could not refresh Microsoft session: {}", e));
+                            }
+                            println!("🔄 Falling back to offline mode (install only)");
                             Ok((AuthMethod::Offline {
                                 username: settings.username.clone(),
                                 uuid: None,
@@ -282,7 +204,10 @@ async fn get_auth_method_with_validation(settings: &UserSettings) -> Result<(Aut
                     }, None))
                 }
             } else {
-                // Fallback to offline if Microsoft account is not available
+                if !allow_offline_fallback {
+                    return Err(anyhow!("MICROSOFT_SESSION_EXPIRED: Microsoft account data is missing"));
+                }
+                // Install only: an offline profile is enough to build the loader config
                 Ok((AuthMethod::Offline {
                     username: settings.username.clone(),
                     uuid: None,
@@ -343,7 +268,7 @@ where
         println!("🔧 Installing {} {}...", modpack.modloader, modpack.modloader_version);
         emit_progress("progress.installingModLoader".to_string(), 95.0, "installing_loader".to_string());
         
-        let (auth_method, _) = get_auth_method_with_validation(settings).await?;
+        let (auth_method, _) = get_auth_method_with_validation(settings, true).await?;
         let loader = get_loader_by_name(&modpack.modloader, &modpack.modloader_version)?;
         
         let config_builder = ConfigBuilder::new(
@@ -466,6 +391,9 @@ where
 
 /// Launch Minecraft using Lyceris with token refresh support
 pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: UserSettings, app: tauri::AppHandle) -> Result<()> {
+    // Reserve the modpack before the slow install/verify step so a double click can't start two clients
+    let _launch_guard = LaunchGuard::acquire(&modpack.id)?;
+
     // Use filesystem helper to get the correct instance directory
     let instance_dir = filesystem::get_instance_dir(&modpack.id)?;
 
@@ -517,7 +445,7 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
     };
     println!("Configuring memory: {}MB ({}GB)", memory_mb, memory_mb / 1024);
 
-    let (auth_method, refreshed_account) = get_auth_method_with_validation(&settings).await?;
+    let (auth_method, refreshed_account) = get_auth_method_with_validation(&settings, false).await?;
     
     // If token was refreshed, notify the frontend
     if let Some(refreshed_account) = refreshed_account {
@@ -604,21 +532,7 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
         let _ = app.emit(&format!("minecraft-started-{}", modpack.id), "started");
 
         // Wait for exit
-        {
-            let app_clone = app.clone();
-            let id_clone = modpack.id.clone();
-            tokio::spawn(async move {
-                {
-                    let mut guard = child_arc.lock().await;
-                    let _ = guard.wait().await;
-                }
-                RUNNING_PROCS.lock().unwrap_or_else(|e| {
-                    eprintln!("⚠️ RUNNING_PROCS mutex poisoned (remove), recovering: {}", e);
-                    e.into_inner()
-                }).remove(&id_clone);
-                let _ = app_clone.emit(&format!("minecraft-exited-{}", id_clone), "exited");
-            });
-        }
+        watch_game_exit(app.clone(), modpack.id.clone(), instance_dir.clone(), child_arc);
     } else {
         let config = config_builder.build();
 
@@ -651,24 +565,207 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
         let _ = app.emit(&format!("minecraft-started-{}", modpack.id), "started");
 
         // Wait for exit
-        {
-            let app_clone = app.clone();
-            let id_clone = modpack.id.clone();
-            tokio::spawn(async move {
-                {
-                    let mut guard = child_arc.lock().await;
-                    let _ = guard.wait().await;
-                }
-                RUNNING_PROCS.lock().unwrap_or_else(|e| {
-                    eprintln!("⚠️ RUNNING_PROCS mutex poisoned (remove), recovering: {}", e);
-                    e.into_inner()
-                }).remove(&id_clone);
-                let _ = app_clone.emit(&format!("minecraft-exited-{}", id_clone), "exited");
-            });
-        }
+        watch_game_exit(app.clone(), modpack.id.clone(), instance_dir.clone(), child_arc);
     }
 
     Ok(())
+}
+
+/// Instances the player asked to stop, so their non-zero exit isn't reported as a crash
+static STOP_REQUESTED: Lazy<std::sync::Mutex<std::collections::HashSet<String>>> =
+    Lazy::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+
+/// Wait for the game to exit and tell the UI whether it crashed, so the player sees
+/// an explanation instead of the launcher silently going back to "Play"
+fn watch_game_exit(
+    app: tauri::AppHandle,
+    modpack_id: String,
+    instance_dir: PathBuf,
+    child_arc: std::sync::Arc<AsyncMutex<tokio::process::Child>>,
+) {
+    let launched_at = std::time::SystemTime::now();
+    // Drop a stale stop request (e.g. Stop pressed when nothing was running)
+    if let Ok(mut set) = STOP_REQUESTED.lock() {
+        set.remove(&modpack_id);
+    }
+    if let Ok(child) = child_arc.try_lock() {
+        if let (Some(pid), Ok(mut pids)) = (child.id(), RUNNING_PIDS.lock()) {
+            pids.insert(modpack_id.clone(), pid);
+        }
+    }
+    tokio::spawn(async move {
+        let status = {
+            let mut guard = child_arc.lock().await;
+            guard.wait().await
+        };
+        RUNNING_PROCS.lock().unwrap_or_else(|e| {
+            eprintln!("⚠️ RUNNING_PROCS mutex poisoned (remove), recovering: {}", e);
+            e.into_inner()
+        }).remove(&modpack_id);
+        if let Ok(mut pids) = RUNNING_PIDS.lock() {
+            pids.remove(&modpack_id);
+        }
+
+        let stopped_by_user = STOP_REQUESTED.lock()
+            .map(|mut set| set.remove(&modpack_id))
+            .unwrap_or(false);
+        let exit_code = status.as_ref().ok().and_then(|s| s.code());
+        let exited_cleanly = matches!(&status, Ok(s) if s.success());
+        let played_secs = launched_at.elapsed().map(|d| d.as_secs()).unwrap_or(u64::MAX);
+        let short_session = played_secs < SHORT_SESSION_SECS;
+
+        let crash_report = if stopped_by_user { None } else { newest_crash_report(&instance_dir, launched_at) };
+        let diagnosis = if stopped_by_user || (exited_cleanly && !short_session) {
+            None
+        } else {
+            diagnose_crash(&instance_dir, crash_report.as_deref())
+        };
+        // Non-zero exit = crash. A "clean" exit in the first 60 s (the loading screen) only
+        // counts when the log shows why, so closing the game quickly isn't called a crash.
+        let crashed = !stopped_by_user
+            && (!exited_cleanly || (short_session && (crash_report.is_some() || diagnosis.is_some())));
+
+        if crashed {
+            println!("💥 Minecraft exited unexpectedly (code {:?}, after {}s), crash report: {:?}, cause: {:?}",
+                exit_code, played_secs, crash_report, diagnosis);
+        }
+
+        let _ = app.emit(&format!("minecraft-exited-{}", modpack_id), serde_json::json!({
+            "crashed": crashed,
+            "exitCode": exit_code,
+            "crashReport": crash_report,
+            "shortSession": short_session,
+            "cause": diagnosis.as_ref().map(|d| d.cause),
+            "causeLine": diagnosis.as_ref().map(|d| d.line.clone()),
+        }));
+        crate::tray::on_game_exited(&app, &modpack_id);
+    });
+}
+
+/// A game that closes before this is treated as failing to start
+const SHORT_SESSION_SECS: u64 = 60;
+
+#[derive(Debug, PartialEq)]
+pub struct CrashDiagnosis {
+    /// Stable id the frontend maps to a translated explanation
+    pub cause: &'static str,
+    /// The log line that matched, shown to the player and support
+    pub line: String,
+}
+
+/// Known causes, most specific first. Matched case-insensitively against each log line
+/// (".*" means "anything in between").
+const CRASH_PATTERNS: &[(&str, &[&str])] = &[
+    ("out_of_memory", &["java.lang.outofmemoryerror", "could not reserve enough space", "there is insufficient memory"]),
+    ("wrong_java", &["unsupportedclassversionerror", "has been compiled by a more recent version of the java runtime"]),
+    ("duplicate_mods", &["duplicatemodsfoundexception", "found duplicate mods", "duplicate mods found"]),
+    ("missing_dependency", &["missing or unsupported mandatory dependencies", "mod file .* is missing", "requires .* or above", "missing mandatory dependency"]),
+    ("mod_conflict", &["mixin apply failed", "mixinapplyerror", "mixin transformation of", "injection point .* failed"]),
+    ("graphics_driver", &["pixel format not accelerated", "glfw error 65543", "glfw error 65542", "failed to create the opengl", "set pixel format", "exception_access_violation"]),
+    ("corrupt_file", &["zipexception", "invalid or corrupt jarfile", "error in opening zip file"]),
+];
+
+fn match_crash_line(line: &str) -> Option<&'static str> {
+    let lower = line.to_lowercase();
+    CRASH_PATTERNS.iter().find_map(|(cause, needles)| {
+        needles.iter().any(|needle| {
+            let mut rest = lower.as_str();
+            needle.split(".*").all(|part| match rest.find(part) {
+                Some(i) => { rest = &rest[i + part.len()..]; true }
+                None => false,
+            })
+        }).then_some(*cause)
+    })
+}
+
+/// Look for a known cause in the crash report, then in the end of logs/latest.log
+pub fn diagnose_crash(instance_dir: &std::path::Path, crash_report: Option<&str>) -> Option<CrashDiagnosis> {
+    let mut texts = Vec::new();
+    if let Some(report) = crash_report {
+        if let Ok(text) = std::fs::read_to_string(report) {
+            texts.push(text);
+        }
+    }
+    if let Ok(bytes) = std::fs::read(instance_dir.join("logs").join("latest.log")) {
+        // Only the end matters, and latest.log can be large
+        let start = bytes.len().saturating_sub(256 * 1024);
+        texts.push(String::from_utf8_lossy(&bytes[start..]).into_owned());
+    }
+    diagnose_text(&texts)
+}
+
+fn diagnose_text(texts: &[String]) -> Option<CrashDiagnosis> {
+    for text in texts {
+        // Most specific cause wins, wherever it appears in this text
+        let mut best: Option<(usize, CrashDiagnosis)> = None;
+        for line in text.lines() {
+            if let Some(cause) = match_crash_line(line) {
+                let rank = CRASH_PATTERNS.iter().position(|(c, _)| *c == cause).unwrap_or(usize::MAX);
+                if best.as_ref().map(|(r, _)| rank < *r).unwrap_or(true) {
+                    let trimmed: String = line.trim().chars().take(300).collect();
+                    best = Some((rank, CrashDiagnosis { cause, line: trimmed }));
+                }
+            }
+        }
+        if let Some((_, diagnosis)) = best {
+            return Some(diagnosis);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod crash_tests {
+    use super::*;
+
+    fn diag(text: &str) -> Option<&'static str> {
+        diagnose_text(&[text.to_string()]).map(|d| d.cause)
+    }
+
+    #[test]
+    fn recognises_common_forge_crashes() {
+        assert_eq!(diag("Exception in thread main java.lang.OutOfMemoryError: Java heap space"), Some("out_of_memory"));
+        assert_eq!(diag("[main/ERROR]: Missing or unsupported mandatory dependencies:\n\tMod ID: geckolib"), Some("missing_dependency"));
+        assert_eq!(diag("Mod jei requires forge 47.2.0 or above"), Some("missing_dependency"));
+        assert_eq!(diag("net.minecraftforge.fml.ModLoadingException: DuplicateModsFoundException"), Some("duplicate_mods"));
+        assert_eq!(diag("MixinTransformerError: Mixin apply failed foo.mixins.json"), Some("mod_conflict"));
+        assert_eq!(diag("GLFW error 65542: WGL: The driver does not appear to support OpenGL"), Some("graphics_driver"));
+        assert_eq!(diag("java.lang.UnsupportedClassVersionError: Foo has been compiled by a more recent version"), Some("wrong_java"));
+        assert_eq!(diag("[Render thread/INFO]: Stopping!"), None);
+    }
+
+    #[test]
+    fn the_most_specific_cause_wins() {
+        let text = "Mixin apply failed x.mixins.json\njava.lang.OutOfMemoryError: Java heap space";
+        assert_eq!(diag(text), Some("out_of_memory"));
+    }
+
+    #[test]
+    fn reads_latest_log_from_the_instance() {
+        let dir = std::env::temp_dir().join(format!("lk-crash-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(dir.join("logs/latest.log"), "[main/INFO]: hi\n[main/FATAL]: java.lang.OutOfMemoryError: Java heap space\n").unwrap();
+        let d = diagnose_crash(&dir, None).unwrap();
+        assert_eq!(d.cause, "out_of_memory");
+        assert!(d.line.contains("OutOfMemoryError"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Newest crash-reports/*.txt written since the game was launched
+fn newest_crash_report(instance_dir: &std::path::Path, since: std::time::SystemTime) -> Option<String> {
+    std::fs::read_dir(instance_dir.join("crash-reports")).ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("txt") {
+                return None;
+            }
+            let modified = entry.metadata().ok()?.modified().ok()?;
+            (modified >= since).then_some((modified, path))
+        })
+        .max_by_key(|(modified, _)| *modified)
+        .map(|(_, path)| path.to_string_lossy().into_owned())
 }
 
 /// Check if a modpack instance needs updating

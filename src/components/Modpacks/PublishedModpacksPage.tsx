@@ -350,7 +350,7 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
             {/* Action Buttons */}
             <div className="flex flex-col sm:flex-row gap-4 justify-center mb-6">
               <button
-                onClick={() => handleOpenUrl('https://discord.gg/UJZRrcUFMj')}
+                onClick={() => handleOpenUrl('https://discord.gg/5wwpdpu83K')}
                 className="inline-flex items-center justify-center gap-3 px-8 py-4 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium transition-colors text-lg shadow-lg hover:shadow-xl"
               >
                 <svg className="w-6 h-6" viewBox="0 0 71 55" fill="currentColor">

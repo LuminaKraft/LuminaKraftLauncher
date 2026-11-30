@@ -122,7 +122,7 @@ function generateReleaseDescription(version, isPrerelease = false) {
   // Links section
   descriptionParts.push('## 🔗 Links');
   descriptionParts.push('- 📖 **Full Changelog**: [CHANGELOG.md](https://github.com/LuminaKraft/LuminaKraftLauncher/blob/main/CHANGELOG.md)');
-  descriptionParts.push('- 💬 **Discord**: [Join our community](https://discord.gg/UJZRrcUFMj)');
+  descriptionParts.push('- 💬 **Discord**: [Join our community](https://discord.gg/5wwpdpu83K)');
   descriptionParts.push('- 🐛 **Report Bugs**: [GitHub Issues](https://github.com/LuminaKraft/LuminaKraftLauncher/issues)');
   descriptionParts.push('- 📖 **Documentation**: [Project README](https://github.com/LuminaKraft/LuminaKraftLauncher/blob/main/README.md)');
   descriptionParts.push('');

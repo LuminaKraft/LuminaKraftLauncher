@@ -6,6 +6,8 @@ import { useLauncher } from '../../contexts/LauncherContext';
 import AuthService from '../../services/authService';
 import { ModpackManagementService } from '../../services/modpackManagementService';
 import logo from '../../assets/logo.png';
+import toast from 'react-hot-toast';
+import { classifyMicrosoftAuthError } from '../../utils/microsoftAuthError';
 
 interface SetupWizardProps {
     onComplete: () => void;
@@ -60,6 +62,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
             }
         } catch (error) {
             console.error('Microsoft login failed', error);
+            // Tell the player why, instead of silently continuing in offline mode
+            toast.error(t(classifyMicrosoftAuthError(error)), { duration: 8000 });
         } finally {
             setIsLoading(false);
         }
@@ -118,10 +122,10 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
 
     const handleOpenDiscord = async () => {
         try {
-            await invoke('open_url', { url: "https://discord.gg/UJZRrcUFMj" });
+            await invoke('open_url', { url: "https://discord.gg/5wwpdpu83K" });
         } catch (error) {
             console.warn('Tauri command not available, using fallback:', error);
-            window.open("https://discord.gg/UJZRrcUFMj", '_blank', 'noopener,noreferrer');
+            window.open("https://discord.gg/5wwpdpu83K", '_blank', 'noopener,noreferrer');
         }
     };
 

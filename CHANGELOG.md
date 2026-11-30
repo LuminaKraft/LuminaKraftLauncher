@@ -5,6 +5,65 @@ All notable changes to the LuminaKraft Launcher will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.11] - 2026-11-29
+
+### ✨ **New Features**
+- **Cancel button for installs and updates**
+  - Installs can now be cancelled from the modpack page; the task is stopped cleanly without killing the launcher.
+- **Crash dialog with a diagnosis**
+  - When the game closes with an error (or within 60 seconds of starting), the launcher shows the exit code, the crash report and a likely cause: out of memory, wrong Java, duplicate mods, missing dependencies, mod conflicts, graphics driver or a corrupted file.
+- **Pre-install check**
+  - Before installing or updating, the launcher checks free disk space (3 GB), that Java is not quarantined and that the download servers are reachable, and explains how to fix each problem.
+- **Automatic RAM on first run**
+  - Default memory is now half of the PC's RAM (between 2 and 8 GB), with a warning if the chosen amount does not fit.
+- **Choose where the launcher stores its data**
+  - New option in Settings. Data is copied first and the change applies on restart; the old folder is kept. Avoids problems with accents or special characters in the user path.
+- **Manual upload for mods that fail to download**
+  - Files are verified against CurseForge's hash before being accepted.
+- **Log file**
+  - Release builds now write `launcher.log` (and keep `launcher.old.log`). It can be opened from Settings → Support.
+- **Play / Update buttons on the Home and Explore cards**
+
+### 🐛 **Bug Fixes**
+- **Expired Microsoft sessions no longer launch in offline mode silently**; the launcher now shows "Session expired".
+- **Installs are safer and more reliable**
+  - A failed CurseForge batch stops the install without deleting anything.
+  - Downloads resume where they stopped, retry each file with increasing waits, respect `Retry-After`, detect stalled connections and fall back to a mirror server.
+  - All retry loops are bounded; network errors are detected from their real cause.
+  - Extraction and file copy errors are no longer ignored; the temporary ZIP is always removed.
+  - Shader packs from CurseForge go to `shaderpacks/`; `.JAR` files in uppercase are recognised; hashes are compared case-insensitively.
+  - `options.txt` and `servers.dat` are only written on the first install, so player settings are kept on updates.
+  - Java gets execute permission on Linux and macOS.
+- **No more double installs or double launches** from repeated clicks.
+- **Stop button** now ends the game reliably without freezing the launcher.
+- **Player-added mods are no longer deleted when updating** a modpack.
+- **Integrity checks**
+  - Fixed Windows path handling; files blocked by an antivirus are no longer reported as tampering.
+  - With custom mods allowed, resource packs and protected paths are still verified.
+  - Paths that change during normal play (`config/`, `saves/`, `logs/`, minimap data, `options.txt`…) can no longer be protected; creators get an error in the form.
+- **Outdated modpacks must be updated before playing**, with a clear message instead of the anti-cheat warning.
+- **The launcher auto-update waits** until no install is running.
+- **Data requests time out after 30 seconds** and fall back to the cached catalogue.
+- Official and partner modpacks can no longer be downgraded to old versions.
+- Retrying after a failed install no longer counts against the download limit.
+
+### 🔒 **Security & Robustness**
+- Microsoft tokens are stored in the system credential store: Credential Manager on Windows, Keychain on macOS and the Secret Service (GNOME Keyring, KWallet…) on Linux. Existing tokens are migrated automatically; Linux desktops without a secret service keep the previous behaviour.
+- Removed an old, unused install command that could delete an instance folder without the install lock or integrity checks.
+- Only one login can run at a time and it expires after 10 minutes; closing the Microsoft window no longer closes the launcher.
+- The login callback only accepts `luminakraft.com`; links only open `http(s)` URLs; local image access is limited to launcher images.
+- Updated the Content Security Policy for Discord, Modrinth and GitHub.
+
+### 🌍 **Translations**
+- All errors are now shown as friendly, translated messages, including Microsoft login errors, the integrity list and rejected mods.
+
+### 🔧 **Maintenance**
+- "Published modpacks" is only shown to admins and partners (Import ZIP stays visible).
+- All install paths (install, update, version change and ZIP import) now share one flow: ZIP imports now also get the double-install guard.
+- Auto-updater: versioned download URLs, no empty manifest and a version consistency check in CI.
+- Updated the Discord invite link.
+- Test suite grown to 64 frontend and 41 Rust tests, plus end-to-end install tests.
+
 ## [0.1.10] - 2026-05-18
 
 ### ⚡ **Performance**

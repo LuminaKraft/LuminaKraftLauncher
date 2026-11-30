@@ -1,6 +1,5 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use std::path::PathBuf;
-use dirs::data_dir;
 
 pub const META_FOLDER_NAME: &str = "meta";
 pub const LIBRARIES_FOLDER_NAME: &str = "libraries";
@@ -21,9 +20,7 @@ pub struct MetaDirectories {
 impl MetaDirectories {
     /// Initialize meta directories structure
     pub async fn init() -> Result<Self> {
-        let base_dir = data_dir()
-            .ok_or_else(|| anyhow!("Failed to get app data directory"))?
-            .join("LKLauncher");
+        let base_dir = crate::paths::launcher_root()?;
 
         let meta_dir = base_dir.join(META_FOLDER_NAME);
         let libraries_dir = meta_dir.join(LIBRARIES_FOLDER_NAME);
@@ -79,6 +76,30 @@ impl MetaDirectories {
         tokio::fs::create_dir_all(&version_dir).await?;
         let libs_marker = version_dir.join(".libraries_installed");
         tokio::fs::write(&libs_marker, "").await?;
+        Ok(())
+    }
+
+    fn loader_marker(&self, minecraft_version: &str, loader: &str, loader_version: &str) -> PathBuf {
+        let safe = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect::<String>();
+        self.version_dir(minecraft_version)
+            .join(format!(".loader_installed_{}_{}", safe(&loader.to_lowercase()), safe(loader_version)))
+    }
+
+    /// True when this exact mod loader was installed for this Minecraft version.
+    /// Vanilla being present is not enough: another modpack may use the same Minecraft
+    /// version with a different loader (or the loader install may have failed before).
+    pub fn is_loader_installed(&self, minecraft_version: &str, loader: &str, loader_version: &str) -> bool {
+        loader.is_empty() || loader_version.is_empty()
+            || self.loader_marker(minecraft_version, loader, loader_version).exists()
+    }
+
+    /// Remember that this mod loader finished installing
+    pub async fn mark_loader_installed(&self, minecraft_version: &str, loader: &str, loader_version: &str) -> Result<()> {
+        if loader.is_empty() || loader_version.is_empty() {
+            return Ok(());
+        }
+        tokio::fs::create_dir_all(self.version_dir(minecraft_version)).await?;
+        tokio::fs::write(self.loader_marker(minecraft_version, loader, loader_version), "").await?;
         Ok(())
     }
 

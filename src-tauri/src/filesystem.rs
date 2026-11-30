@@ -10,10 +10,8 @@ use tauri::Emitter;
 
 /// Get the path to the launcher data directory
 pub fn get_launcher_data_dir() -> Result<PathBuf> {
-    let data_dir = dirs::data_dir()
-        .ok_or_else(|| anyhow!("Could not determine data directory"))?;
-
-    let launcher_dir = data_dir.join("LKLauncher");
+    // Default %APPDATA%\LKLauncher, or the folder the player chose (see paths.rs)
+    let launcher_dir = crate::paths::launcher_root()?;
 
     // Ensure the directory exists
     fs::create_dir_all(&launcher_dir)?;
@@ -65,42 +63,6 @@ pub fn migrate_caches_to_meta() -> Result<()> {
     }
 
     Ok(())
-}
-
-/// Sanitize a modpack name to be filesystem-safe
-fn sanitize_folder_name(name: &str) -> String {
-    name.chars()
-        .map(|c| match c {
-            // Replace invalid characters with underscore
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-            _ => c,
-        })
-        .collect::<String>()
-        .trim()
-        .to_string()
-}
-
-/// Generate a unique folder name for an instance, handling duplicates like Windows (1), (2), etc.
-pub fn generate_instance_folder_name(modpack_name: &str) -> Result<String> {
-    let instances_dir = get_instances_dir()?;
-    let base_name = sanitize_folder_name(modpack_name);
-
-    // If the base name doesn't exist, use it directly
-    let base_path = instances_dir.join(&base_name);
-    if !base_path.exists() {
-        return Ok(base_name);
-    }
-
-    // Otherwise, try with (1), (2), (3), etc.
-    for i in 1..1000 {
-        let candidate_name = format!("{} ({})", base_name, i);
-        let candidate_path = instances_dir.join(&candidate_name);
-        if !candidate_path.exists() {
-            return Ok(candidate_name);
-        }
-    }
-
-    Err(anyhow!("Could not generate unique folder name for modpack"))
 }
 
 /// Get the path to a specific instance directory by modpack ID
@@ -234,9 +196,7 @@ pub async fn get_instance_metadata(modpack_id: &str) -> Result<Option<InstanceMe
 
 /// Delete cache for a modpack (images and metadata)
 pub async fn delete_modpack_cache(modpack_id: &str) -> Result<()> {
-    let launcher_dir = dirs::data_dir()
-        .ok_or_else(|| anyhow!("Failed to get data directory"))?
-        .join("LKLauncher");
+    let launcher_dir = crate::paths::launcher_root()?;
 
     // Delete modpack meta directory
     let meta_dir = launcher_dir
@@ -564,8 +524,9 @@ pub async fn add_mods_to_instance(modpack_id: &str, file_paths: Vec<PathBuf>) ->
     }
 
     // Get or create the mods and resourcepacks folders
-    let mods_dir = instance_dir.join(".minecraft").join("mods");
-    let resourcepacks_dir = instance_dir.join(".minecraft").join("resourcepacks");
+    // The game runs with the instance folder itself as game dir (no .minecraft subfolder)
+    let mods_dir = instance_dir.join("mods");
+    let resourcepacks_dir = instance_dir.join("resourcepacks");
     fs::create_dir_all(&mods_dir)?;
     fs::create_dir_all(&resourcepacks_dir)?;
 

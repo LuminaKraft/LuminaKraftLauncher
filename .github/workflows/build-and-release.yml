@@ -112,6 +112,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libjavascriptcoregtk-4.1-dev libsoup-3.0-dev
 
+      - name: Check version files are in sync
+        shell: bash
+        run: |
+          PKG=$(node -pe "require('./package.json').version")
+          CONF=$(node -pe "require('./src-tauri/tauri.conf.json').version")
+          CARGO=$(grep -m1 '^version' src-tauri/Cargo.toml | sed -E 's/version *= *"([^"]+)"/\1/')
+          SIDEBAR=$(grep -oE "currentVersion *= *['\"][^'\"]+" src/components/Layout/Sidebar.tsx | grep -oE "[0-9][^'\"]*$")
+          echo "package.json=$PKG tauri.conf.json=$CONF Cargo.toml=$CARGO Sidebar.tsx=$SIDEBAR"
+          if [ "$PKG" != "$CONF" ] || [ "$PKG" != "$CARGO" ] || [ "$PKG" != "$SIDEBAR" ]; then
+            echo "❌ Version files are out of sync: use release.js to bump versions"
+            exit 1
+          fi
+          if [[ "${{ github.ref }}" == refs/tags/* ]] && [ "${{ github.ref_name }}" != "v$PKG" ]; then
+            echo "❌ Tag ${{ github.ref_name }} does not match package.json version $PKG"
+            exit 1
+          fi
+
       - name: Install frontend dependencies
         run: npm install --no-audit
 
@@ -150,7 +167,7 @@ jobs:
         with:
           script: |
             const isPrerelease = process.env.is_prerelease === 'true';
-            github.rest.repos.updateRelease({
+            await github.rest.repos.updateRelease({
               owner: context.repo.owner,
               repo: context.repo.repo,
               release_id: process.env.release_id,
@@ -195,15 +212,26 @@ jobs:
           else
             echo "📝 Handling stable release: $VERSION"
             
-            # For stable releases, download from latest
-            sleep 10  # Wait for GitHub to process the release
-            wget -O latest.json "https://github.com/${{ github.repository }}/releases/latest/download/latest.json" || echo "⚠️ Failed to download stable latest.json"
-            
-            # Verify we got a valid file
-            if [ ! -f latest.json ] || [ ! -s latest.json ]; then
-              echo "❌ Failed to download latest.json, creating fallback"
-              echo '{"version":"'$VERSION'","notes":"Update available","pub_date":"'$(date -u +"%Y-%m-%dT%H:%M:%S.%3NZ")'","platforms":{}}' > latest.json
+            # Take the manifest from THIS release (not /latest/, which can still point at the
+            # previous one) and retry while GitHub finishes processing the assets
+            TAG="v$VERSION"
+            for attempt in 1 2 3 4 5 6; do
+              if wget -q -O latest.json "https://github.com/${{ github.repository }}/releases/download/$TAG/latest.json" && [ -s latest.json ]; then
+                break
+              fi
+              echo "⏳ latest.json not available yet (attempt $attempt), waiting..."
+              sleep 15
+            done
+
+            # Never publish an empty or broken manifest: it would break auto-update for every user
+            if ! node -e "const m=require('./latest.json'); if(!m.platforms||Object.keys(m.platforms).length===0){process.exit(1)}"; then
+              echo "❌ latest.json missing or without platforms; refusing to publish it"
+              exit 1
             fi
+
+            # Pin download URLs to this version: /releases/latest/download/ URLs change under
+            # the signature as soon as another release is published
+            sed -i "s#/releases/latest/download/#/releases/download/$TAG/#g" latest.json
           fi
           
           echo "📄 Current manifest content:"
