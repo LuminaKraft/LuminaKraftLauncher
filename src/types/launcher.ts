@@ -144,6 +144,7 @@ export interface UserSettings {
   lowPowerMode?: boolean; // Frontend only: forces animations and blur effects off (default: false)
   jvmProfile?: JvmProfile; // Extra JVM arguments for every instance using the global setting (default: 'off')
   javaDistribution?: 'mojang' | 'temurin'; // 'temurin' = Eclipse Temurin, downloaded on demand (default: 'mojang')
+  backupWorldsBeforeUpdate?: boolean; // Zip saves/ before an update or reinstall (default: true)
 }
 
 export type JvmProfile = 'off' | 'low' | 'balanced' | 'high';

@@ -887,6 +887,8 @@ class LauncherService {
       maxConcurrentWrites: concurrencySetting(settings.maxConcurrentWrites, MAX_CONCURRENT_WRITES),
       jvmProfile: settings.jvmProfile ?? null,
       javaDistribution: settings.javaDistribution ?? null,
+      // On unless the player turned it off
+      backupWorldsBeforeUpdate: settings.backupWorldsBeforeUpdate !== false,
     };
 
 

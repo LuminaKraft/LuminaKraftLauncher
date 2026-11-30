@@ -51,6 +51,7 @@ import { showMenuPresence, showPlayingPresence, clearPresence } from '../service
 import { shouldRunPeriodicRefresh } from '../utils/periodicRefresh';
 import { listenJvmProfileFallback, turnOffInstanceJvmProfile } from '../utils/jvmProfile';
 import { createProgressThrottle } from '../utils/progressThrottle';
+import { listenWorldBackupFailed } from '../utils/worldBackups';
 import { listenJavaRuntimeFailed } from '../utils/javaRuntime';
 
 interface LauncherContextType {
@@ -467,6 +468,16 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const unlisten = listenJavaRuntimeFailed(() => {
       toast.error(t('settings.javaRuntime.failed'));
+    });
+    return () => {
+      void unlisten.then((fn) => fn()).catch(() => {});
+    };
+  }, [t]);
+
+  // The world backup before an update/reinstall failed: the install went on, tell the player
+  useEffect(() => {
+    const unlisten = listenWorldBackupFailed((_modpackId, errorKey) => {
+      toast.error(`${t('worldBackups.failed')} ${t(errorKey)}`, { duration: 8000 });
     });
     return () => {
       void unlisten.then((fn) => fn()).catch(() => {});

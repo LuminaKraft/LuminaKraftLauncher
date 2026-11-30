@@ -49,3 +49,11 @@ describe('transformUserSettingsForBackend', () => {
     expect(sent.maxConcurrentWrites).toBeNull();
   });
 });
+
+describe('world backup setting', () => {
+  it('is on unless the player turned it off', async () => {
+    expect((await transform({})).backupWorldsBeforeUpdate).toBe(true);
+    expect((await transform({ backupWorldsBeforeUpdate: true })).backupWorldsBeforeUpdate).toBe(true);
+    expect((await transform({ backupWorldsBeforeUpdate: false })).backupWorldsBeforeUpdate).toBe(false);
+  });
+});

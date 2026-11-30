@@ -204,6 +204,7 @@
     "installCancelled": "Instalación cancelada"
   },
   "progress": {
+    "backingUpWorlds": "Haciendo copia de tus mundos...",
     "prefix": "Progreso:",
     "downloadingModpack": "Descargando modpack...",
     "preparing": "Preparando instalación...",
@@ -354,6 +355,10 @@
       "removeConfirm": "¿Borrar el Java Temurin descargado? Se usará el Java estándar.",
       "busy": "Cierra el juego y espera a que terminen las descargas.",
       "failed": "No se pudo descargar Temurin. Se usará el Java estándar."
+    },
+    "worldBackups": {
+      "title": "Copia de mundos antes de actualizar",
+      "desc": "Antes de actualizar o reinstalar, guarda una copia de los mundos de este modpack (las 3 últimas). Puedes restaurarlas desde las opciones del modpack."
     },
     "javaDistributionInstance": {
       "title": "Java de este modpack",
@@ -1424,6 +1429,23 @@
       "serverOnly": "esto es un servidor, no un modpack. Entra directamente desde Minecraft.",
       "modpackDataMissing": "no se pudo cargar la información del modpack. Reinicia el launcher y vuelve a intentarlo.",
       "invalidModpack": "el archivo del modpack no es válido o está incompleto. Contacta con su creador."
+    }
+  },
+  "worldBackups": {
+    "title": "Copias de mundos",
+    "desc": "Copias hechas antes de actualizar o reinstalar. Al restaurar, tus mundos actuales se guardan en una carpeta \"saves.before-restore\".",
+    "none": "Aún no hay copias. Se hará una antes de la próxima actualización o reinstalación.",
+    "restore": "Restaurar",
+    "confirm": "¿Cambiar los mundos actuales por esta copia? Los actuales se guardan en una carpeta \"saves.before-restore\" dentro de la instancia.",
+    "confirmButton": "Restaurar copia",
+    "restoring": "Restaurando...",
+    "restored": "Mundos restaurados",
+    "failed": "No se pudo hacer la copia de tus mundos antes de actualizar. La actualización ha seguido.",
+    "errors": {
+      "noSpace": "No hay espacio libre suficiente para copiar tus mundos.",
+      "busy": "Cierra el juego y espera a que terminen las instalaciones.",
+      "notFound": "Esa copia ya no existe.",
+      "generic": "Algo ha fallado con la copia de mundos."
     }
   },
   "knownErrors": {

@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
 import { useLauncher } from '../../contexts/LauncherContext';
 import { JVM_PROFILES } from '../../utils/jvmProfile';
+import WorldBackups from './WorldBackups';
 import { INSTANCE_JAVA_DISTRIBUTIONS, instanceJavaDistribution, type InstanceJavaDistribution } from '../../utils/javaRuntime';
 
 interface ProfileOptionsModalProps {
@@ -780,6 +781,11 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                 </option>
               ))}
             </select>
+          </div>
+
+          {/* World backups made before updates/reinstalls */}
+          <div className="mt-4">
+            <WorldBackups modpackId={modpackId} />
           </div>
         </div>
 

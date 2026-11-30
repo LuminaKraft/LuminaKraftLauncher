@@ -209,6 +209,7 @@
     "installCancelled": "Installation cancelled"
   },
   "progress": {
+    "backingUpWorlds": "Backing up your worlds...",
     "prefix": "Progress:",
     "downloadingModpack": "Downloading modpack...",
     "preparing": "Preparing installation...",
@@ -359,6 +360,10 @@
       "removeConfirm": "Delete the downloaded Temurin Java? The standard Java will be used.",
       "busy": "Close the game and wait for downloads to finish first.",
       "failed": "Temurin could not be downloaded. The standard Java will be used."
+    },
+    "worldBackups": {
+      "title": "Back up worlds before updating",
+      "desc": "Before an update or reinstall, saves a copy of this modpack's worlds (the last 3). You can restore them from the modpack options."
     },
     "javaDistributionInstance": {
       "title": "Java for this modpack",
@@ -1426,6 +1431,23 @@
       "serverOnly": "this is a server, not a modpack. Join it directly from Minecraft.",
       "modpackDataMissing": "the modpack information could not be loaded. Restart the launcher and try again.",
       "invalidModpack": "the modpack file is invalid or incomplete. Contact its creator."
+    }
+  },
+  "worldBackups": {
+    "title": "World backups",
+    "desc": "Copies made before updates and reinstalls. Restoring keeps your current worlds in a \"saves.before-restore\" folder.",
+    "none": "No backups yet. One is made before the next update or reinstall.",
+    "restore": "Restore",
+    "confirm": "Replace the current worlds with this backup? The current ones are kept in a \"saves.before-restore\" folder inside the instance.",
+    "confirmButton": "Restore backup",
+    "restoring": "Restoring...",
+    "restored": "Worlds restored",
+    "failed": "Your worlds could not be backed up before the update. The update went ahead.",
+    "errors": {
+      "noSpace": "Not enough free disk space to back up your worlds.",
+      "busy": "Close the game and wait for installs to finish first.",
+      "notFound": "That backup no longer exists.",
+      "generic": "Something went wrong with the world backup."
     }
   },
   "knownErrors": {

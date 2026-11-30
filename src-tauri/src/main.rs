@@ -23,6 +23,7 @@ mod share_log;
 mod jvm_flags;
 mod java_runtime;
 mod log_batch;
+mod world_backup;
 #[cfg(test)]
 mod e2e_tests;
 #[cfg_attr(debug_assertions, allow(dead_code))] // init() only runs in release builds
@@ -163,6 +164,9 @@ pub struct UserSettings {
     /// Java distribution: "mojang" (default) or "temurin" (Eclipse Temurin, downloaded on demand)
     #[serde(rename = "javaDistribution", default, skip_serializing_if = "Option::is_none")]
     pub java_distribution: Option<String>,
+    /// Zip the worlds (saves/) before an update or reinstall (missing = on)
+    #[serde(rename = "backupWorldsBeforeUpdate", default, skip_serializing_if = "Option::is_none")]
+    pub backup_worlds_before_update: Option<bool>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -549,8 +553,71 @@ async fn run_install(app: tauri::AppHandle, modpack: Modpack, settings: UserSett
     if let Err(e) = launcher::validate_modpack(&modpack) {
         return Err(anyhow::anyhow!("Invalid modpack configuration: {}", e));
     }
-    let emit_progress = install_progress_emitter(app, modpack.id.clone(), kind);
+    let emit_progress = install_progress_emitter(app.clone(), modpack.id.clone(), kind);
+    if settings.backup_worlds_before_update != Some(false) {
+        backup_worlds_before_install(&app, &modpack.id, &emit_progress).await;
+    }
     launcher::install_modpack_cancellable(modpack, settings, emit_progress, force_clean_install).await
+}
+
+/// Zips an existing instance's saves/ before it is updated or reinstalled.
+/// A failed backup never stops the install: the player is told with
+/// `world-backup-failed` and the install goes on as before.
+async fn backup_worlds_before_install(app: &tauri::AppHandle, modpack_id: &str, emit_progress: &impl Fn(String, f32, String)) {
+    let Ok(instance_dir) = filesystem::get_instance_dir(modpack_id) else { return };
+    if !instance_dir.join("saves").is_dir() {
+        return;
+    }
+    let Ok(root) = paths::launcher_root() else { return };
+    emit_progress("progress.backingUpWorlds".to_string(), 2.0, "backing_up_worlds".to_string());
+    let backups_dir = world_backup::backups_dir(&root, modpack_id);
+    let free = launcher::free_disk_bytes(&root);
+    let result = tokio::task::spawn_blocking(move || {
+        world_backup::backup_saves(&instance_dir, &backups_dir, world_backup::KEEP, &world_backup::now_stamp(), free)
+    })
+    .await
+    .map_err(|e| anyhow::anyhow!(e.to_string()))
+    .and_then(|r| r);
+    match result {
+        Ok(Some(backup)) => println!("💾 Worlds backed up: {} ({} bytes)", backup.name, backup.bytes),
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("⚠️ World backup failed for {}: {}", modpack_id, e);
+            let _ = app.emit("world-backup-failed", serde_json::json!({ "modpackId": modpack_id, "error": e.to_string() }));
+        }
+    }
+}
+
+/// World backups of a modpack, newest first
+#[tauri::command]
+async fn list_world_backups(modpack_id: String) -> Result<Vec<world_backup::WorldBackup>, String> {
+    validate_modpack_id(&modpack_id)?;
+    let root = paths::launcher_root().map_err(|e| e.to_string())?;
+    let dir = world_backup::backups_dir(&root, &modpack_id);
+    tokio::task::spawn_blocking(move || world_backup::list_backups(&dir))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Puts a backup back in saves/. The current worlds are kept as saves.before-restore-<date>.
+#[tauri::command]
+async fn restore_world_backup(modpack_id: String, name: String) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
+    if !world_backup::is_backup_name(&name) {
+        return Err("WORLD_BACKUP_INVALID_NAME".to_string());
+    }
+    if minecraft::any_game_running() || launcher::any_install_running() {
+        return Err("WORLD_BACKUP_BUSY".to_string());
+    }
+    let instance_dir = filesystem::get_instance_dir(&modpack_id).map_err(|e| e.to_string())?;
+    let root = paths::launcher_root().map_err(|e| e.to_string())?;
+    let backups_dir = world_backup::backups_dir(&root, &modpack_id);
+    tokio::task::spawn_blocking(move || {
+        world_backup::restore_backup(&instance_dir, &backups_dir, &name, &world_backup::now_stamp())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1668,6 +1735,8 @@ fn main() {
             update_instance_ram_settings,
             update_instance_jvm_settings,
             update_instance_java_settings,
+            list_world_backups,
+            restore_world_backup,
             get_java_runtime_info,
             remove_java_runtimes,
             get_local_modpacks,
@@ -1919,6 +1988,34 @@ mod tests {
         assert!(bad_id.is_err());
         let bad_value = super::update_instance_java_settings("lk-test-no-such-pack".into(), Some("graalvm".into())).await;
         assert_eq!(bad_value, Err("INVALID_JAVA_DISTRIBUTION".to_string()));
+    }
+
+    #[tokio::test]
+    async fn world_backup_commands_validate_before_touching_disk() {
+        assert!(super::list_world_backups("../etc".into()).await.is_err());
+        assert!(super::restore_world_backup("../etc".into(), "2026-01-01_00-00-00.zip".into()).await.is_err());
+        let bad_name = super::restore_world_backup("lk-test-no-such-pack".into(), "../../x.zip".into()).await;
+        assert_eq!(bad_name, Err("WORLD_BACKUP_INVALID_NAME".to_string()));
+    }
+
+    #[test]
+    fn world_backup_setting_is_optional_and_on_by_default() {
+        let settings: super::UserSettings = serde_json::from_value(serde_json::json!({
+            "username": "Steve", "allocatedRam": 4096, "authMethod": "offline",
+            "microsoftAccount": null, "clientToken": null, "supabaseAccessToken": null,
+            "supabaseAnonKey": null, "maxConcurrentDownloads": null, "maxConcurrentWrites": null
+        }))
+        .unwrap();
+        assert_eq!(settings.backup_worlds_before_update, None);
+        assert_ne!(settings.backup_worlds_before_update, Some(false), "missing must mean on");
+        let off: super::UserSettings = serde_json::from_value(serde_json::json!({
+            "username": "Steve", "allocatedRam": 4096, "authMethod": "offline",
+            "microsoftAccount": null, "clientToken": null, "supabaseAccessToken": null,
+            "supabaseAnonKey": null, "maxConcurrentDownloads": null, "maxConcurrentWrites": null,
+            "backupWorldsBeforeUpdate": false
+        }))
+        .unwrap();
+        assert_eq!(off.backup_worlds_before_update, Some(false));
     }
 
     #[test]
