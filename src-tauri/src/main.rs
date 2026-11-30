@@ -22,6 +22,7 @@ mod discord_presence;
 mod share_log;
 mod jvm_flags;
 mod java_runtime;
+mod log_batch;
 #[cfg(test)]
 mod e2e_tests;
 #[cfg_attr(debug_assertions, allow(dead_code))] // init() only runs in release builds

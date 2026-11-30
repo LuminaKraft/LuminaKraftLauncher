@@ -411,15 +411,24 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
     
     let emitter = create_emitter();
 
-    // --- Emit console logs to frontend in real-time ---
+    // --- Emit console logs to frontend, grouped (see log_batch.rs) ---
     {
+        let (log_tx, log_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
         let app_clone = app.clone();
-        let modpack_id_clone = modpack.id.clone();
+        let event = format!("minecraft-log-batch-{}", modpack.id);
+        tokio::spawn(crate::log_batch::run_batcher(
+            log_rx,
+            crate::log_batch::MAX_LINES,
+            crate::log_batch::MAX_WAIT,
+            move |lines: Vec<String>| {
+                let _ = app_clone.emit(&event, lines);
+            },
+        ));
         let emitter_clone = emitter.clone();
         tokio::spawn(async move {
             emitter_clone
                 .on(Event::Console, move |line: String| {
-                    let _ = app_clone.emit(&format!("minecraft-log-{}", modpack_id_clone), line);
+                    let _ = log_tx.send(line);
                 })
                 .await;
         });

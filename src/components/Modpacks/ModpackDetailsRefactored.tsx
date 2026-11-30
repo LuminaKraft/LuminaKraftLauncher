@@ -109,9 +109,11 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
     let unlistenStart: (() => void) | null = null;
     const setup = async () => {
       try {
-        // Lines are batched (keeps the last 500) so the page re-renders every 250 ms, not per line
-        unlisten = await listen<string>(`minecraft-log-${modpack.id}`, (event) => {
-          pushLog(event.payload);
+        // Rust sends the game's lines in groups (minecraft-log-batch-<id>); the page keeps the
+        // last 500 and re-renders at most every 250 ms
+        unlisten = await listen<string[]>(`minecraft-log-batch-${modpack.id}`, (event) => {
+          if (!Array.isArray(event.payload)) return;
+          for (const line of event.payload) pushLog(line);
         });
 
         // Clear logs when the instance (re)starts
