@@ -48,6 +48,8 @@ hex = "0.4"
 rayon = "1.10.0"
 walkdir = "2.5.0"
 discord-rich-presence = "1.1.0"
+# Log redaction before sharing (src/share_log.rs); already in Cargo.lock via other crates
+regex = "1"
 
 [features]
 # No features here, they're now in the tauri dependency

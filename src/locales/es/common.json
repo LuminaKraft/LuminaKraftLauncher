@@ -166,6 +166,7 @@
     "copyLogs": "Copiar logs al portapapeles",
     "logsCopied": "Logs copiados al portapapeles",
     "logsCopyFailed": "Error al copiar logs",
+    "logsCopiedHidden": "Logs copiados. Se ha ocultado: {{list}}",
     "download": "Descargar",
     "downloadLogs": "Descargar logs como archivo",
     "logsDownloaded": "Logs descargados",
@@ -1454,6 +1455,28 @@
     "copied": "Enlace copiado. Pégalo en el ticket de Discord.",
     "linkReady": "Enlace:",
     "noLog": "No hay log. Abre el juego una vez y vuelve a probar.",
-    "failed": "No se pudo subir el log. Revisa tu conexión."
+    "failed": "No se pudo subir el log. Revisa tu conexión.",
+    "checking": "Revisando el log…",
+    "confirmTextRedacted": "Tu log se subirá a mclo.gs, una web pública. Cualquiera con el enlace puede verlo. Antes se ocultan tokens, IPs, correos y el nombre de usuario de tu PC.",
+    "hiddenSummary": "Se ocultará: {{list}}",
+    "nothingHidden": "No se han encontrado tokens, IPs ni correos.",
+    "truncated": "El log es largo: solo se enviarán el principio y el final.",
+    "preview": "Ver qué se envía",
+    "hidePreview": "Ocultar vista previa",
+    "previewTitle": "Últimas 300 líneas, tal como se enviarán",
+    "count": {
+      "tokens_one": "{{count}} token",
+      "tokens_many": "{{count}} tokens",
+      "tokens_other": "{{count}} tokens",
+      "ips_one": "{{count}} IP",
+      "ips_many": "{{count}} IPs",
+      "ips_other": "{{count}} IPs",
+      "emails_one": "{{count}} correo",
+      "emails_many": "{{count}} correos",
+      "emails_other": "{{count}} correos",
+      "paths_one": "{{count}} ruta de usuario",
+      "paths_many": "{{count}} rutas de usuario",
+      "paths_other": "{{count}} rutas de usuario"
+    }
   }
 }

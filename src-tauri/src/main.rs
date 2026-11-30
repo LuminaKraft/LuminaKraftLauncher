@@ -1617,6 +1617,8 @@ fn main() {
             discord_presence::discord_presence_set,
             discord_presence::discord_presence_clear,
             share_log::share_instance_log,
+            share_log::preview_shared_log,
+            share_log::redact_log_text,
         ])
         .setup(|app| {
             // Initialize app data directory

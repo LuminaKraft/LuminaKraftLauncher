@@ -1,0 +1,10 @@
+[16:20:01] [main/INFO]: ModLauncher running: args [--username, PepeMC, --version, forge-47.2.0, --gameDir, C:\Users\Pepe\AppData\Roaming\LKLauncher\instances\demo, --assetsDir, C:/Users/Pepe/AppData/Roaming/LKLauncher/meta/assets, --uuid, 0f1e2d3c111122223333444455556666, --accessToken, abc123SECRET, --userType, msa]
+[16:20:01] [main/INFO]: Java is OpenJDK 64-Bit Server VM, version 17.0.8, running in C:\Users\Pepe\AppData\Roaming\LKLauncher\meta\java_versions\java-runtime-gamma
+[16:20:02] [main/INFO]: Loading Minecraft 1.20.1 with Forge 47.2.0
+[16:20:05] [Render thread/INFO]: Setting user: PepeMC
+[16:20:07] [Render thread/WARN]: Auth debug: Authorization: Bearer eyJhbGciOiJSUzI1NiJ9.eyJ4dWlkIjoiMjUzNTQ1NjQ1NjQ1NiIsImFnZyI6IkFkdWx0In0.c2lnbmF0dXJlX3BhcnRfaGVyZV9zaWduYXR1cmU
+[16:20:09] [Render thread/INFO]: Loaded 214 mods, examplemod-1.20.1-4.2.0.jar
+[16:21:30] [Render thread/INFO]: Connecting to 203.0.113.7, 25565
+[16:21:31] [Netty Client IO #0/INFO]: Local address /2001:db8::beef port 54321
+[16:21:40] [Render thread/INFO]: [CHAT] Contact pepe@example.com for whitelist
+[16:22:00] [Render thread/INFO]: Stopping!

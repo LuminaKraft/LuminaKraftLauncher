@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import { ShareLogButton } from '../../../Common/ShareLogButton';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
+import { formatHiddenList, type RedactionCounts } from '../../../../utils/redactionSummary';
 
 interface LogsSectionProps {
   logs: string[];
@@ -16,7 +17,7 @@ interface LogsSectionProps {
 type LogLevel = 'error' | 'warn' | 'info' | 'debug';
 
 const LogsSection: React.FC<LogsSectionProps> = ({ logs, modpackId }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { getAnimationClass, getAnimationStyle } = useAnimation();
   const containerRef = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
@@ -80,12 +81,15 @@ const LogsSection: React.FC<LogsSectionProps> = ({ logs, modpackId }) => {
     }
   };
 
-  // Copy all logs to clipboard
+  // Copy the visible logs to the clipboard, with tokens/IPs/emails/user paths hidden by Rust.
+  // If redaction fails nothing is copied: never fall back to the raw text.
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(logs.join('\n'));
+      const redacted = await invoke<{ text: string; counts: RedactionCounts }>('redact_log_text', { text: logs.join('\n') });
+      await navigator.clipboard.writeText(redacted.text);
       setCopied(true);
-      toast.success(t('modpacks.logsCopied'));
+      const hiddenList = formatHiddenList(redacted.counts, t, i18n.language);
+      toast.success(hiddenList ? t('modpacks.logsCopiedHidden', { list: hiddenList }) : t('modpacks.logsCopied'));
       setTimeout(() => setCopied(false), 2000);
     } catch {
       toast.error(t('modpacks.logsCopyFailed'));
