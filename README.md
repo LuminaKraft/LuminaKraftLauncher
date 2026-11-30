@@ -245,6 +245,39 @@ npm run tauri build
 
 ## 📋 Development
 
+**Prerequisites:** Node.js 18+, Rust (stable, via rustup), Docker + Supabase CLI (for the local backend), and the
+[Tauri system dependencies](https://v2.tauri.app/start/prerequisites/) for your OS
+(Linux: `build-essential curl wget file libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev`;
+`npm run tauri:dev` warns if something is missing).
+
+> **Zero-config backend:** the dev commands (`npm run tauri:dev`, `npm run dev`) load `.env.development`, which points to a **local** Supabase.
+> In `LuminaKraftLauncher-Backend` run `supabase start` first. No keys or production access needed.
+> To use another backend, create `.env.local` (git-ignored, overrides the defaults).
+>
+> Known limits of local mode: the CurseForge proxy URL is hardcoded to production in
+> `src-tauri/src/modpack/curseforge/downloader.rs`, and login goes through luminakraft.com (production),
+> so installing CurseForge modpacks and signing in are not fully local yet.
+
+### Local Development Build (Optional)
+
+For development purposes only:
+
+```bash
+# Clone the repository
+git clone https://github.com/LuminaKraft/LuminakraftLauncher.git
+cd LuminakraftLauncher
+
+# Install dependencies
+npm install
+
+# Build for current platform only (development)
+npm run tauri build
+```
+
+> **Note**: Production releases should always use GitHub Actions for consistency and proper signing.
+
+## 📋 Development
+
 > **Zero-config backend:** `npm run dev` / `tauri dev` use `.env.development`, which points to a **local** Supabase.
 > In `LuminaKraftLauncher-Backend` run `supabase start` first (needs Docker). No keys or production access needed.
 > To use another backend, create `.env.local` (git-ignored, overrides the defaults).
