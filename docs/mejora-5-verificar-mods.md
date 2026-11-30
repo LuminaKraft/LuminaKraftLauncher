@@ -48,3 +48,20 @@ Un mod en el servidor y otro en el cliente que se envíen la lista de mods al co
 1. **Ya:** opción A. Revisa que todos los mods de contenido estén en el servidor y pruébalo.
 2. **Si el servidor es no premium:** resolver antes el login (punto 3). Es la mayor puerta abierta.
 3. **Opción B** solo si tu compañero puede montarla de forma segura (RCON cerrado a internet). Dime si la quieres y preparo la parte del launcher y un prompt para él, como con la base de datos.
+
+## Decisión (2026-11-30): opción A
+
+No se instala nada en el servidor. Se usa la comprobación que Forge ya hace al conectar. No hay cambios en el launcher.
+
+### Cómo comprobarlo (unos 10 minutos, en el servidor de pruebas)
+
+1. Compara la carpeta `mods/` del servidor con la del modpack. Todos los mods de contenido (bloques, objetos, mobs, máquinas) tienen que estar en los dos, con la misma versión.
+2. Entra con el modpack tal cual: debe dejarte entrar.
+3. En el cliente, quita un mod de contenido de `mods/` (guárdalo aparte) y entra: Forge debe rechazarte con una lista de mods que faltan.
+4. Vuelve a ponerlo y cambia ese mod por otra versión: también debe rechazarte.
+5. Añade al cliente un mod de contenido que el servidor no tenga: también debe rechazarte.
+6. Deja todo como estaba.
+
+Si en el paso 3, 4 o 5 te deja entrar, ese mod no usa la red o falta en el servidor. Revisa el punto 1.
+
+**Lo que no cubre:** mods solo de cliente (minimapas, X-ray, macros). En los modpacks oficiales el launcher ya bloquea los mods añadidos a mano (`allow_custom_mods=false` + integridad), pero eso se puede saltar con un launcher modificado (ver "Lo que hay que saber primero").
