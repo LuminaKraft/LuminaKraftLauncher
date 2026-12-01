@@ -46,7 +46,8 @@
     "collapse": "Collapse sidebar",
     "pin": "Pin sidebar",
     "unpin": "Unpin sidebar",
-    "accountMenu": "Account menu"
+    "accountMenu": "Account menu",
+    "copyright": "© {{year}} LuminaKraft Studios"
   },
   "status": {
     "offlineMode": "Offline Mode"
@@ -397,7 +398,7 @@
     "maxConcurrentWrites": "Maximum concurrent writes",
     "maxConcurrentWritesDesc": "The maximum amount of files the launcher can write to the disk at once. Set this to a lower value if you are frequently getting I/O errors. (app restart required to take effect)",
     "java": "Java",
-    "api": "Backend Status",
+    "api": "LuminaKraft connection",
     "language": "Language",
     "selectLanguage": "Select language",
     "currentLanguage": "Current language: {{language}}",
@@ -501,6 +502,7 @@
     "profileImageAlt": "Profile picture"
   },
   "onboarding": {
+    "progress": "Step {{current}} of {{total}}",
     "welcome": {
       "title": "Welcome to LuminaKraft Launcher",
       "subtitle": "Your new experience for managing modpacks: simple, modern, and powerful.",
@@ -682,7 +684,7 @@
     "joinCommunity": "Join our community",
     "developedBy": "Developed by LuminaKraft Studios",
     "poweredBy": "Powered by Tauri and React",
-    "copyright": "© 2025 LuminaKraft Studios. All rights reserved.",
+    "copyright": "© {{year}} LuminaKraft Studios. All rights reserved.",
     "license": "License",
     "minecraftTrademark": "Minecraft is a registered trademark of Mojang Studios",
     "supportUs": "Support Us",
@@ -717,7 +719,7 @@
     }
   },
   "metaStorage": {
-    "title": "Storage",
+    "title": "Shared game files",
     "totalSize": "Total storage size",
     "minecraftVersions": "Minecraft versions installed",
     "javaInstallations": "Java installations",

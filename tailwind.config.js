@@ -55,6 +55,8 @@ export default {
           hover: lumina[800],
         },
         accent: lumina[400],
+        // Third-party brand colors (A-102)
+        microsoft: '#00A4EF',
         focus: lumina[400],
         success: {
           DEFAULT: colors.green[400],

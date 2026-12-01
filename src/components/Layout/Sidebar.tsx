@@ -223,10 +223,11 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
         {/* Border with opacity transition */}
         <div className={`border-t border-line mb-4 transition-opacity duration-150 ${isExpanded ? 'opacity-100' : 'opacity-0'}`}></div>
 
-        {/* Copyright and version - fade in/out with opacity */}
-        <div className={`text-center mb-4 transition-opacity duration-150 ${isExpanded ? 'opacity-100' : 'opacity-0'}`}>
+        {/* Copyright and version: hidden at once when folding (fading out showed it cut off
+            while the bar narrowed), faded in once the bar has opened (A-23) */}
+        <div className={`text-center mb-4 ${isExpanded ? 'opacity-100 transition-opacity duration-150 delay-150' : 'opacity-0 invisible'}`}>
           <p className="text-fg-muted text-xs truncate whitespace-nowrap">
-            © 2025 LuminaKraft Studios
+            {t('sidebar.copyright', { year: new Date().getFullYear() })}
           </p>
           <p className="text-fg-muted text-xs mt-1 truncate whitespace-nowrap">
             {t('app.version', { version: currentVersion })}

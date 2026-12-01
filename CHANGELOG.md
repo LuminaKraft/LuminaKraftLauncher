@@ -5,7 +5,7 @@ All notable changes to the LuminaKraft Launcher will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.11] - 2026-11-29
+## [0.1.11] - 2026-12-01
 
 ### ✨ **New Features**
 - **Cancel button for installs and updates**
@@ -23,6 +23,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Log file**
   - Release builds now write `launcher.log` (and keep `launcher.old.log`). It can be opened from Settings → Support.
 - **Play / Update buttons on the Home and Explore cards**
+- **Discord Rich Presence**
+  - Your Discord profile shows "In the menu" or "Playing <modpack>" with a timer and the modpack's logo (or the LuminaKraft logo). Can be turned off in Settings.
+- **Hide the launcher while playing**
+  - Optional: the launcher goes to the system tray when the game starts and comes back when it closes.
+- **World backups**
+  - The `saves/` folder is backed up before updating or reinstalling a modpack (on by default, last 3 kept) and can be restored from the modpack's options.
+- **Eclipse Temurin Java and Java profiles**
+  - Optional Temurin Java, downloaded on demand, globally or per modpack.
+  - Optional JVM performance profiles (off by default); an incompatible profile can be turned off from the error dialog.
+- **Share the launcher log for support**
+  - Settings → Support can copy or share `launcher.log`. Tokens, IPs, emails and your Windows user name are hidden first. The log also records why the launcher closed.
+- **New visual design**
+  - One set of colours, buttons and dialogs across the app; dialogs work with the keyboard and screen readers; visible keyboard focus; notifications at the bottom right.
+  - The app follows the system's "reduce motion" setting.
+  - The setup wizard uses the brand blue and announces its progress.
 
 ### 🐛 **Bug Fixes**
 - **Expired Microsoft sessions no longer launch in offline mode silently**; the launcher now shows "Session expired".
@@ -46,6 +61,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Data requests time out after 30 seconds** and fall back to the cached catalogue.
 - Official and partner modpacks can no longer be downgraded to old versions.
 - Retrying after a failed install no longer counts against the download limit.
+- **Your RAM choice is kept** when updating or repairing a modpack.
+- **Modpacks imported from a file**
+  - Repair and Reinstall work (Reinstall asks for the file again) and the modpack stays playable afterwards.
+  - Opening one no longer asks the server for its details.
+  - A damaged ZIP is explained in its own window instead of a generic error.
+- **Cancelling a first install** removes its folder, goes back to the list and is no longer logged as an error.
+- **The game console and install progress use much less CPU** (updates are sent in batches).
 
 ### 🔒 **Security & Robustness**
 - Microsoft tokens are stored in the system credential store: Credential Manager on Windows, Keychain on macOS and the Secret Service (GNOME Keyring, KWallet…) on Linux. Existing tokens are migrated automatically; Linux desktops without a secret service keep the previous behaviour.
@@ -53,16 +75,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Only one login can run at a time and it expires after 10 minutes; closing the Microsoft window no longer closes the launcher.
 - The login callback only accepts `luminakraft.com`; links only open `http(s)` URLs; local image access is limited to launcher images.
 - Updated the Content Security Policy for Discord, Modrinth and GitHub.
+- The modpack id is validated before reading an instance's logs or files.
 
 ### 🌍 **Translations**
 - All errors are now shown as friendly, translated messages, including Microsoft login errors, the integrity list and rejected mods.
+- 30 missing translations added; Spanish texts use Spanish capitalisation ("Volver a la lista", not "Volver a la Lista").
+- Plain names in Settings: "LuminaKraft connection" and "Shared game files".
+- The copyright year is no longer fixed to 2025.
 
 ### 🔧 **Maintenance**
 - "Published modpacks" is only shown to admins and partners (Import ZIP stays visible).
 - All install paths (install, update, version change and ZIP import) now share one flow: ZIP imports now also get the double-install guard.
 - Auto-updater: versioned download URLs, no empty manifest and a version consistency check in CI.
 - Updated the Discord invite link.
-- Test suite grown to 64 frontend and 41 Rust tests, plus end-to-end install tests.
+- Test suite grown to 173 frontend and 142 Rust tests, plus end-to-end install tests.
+- The build uses the project's own Tauri CLI, with the Tauri npm packages pinned to the Rust versions.
+- `cargo clippy --all-targets` and ESLint run with no warnings.
 
 ## [0.1.10] - 2026-05-18
 
