@@ -154,6 +154,9 @@ pub struct UserSettings {
     pub enable_animations: bool,
     #[serde(rename = "supabaseAnonKey")]
     pub supabase_anon_key: Option<String>,
+    /// Supabase project URL the CurseForge proxy lives in (local stack in dev); production URL when absent.
+    #[serde(rename = "supabaseUrl", default)]
+    pub supabase_url: Option<String>,
     #[serde(rename = "maxConcurrentDownloads")]
     pub max_concurrent_downloads: Option<u32>,
     #[serde(rename = "maxConcurrentWrites")]

@@ -1,12 +1,61 @@
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::fs;
+use std::sync::RwLock;
 use reqwest::Client;
 use lyceris::util::hash::calculate_sha1;
 use crate::utils::downloader::download_file;
 use super::types::{CurseForgeManifest, ModFileInfo, ApiResponse, GetModFilesRequest, EdgeFunctionRequest, FileHash};
 
 
+
+/// Production Supabase project: used whenever the app is not told to use another one.
+const DEFAULT_SUPABASE_URL: &str = "https://iytnvsdsqvbdoqesyweo.supabase.co";
+
+static SUPABASE_URL_OVERRIDE: RwLock<Option<String>> = RwLock::new(None);
+
+/// Point the CurseForge proxy at another Supabase project (e.g. the local stack, `http://127.0.0.1:54321`).
+/// `None` or an empty value restores the production URL.
+pub fn set_proxy_base_url(supabase_url: Option<&str>) {
+    let value = supabase_url.map(|u| u.trim().trim_matches('"').trim_end_matches('/').to_string()).filter(|u| !u.is_empty());
+    if let Ok(mut guard) = SUPABASE_URL_OVERRIDE.write() {
+        *guard = value;
+    }
+}
+
+fn build_proxy_url(supabase_url: Option<&str>) -> String {
+    format!("{}/functions/v1/curseforge-proxy", supabase_url.unwrap_or(DEFAULT_SUPABASE_URL))
+}
+
+fn proxy_base_url() -> String {
+    let guard = SUPABASE_URL_OVERRIDE.read().ok();
+    build_proxy_url(guard.as_ref().and_then(|g| g.as_deref()))
+}
+
+#[cfg(test)]
+mod proxy_url_tests {
+    use super::*;
+
+    #[test]
+    fn defaults_to_production() {
+        assert_eq!(build_proxy_url(None), "https://iytnvsdsqvbdoqesyweo.supabase.co/functions/v1/curseforge-proxy");
+    }
+
+    #[test]
+    fn builds_url_for_local_stack() {
+        assert_eq!(build_proxy_url(Some("http://127.0.0.1:54321")), "http://127.0.0.1:54321/functions/v1/curseforge-proxy");
+    }
+
+    #[test]
+    fn override_is_normalised_and_resettable() {
+        set_proxy_base_url(Some(" \"http://127.0.0.1:54321/\" "));
+        assert_eq!(proxy_base_url(), "http://127.0.0.1:54321/functions/v1/curseforge-proxy");
+        set_proxy_base_url(None);
+        assert_eq!(proxy_base_url(), build_proxy_url(None));
+        set_proxy_base_url(Some(""));
+        assert_eq!(proxy_base_url(), build_proxy_url(None));
+    }
+}
 
 /// Fetch mod file information in batches from CurseForge API
 pub async fn fetch_mod_files_batch<P>(file_ids: &[i64], auth_token: Option<&str>, anon_key: &str, on_progress: P) -> Result<Vec<ModFileInfo>> 
@@ -22,7 +71,8 @@ where P: Fn(usize, usize) + Send + Sync
         .build()?;
     
     // Use Supabase Edge Function for CurseForge proxy
-    let proxy_base_url = "https://iytnvsdsqvbdoqesyweo.supabase.co/functions/v1/curseforge-proxy";
+    let proxy_base_url = proxy_base_url();
+    let proxy_base_url = proxy_base_url.as_str();
     const BATCH_SIZE: usize = 50;
     let mut all_file_infos = Vec::new();
     let mut last_error = None;

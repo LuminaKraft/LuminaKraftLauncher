@@ -506,6 +506,7 @@ where
             emit_progress("progress.processingCurseforge".to_string(), 70.0, "processing_curseforge".to_string());
             
             let anon_key = settings.supabase_anon_key.as_deref().unwrap_or("").trim_matches('"');
+            curseforge::downloader::set_proxy_base_url(settings.supabase_url.as_deref());
             let auth_token = if let Some(supabase_token) = &settings.supabase_access_token {
                 Some(format!("Bearer {}", supabase_token))
             } else {

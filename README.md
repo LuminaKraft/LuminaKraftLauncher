@@ -254,9 +254,7 @@ npm run tauri build
 > In `LuminaKraftLauncher-Backend` run `supabase start` first. No keys or production access needed.
 > To use another backend, create `.env.local` (git-ignored, overrides the defaults).
 >
-> Known limits of local mode: the CurseForge proxy URL is hardcoded to production in
-> `src-tauri/src/modpack/curseforge/downloader.rs`, and login goes through luminakraft.com (production),
-> so installing CurseForge modpacks and signing in are not fully local yet.
+> Local mode notes: the CurseForge proxy follows `VITE_SUPABASE_URL`, so CurseForge imports use your local `curseforge-proxy` (run `supabase functions serve` in the Backend repo with your own `CURSEFORGE_API_KEY` in `supabase/functions/.env`); Modrinth `.mrpack` imports need no proxy. Sign-in still goes through luminakraft.com (production).
 
 ### Local Development Build (Optional)
 

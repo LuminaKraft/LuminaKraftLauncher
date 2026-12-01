@@ -882,6 +882,7 @@ class LauncherService {
       clientToken: settings.clientToken || null,
       supabaseAccessToken: supabaseAccessToken,
       supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+      supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
       enablePrereleases: settings.enablePrereleases || false,
       enableAnimations: settings.enableAnimations ?? true,
       maxConcurrentDownloads: concurrencySetting(settings.maxConcurrentDownloads, MAX_CONCURRENT_DOWNLOADS),
