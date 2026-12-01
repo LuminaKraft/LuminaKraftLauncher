@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Search, RefreshCw, AlertCircle } from 'lucide-react';
+import { Search, RefreshCw } from 'lucide-react';
 import { useLauncher } from '../../contexts/LauncherContext';
 import { useAnimation } from '../../contexts/AnimationContext';
 import ModpackCard from './ModpackCard';
+import { Button } from '../Common/Button';
+import { IconButton } from '../Common/IconButton';
+import { ErrorMessage } from '../Common/ErrorMessage';
 import ModpackDetailsRefactored from './ModpackDetailsRefactored';
 import LauncherService from '../../services/launcherService';
 
@@ -133,19 +136,14 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
 
   if (error) {
     return (
-      <div className="h-full flex items-center justify-center">
-        <div className="text-center max-w-md">
-          <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-4" />
-          <h2 className="text-white text-xl font-semibold mb-2">{t('modpacks.errorLoading')}</h2>
-          <p className="text-dark-300 mb-4">{error}</p>
-          <button
-            onClick={refreshData}
-            className="btn-primary"
-          >
-            <RefreshCw className="w-4 h-4 mr-2" />
-            {t('modpacks.retry')}
-          </button>
-        </div>
+      <div className="h-full flex items-center justify-center p-6">
+        <ErrorMessage
+          variant="panel"
+          title={t('modpacks.errorLoading')}
+          message={t('modpacks.checkConnection')}
+          details={error}
+          onRetry={refreshData}
+        />
       </div>
     );
   }
@@ -187,7 +185,7 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
     >
       {/* Header */}
       <div
-        className="p-6 border-b border-dark-700"
+        className="p-6 border-b border-line"
         style={{
           animation: 'fadeInUp 0.15s ease-out',
           ...getAnimationStyle({})
@@ -195,11 +193,11 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
       >
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
-            <h1 className="text-white text-2xl font-bold bg-gradient-to-r from-lumina-400 to-lumina-300 bg-clip-text text-transparent">
-              {t('modpacks.title')}
+            <h1 className="page-title">
+              {t('navigation.explore')}
             </h1>
-            <p className="text-dark-400 mt-1">
-              {t('modpacks.availableCount', { count: filteredModpacks.length })}
+            <p className="page-subtitle mt-1">
+              {t('navigation.exploreDesc')}
             </p>
           </div>
 
@@ -211,11 +209,12 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
             }}
           >
             <div className="relative group">
-              <Search className={`w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-dark-400 transition-colors duration-200 ${getAnimationClass('', 'group-focus-within:text-lumina-400')
+              <Search aria-hidden="true" className={`w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-fg-muted transition-colors duration-200 ${getAnimationClass('', 'group-focus-within:text-lumina-400')
                 }`} />
               <input
                 type="text"
                 placeholder={t('modpacks.searchPlaceholder')}
+                aria-label={t('modpacks.searchPlaceholder')}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className={`input-field pl-10 w-64 transition-all duration-75 ${getAnimationClass('', 'focus:ring-2 focus:ring-lumina-400/50 focus:border-lumina-400')
@@ -224,16 +223,15 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
               />
             </div>
 
-            <button
+            <IconButton
+              label={hasActiveInstallation ? t('modpacks.refreshDisabledDuringInstall') : t('modpacks.refresh')}
+              icon={RefreshCw}
+              variant="secondary"
               onClick={handleRefresh}
               disabled={isLoading || hasActiveInstallation}
-              className={`btn-secondary transition-transform duration-75 group ${getAnimationClass('', 'hover:scale-105')
-                }`}
-              style={getAnimationStyle({})}
-              title={hasActiveInstallation ? t('modpacks.refreshDisabledDuringInstall') : t('modpacks.refresh')}
-            >
-              <RefreshCw className={`w-4 h-4 ${isLoading || isRefreshAnimating ? 'animate-spin' : ''} transition-transform duration-150`} />
-            </button>
+              aria-busy={isLoading || isRefreshAnimating || undefined}
+              className={isLoading || isRefreshAnimating ? '[&>svg]:animate-spin' : ''}
+            />
           </div>
         </div>
       </div>
@@ -246,19 +244,19 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
             {[1, 2, 3].map((section) => (
               <div key={section} className="space-y-4">
                 {/* Section header skeleton */}
-                <div className="flex items-center space-x-2 border-b border-dark-700 pb-2 animate-pulse">
-                  <div className="h-6 w-32 bg-dark-700 rounded" />
-                  <div className="h-5 w-8 bg-dark-700 rounded-full" />
+                <div className="flex items-center space-x-2 border-b border-line pb-2 animate-pulse">
+                  <div className="h-6 w-32 bg-surface-raised rounded" />
+                  <div className="h-5 w-8 bg-surface-raised rounded-full" />
                 </div>
                 {/* Grid skeleton */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                   {[1, 2, 3].map((card) => (
-                    <div key={card} className="bg-dark-800 rounded-lg shadow-md overflow-hidden animate-pulse">
-                      <div className="h-48 bg-dark-700" />
+                    <div key={card} className="bg-surface rounded-lg shadow-md overflow-hidden animate-pulse">
+                      <div className="h-48 bg-surface-raised" />
                       <div className="p-4">
-                        <div className="h-5 bg-dark-700 rounded w-3/4 mb-2" />
-                        <div className="h-4 bg-dark-700 rounded w-1/2 mb-3" />
-                        <div className="h-10 bg-dark-700 rounded-lg" />
+                        <div className="h-5 bg-surface-raised rounded w-3/4 mb-2" />
+                        <div className="h-4 bg-surface-raised rounded w-1/2 mb-3" />
+                        <div className="h-10 bg-surface-raised rounded-lg" />
                       </div>
                     </div>
                   ))}
@@ -268,26 +266,23 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
           </div>
         ) : filteredModpacks.length === 0 ? (
           <div className="h-full flex items-center justify-center">
-            <div className="text-center">
-              <div className="w-16 h-16 bg-dark-700 rounded-lg flex items-center justify-center mx-auto mb-4">
-                <Search className="w-8 h-8 text-dark-400" />
+            <div className="empty-state">
+              <div className="w-16 h-16 bg-surface-raised rounded-lg flex items-center justify-center mx-auto mb-4">
+                <Search className="w-8 h-8 text-fg-muted" aria-hidden="true" />
               </div>
-              <h2 className="text-white text-xl font-semibold mb-2">
+              <h2 className="text-fg text-xl font-semibold mb-2">
                 {searchTerm ? t('modpacks.noResults') : t('modpacks.noModpacks')}
               </h2>
-              <p className="text-dark-400">
+              <p className="text-fg-secondary">
                 {searchTerm
                   ? t('modpacks.tryDifferentSearch')
                   : t('modpacks.checkConnection')
                 }
               </p>
               {searchTerm && (
-                <button
-                  onClick={() => setSearchTerm('')}
-                  className="btn-primary mt-4"
-                >
+                <Button type="button" className="mt-4" onClick={() => setSearchTerm('')}>
                   {t('modpacks.clearSearch')}
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -305,11 +300,11 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
 
               return (
                 <div key={category} className="space-y-4">
-                  <div className="flex items-center space-x-2 border-b border-dark-700 pb-2">
-                    <h2 className="text-xl font-bold text-white">
+                  <div className="flex items-center space-x-2 border-b border-line pb-2">
+                    <h2 className="text-xl font-bold text-fg">
                       {t(`modpacks.category.${category}`)}
                     </h2>
-                    <span className="text-sm text-dark-400 bg-dark-700 px-2 py-0.5 rounded-full">
+                    <span className="badge badge-neutral rounded-full">
                       {categoryModpacks.length}
                     </span>
                   </div>
