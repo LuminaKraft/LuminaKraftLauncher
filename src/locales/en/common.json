@@ -45,7 +45,8 @@
     "expand": "Expand sidebar",
     "collapse": "Collapse sidebar",
     "pin": "Pin sidebar",
-    "unpin": "Unpin sidebar"
+    "unpin": "Unpin sidebar",
+    "accountMenu": "Account menu"
   },
   "status": {
     "offlineMode": "Offline Mode"

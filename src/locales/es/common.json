@@ -41,7 +41,8 @@
     "expand": "Expandir barra lateral",
     "collapse": "Contraer barra lateral",
     "pin": "Fijar barra lateral",
-    "unpin": "Soltar barra lateral"
+    "unpin": "Soltar barra lateral",
+    "accountMenu": "Menú de la cuenta"
   },
   "status": {
     "offlineMode": "Modo sin conexión"
