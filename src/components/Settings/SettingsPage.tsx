@@ -241,11 +241,11 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
   const getStatusIcon = () => {
     switch (apiStatus) {
       case 'checking':
-        return <RefreshCw className="w-5 h-5 text-yellow-500 animate-spin" />;
+        return <RefreshCw className="w-5 h-5 text-warning animate-spin" />;
       case 'online':
-        return <Wifi className="w-5 h-5 text-green-500" />;
+        return <Wifi className="w-5 h-5 text-success" />;
       case 'offline':
-        return <WifiOff className="w-5 h-5 text-red-500" />;
+        return <WifiOff className="w-5 h-5 text-danger" />;
     }
   };
 
@@ -272,11 +272,11 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
   const getStatusColor = () => {
     switch (apiStatus) {
       case 'checking':
-        return 'text-yellow-400';
+        return 'text-warning';
       case 'online':
-        return 'text-green-400';
+        return 'text-success';
       case 'offline':
-        return 'text-red-400';
+        return 'text-danger';
     }
   };
 
@@ -294,11 +294,11 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
 
   return (
     <div className={`h-full overflow-auto ${getShakeClass()}`}>
-      <div className="p-6">
+      <div className="page">
         {/* Header */}
-        <div className="mb-8">
-          <h1 className="text-white text-2xl font-bold mb-2">{t('settings.title')}</h1>
-          <p className="text-dark-400">
+        <div>
+          <h1 className="page-title mb-2">{t('settings.title')}</h1>
+          <p className="page-subtitle">
             {t('settings.settingsDescription')}
           </p>
         </div>
@@ -307,13 +307,13 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
           {/* Language Settings */}
           <div className="card">
             <div className="flex items-center space-x-3 mb-6">
-              <Languages className="w-6 h-6 text-lumina-500" />
-              <h2 className="text-white text-xl font-semibold">{t('settings.language')}</h2>
+              <Languages className="w-6 h-6 text-accent" />
+              <h2 className="text-fg text-xl font-semibold">{t('settings.language')}</h2>
             </div>
 
             <div className="space-y-4">
               <div>
-                <label className="block text-dark-300 text-sm font-medium mb-2">
+                <label className="block text-fg-secondary text-sm font-medium mb-2">
                   {t('settings.selectLanguage')}
                 </label>
                 <div className="relative">
@@ -327,13 +327,13 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                       }`}
                   >
                     {languageOptions.map(option => (
-                      <option key={option.value} value={option.value} className="bg-dark-800 text-white">
+                      <option key={option.value} value={option.value} className="bg-surface text-fg">
                         {option.label}
                       </option>
                     ))}
                   </select>
                   <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
-                    <Languages className={`w-5 h-5 ${hasActiveOperations ? 'text-dark-500' : 'text-dark-400'}`} />
+                    <Languages className={`w-5 h-5 ${hasActiveOperations ? 'text-fg-secondary' : 'text-fg-secondary'}`} />
                   </div>
                 </div>
                 {hasActiveOperations && (
@@ -350,19 +350,19 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
           {/* API Status */}
           <div className="card">
             <div className="flex items-center space-x-3 mb-6">
-              <Server className="w-6 h-6 text-lumina-500" />
-              <h2 className="text-white text-xl font-semibold">{t('settings.api')}</h2>
+              <Server className="w-6 h-6 text-accent" />
+              <h2 className="text-fg text-xl font-semibold">{t('settings.api')}</h2>
             </div>
 
             <div className="space-y-4">
-              <div className="flex items-center justify-between p-4 bg-dark-700 rounded-lg">
+              <div className="flex items-center justify-between p-4 bg-surface-raised rounded-lg">
                 <div className="flex items-center space-x-3">
                   {getStatusIcon()}
                   <div>
                     <p className={`font-medium ${getStatusColor()}`}>
                       {getStatusText()}
                     </p>
-                    <p className="text-dark-400 text-sm">
+                    <p className="text-fg-secondary text-sm">
                       Servicios de LuminaKraft
                     </p>
                   </div>
@@ -394,13 +394,13 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
           {/* User Settings */}
           <div className="card">
             <div className="flex items-center space-x-3 mb-6">
-              <User className="w-6 h-6 text-lumina-500" />
-              <h2 className="text-white text-xl font-semibold">{t('settings.general')}</h2>
+              <User className="w-6 h-6 text-accent" />
+              <h2 className="text-fg text-xl font-semibold">{t('settings.general')}</h2>
             </div>
 
             <div className="space-y-4">
               <div>
-                <label className="block text-dark-300 text-sm font-medium mb-2">
+                <label className="block text-fg-secondary text-sm font-medium mb-2">
                   {t('settings.username')}
                 </label>
                 <input
@@ -412,23 +412,23 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                   disabled={formData.authMethod === 'microsoft'}
                   maxLength={16}
                 />
-                <p className="text-dark-400 text-xs mt-1">
+                <p className="text-fg-secondary text-xs mt-1">
                   {formData.authMethod === 'microsoft'
                     ? t('auth.usernameFromMicrosoft')
                     : t('settings.usernameDescription')
                   }
                 </p>
                 {usernameError && (
-                  <p className="text-red-500 text-xs mt-1 flex items-center"><XCircle className="w-4 h-4 mr-1" /> {usernameError}</p>
+                  <p className="text-danger text-xs mt-1 flex items-center"><XCircle className="w-4 h-4 mr-1" /> {usernameError}</p>
                 )}
               </div>
 
               <div className="flex items-center justify-between">
                 <div className="flex-1">
-                  <label className="block text-dark-300 text-sm font-medium mb-1">
+                  <label className="block text-fg-secondary text-sm font-medium mb-1">
                     {t('settings.tray.hideOnLaunch')}
                   </label>
-                  <p className="text-dark-400 text-xs">
+                  <p className="text-fg-secondary text-xs">
                     {t('settings.tray.hideOnLaunchDesc')}
                   </p>
                 </div>
@@ -440,17 +440,17 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                       onChange={(e) => handleInputChange('hideToTrayOnLaunch', e.target.checked)}
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-dark-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-lumina-300/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-lumina-600"></div>
+                    <div className="w-11 h-6 bg-surface-hover peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-lumina-300/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-lumina-600"></div>
                   </label>
                 </div>
               </div>
 
               <div className="flex items-center justify-between">
                 <div className="flex-1">
-                  <label className="block text-dark-300 text-sm font-medium mb-1">
+                  <label className="block text-fg-secondary text-sm font-medium mb-1">
                     {t('settings.discordPresence.title')}
                   </label>
-                  <p className="text-dark-400 text-xs">
+                  <p className="text-fg-secondary text-xs">
                     {t('settings.discordPresence.desc')}
                   </p>
                 </div>
@@ -462,17 +462,17 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                       onChange={(e) => handleInputChange('discordRichPresence', e.target.checked)}
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-dark-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-lumina-300/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-lumina-600"></div>
+                    <div className="w-11 h-6 bg-surface-hover peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-lumina-300/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-lumina-600"></div>
                   </label>
                 </div>
               </div>
 
               <div className="flex items-center justify-between">
                 <div className="flex-1">
-                  <label className="block text-dark-300 text-sm font-medium mb-1">
+                  <label className="block text-fg-secondary text-sm font-medium mb-1">
                     {t('settings.worldBackups.title')}
                   </label>
-                  <p className="text-dark-400 text-xs">
+                  <p className="text-fg-secondary text-xs">
                     {t('settings.worldBackups.desc')}
                   </p>
                 </div>
@@ -485,7 +485,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                       onChange={(e) => handleInputChange('backupWorldsBeforeUpdate', e.target.checked)}
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-dark-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-lumina-300/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-lumina-600"></div>
+                    <div className="w-11 h-6 bg-surface-hover peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-lumina-300/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-lumina-600"></div>
                   </label>
                 </div>
               </div>
@@ -495,13 +495,13 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
           {/* Performance Settings */}
           <div className="card">
             <div className="flex items-center space-x-3 mb-6">
-              <HardDrive className="w-6 h-6 text-lumina-500" />
-              <h2 className="text-white text-xl font-semibold">{t('settings.performance')}</h2>
+              <HardDrive className="w-6 h-6 text-accent" />
+              <h2 className="text-fg text-xl font-semibold">{t('settings.performance')}</h2>
             </div>
 
             <div className="space-y-6">
               <div>
-                <label className="block text-dark-300 text-sm font-medium mb-2">
+                <label className="block text-fg-secondary text-sm font-medium mb-2">
                   {t('settings.ramAllocationLabel')}
                 </label>
 
@@ -516,11 +516,11 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                       value={formData.allocatedRam}
                       onChange={(e) => handleRamTextChange(e.target.value)}
                       onBlur={(e) => handleRamTextBlur(e.target.value)}
-                      className="bg-transparent border-0 text-white text-lg font-medium w-20 text-center focus:outline-none focus:bg-dark-700 rounded px-1"
+                      className="bg-transparent border-0 text-fg text-lg font-medium w-20 text-center focus:outline-none focus:bg-surface-raised rounded px-1"
                     />
-                    <span className="text-white text-lg font-medium">MB</span>
+                    <span className="text-fg text-lg font-medium">MB</span>
                   </div>
-                  <div className="text-dark-400 text-sm">
+                  <div className="text-fg-secondary text-sm">
                     <p>{t('settings.ramRecommended')}</p>
                   </div>
                 </div>
@@ -551,12 +551,12 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                     step={RAM_STEP}
                     value={formData.allocatedRam}
                     onChange={(e) => handleRamSliderChange(parseInt(e.target.value, 10))}
-                    className="w-full h-2 bg-dark-600 rounded-lg appearance-none cursor-pointer slider"
+                    className="w-full h-2 bg-surface-hover rounded-lg appearance-none cursor-pointer slider"
                     style={{
                       background: `linear-gradient(to right, #3b82f6 0%, #3b82f6 ${((formData.allocatedRam - MIN_RAM) / (MAX_RAM - MIN_RAM)) * 100}%, #374151 ${((formData.allocatedRam - MIN_RAM) / (MAX_RAM - MIN_RAM)) * 100}%, #374151 100%)`
                     }}
                   />
-                  <div className="flex justify-between text-xs text-dark-400 mt-1">
+                  <div className="flex justify-between text-xs text-fg-secondary mt-1">
                     <span>{MIN_RAM} MB</span>
                     <span>{MAX_RAM} MB</span>
                   </div>
@@ -565,10 +565,10 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
 
               {/* Java performance profile (extra JVM arguments); "off" launches as before */}
               <div>
-                <label htmlFor="jvm-profile-global" className="block text-dark-300 text-sm font-medium mb-1">
+                <label htmlFor="jvm-profile-global" className="block text-fg-secondary text-sm font-medium mb-1">
                   {t('settings.jvmProfile.title')}
                 </label>
-                <p className="text-dark-400 text-xs mb-2">{t('settings.jvmProfile.desc')}</p>
+                <p className="text-fg-secondary text-xs mb-2">{t('settings.jvmProfile.desc')}</p>
                 <select
                   id="jvm-profile-global"
                   value={formData.jvmProfile ?? 'off'}
@@ -576,7 +576,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                   className="input-field w-full cursor-pointer"
                 >
                   {JVM_PROFILES.map((profile) => (
-                    <option key={profile} value={profile} className="bg-dark-800 text-white">
+                    <option key={profile} value={profile} className="bg-surface text-fg">
                       {t(`settings.jvmProfile.${profile}`)}
                     </option>
                   ))}
@@ -585,7 +585,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
 
               {/* Java distribution: optional Eclipse Temurin */}
               <div>
-                <h3 className="text-white text-sm font-semibold mb-2">{t('settings.java')}</h3>
+                <h3 className="text-fg text-sm font-semibold mb-2">{t('settings.java')}</h3>
                 <JavaRuntimeSettings
                   enabled={formData.javaDistribution === 'temurin'}
                   onEnabledChange={(on) => handleInputChange('javaDistribution', on ? 'temurin' : 'mojang')}
@@ -597,8 +597,8 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
           {/* Resource Management */}
           <div className="card">
             <div className="flex items-center space-x-3 mb-6">
-              <Zap className="w-6 h-6 text-lumina-500" />
-              <h2 className="text-white text-xl font-semibold">{t('settings.resourceManagement')}</h2>
+              <Zap className="w-6 h-6 text-accent" />
+              <h2 className="text-fg text-xl font-semibold">{t('settings.resourceManagement')}</h2>
             </div>
 
             <div className="space-y-8">
@@ -606,14 +606,14 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
               <div>
                 <div className="flex justify-between items-start mb-2">
                   <div className="flex-1 pr-4">
-                    <label className="block text-dark-300 text-sm font-medium">
+                    <label className="block text-fg-secondary text-sm font-medium">
                       {t('settings.maxConcurrentDownloads')}
                     </label>
-                    <p className="text-dark-400 text-xs mt-1">
+                    <p className="text-fg-secondary text-xs mt-1">
                       {t('settings.maxConcurrentDownloadsDesc')}
                     </p>
                   </div>
-                  <div className="bg-dark-700 px-3 py-1 rounded text-white font-mono text-sm min-w-[3rem] text-center">
+                  <div className="bg-surface-raised px-3 py-1 rounded text-fg font-mono text-sm min-w-[3rem] text-center">
                     {formData.maxConcurrentDownloads || 10}
                   </div>
                 </div>
@@ -624,12 +624,12 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                   step="1"
                   value={formData.maxConcurrentDownloads || 10}
                   onChange={(e) => handleInputChange('maxConcurrentDownloads', parseInt(e.target.value, 10))}
-                  className="w-full h-2 bg-dark-600 rounded-lg appearance-none cursor-pointer slider"
+                  className="w-full h-2 bg-surface-hover rounded-lg appearance-none cursor-pointer slider"
                   style={{
                     background: `linear-gradient(to right, #3b82f6 0%, #3b82f6 ${(((formData.maxConcurrentDownloads || 10) - 1) / 9) * 100}%, #374151 ${(((formData.maxConcurrentDownloads || 10) - 1) / 9) * 100}%, #374151 100%)`
                   }}
                 />
-                <div className="flex justify-between text-xs text-dark-400 mt-1">
+                <div className="flex justify-between text-xs text-fg-secondary mt-1">
                   <span>1</span>
                   <span>10</span>
                 </div>
@@ -639,14 +639,14 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
               <div>
                 <div className="flex justify-between items-start mb-2">
                   <div className="flex-1 pr-4">
-                    <label className="block text-dark-300 text-sm font-medium">
+                    <label className="block text-fg-secondary text-sm font-medium">
                       {t('settings.maxConcurrentWrites')}
                     </label>
-                    <p className="text-dark-400 text-xs mt-1">
+                    <p className="text-fg-secondary text-xs mt-1">
                       {t('settings.maxConcurrentWritesDesc')}
                     </p>
                   </div>
-                  <div className="bg-dark-700 px-3 py-1 rounded text-white font-mono text-sm min-w-[3rem] text-center">
+                  <div className="bg-surface-raised px-3 py-1 rounded text-fg font-mono text-sm min-w-[3rem] text-center">
                     {formData.maxConcurrentWrites || 10}
                   </div>
                 </div>
@@ -657,12 +657,12 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                   step="1"
                   value={formData.maxConcurrentWrites || 10}
                   onChange={(e) => handleInputChange('maxConcurrentWrites', parseInt(e.target.value, 10))}
-                  className="w-full h-2 bg-dark-600 rounded-lg appearance-none cursor-pointer slider"
+                  className="w-full h-2 bg-surface-hover rounded-lg appearance-none cursor-pointer slider"
                   style={{
                     background: `linear-gradient(to right, #3b82f6 0%, #3b82f6 ${(((formData.maxConcurrentWrites || 10) - 1) / 49) * 100}%, #374151 ${(((formData.maxConcurrentWrites || 10) - 1) / 49) * 100}%, #374151 100%)`
                   }}
                 />
-                <div className="flex justify-between text-xs text-dark-400 mt-1">
+                <div className="flex justify-between text-xs text-fg-secondary mt-1">
                   <span>1</span>
                   <span>50</span>
                 </div>
@@ -673,17 +673,17 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
           {/* Animation Settings */}
           <div className="card">
             <div className="flex items-center space-x-3 mb-6">
-              <Zap className="w-6 h-6 text-lumina-500" />
-              <h2 className="text-white text-xl font-semibold">{t('settings.animations')}</h2>
+              <Zap className="w-6 h-6 text-accent" />
+              <h2 className="text-fg text-xl font-semibold">{t('settings.animations')}</h2>
             </div>
 
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex-1">
-                  <label className="block text-dark-300 text-sm font-medium mb-1">
+                  <label className="block text-fg-secondary text-sm font-medium mb-1">
                     {t('settings.enableAnimations')}
                   </label>
-                  <p className="text-dark-400 text-xs">
+                  <p className="text-fg-secondary text-xs">
                     {t('settings.enableAnimationsDesc')}
                   </p>
                 </div>
@@ -695,17 +695,17 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                       onChange={(e) => handleInputChange('enableAnimations', e.target.checked)}
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-dark-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-lumina-300/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-lumina-600"></div>
+                    <div className="w-11 h-6 bg-surface-hover peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-lumina-300/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-lumina-600"></div>
                   </label>
                 </div>
               </div>
 
               <div className="flex items-center justify-between">
                 <div className="flex-1">
-                  <label className="block text-dark-300 text-sm font-medium mb-1">
+                  <label className="block text-fg-secondary text-sm font-medium mb-1">
                     {t('settings.lowPowerMode')}
                   </label>
-                  <p className="text-dark-400 text-xs">
+                  <p className="text-fg-secondary text-xs">
                     {t('settings.lowPowerModeDesc')}
                   </p>
                 </div>
@@ -717,7 +717,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                       onChange={(e) => handleInputChange('lowPowerMode', e.target.checked)}
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-dark-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-lumina-300/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-lumina-600"></div>
+                    <div className="w-11 h-6 bg-surface-hover peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-lumina-300/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-lumina-600"></div>
                   </label>
                 </div>
               </div>
@@ -727,8 +727,8 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
           {/* Meta Storage Settings */}
           <div className="card">
             <div className="flex items-center space-x-3 mb-6">
-              <HardDrive className="w-6 h-6 text-lumina-500" />
-              <h2 className="text-white text-xl font-semibold">{t('metaStorage.title')}</h2>
+              <HardDrive className="w-6 h-6 text-accent" />
+              <h2 className="text-fg text-xl font-semibold">{t('metaStorage.title')}</h2>
             </div>
 
             <MetaStorageSettings />
@@ -737,8 +737,8 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
           {/* Data folder location */}
           <div className="card">
             <div className="flex items-center space-x-3 mb-4">
-              <FolderOpen className="w-6 h-6 text-lumina-500" />
-              <h2 className="text-white text-xl font-semibold">{t('settings.dataLocation.title')}</h2>
+              <FolderOpen className="w-6 h-6 text-accent" />
+              <h2 className="text-fg text-xl font-semibold">{t('settings.dataLocation.title')}</h2>
             </div>
             <DataLocationSettings />
           </div>
@@ -746,10 +746,10 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
           {/* Support: launcher logs */}
           <div className="card">
             <div className="flex items-center space-x-3 mb-4">
-              <FileText className="w-6 h-6 text-lumina-500" />
-              <h2 className="text-white text-xl font-semibold">{t('settings.supportLogs.title')}</h2>
+              <FileText className="w-6 h-6 text-accent" />
+              <h2 className="text-fg text-xl font-semibold">{t('settings.supportLogs.title')}</h2>
             </div>
-            <p className="text-dark-300 text-sm mb-4">{t('settings.supportLogs.descriptionShare')}</p>
+            <p className="text-fg-secondary text-sm mb-4">{t('settings.supportLogs.descriptionShare')}</p>
             <SupportLogs />
             <button
               onClick={() => invoke('open_logs_folder').catch(() => toast.error(t('settings.supportLogs.openFailed')))}
@@ -763,34 +763,34 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
           {/* Prereleases Settings */}
           <div className="card">
             <div className="flex items-center space-x-3 mb-6">
-              <Shield className="w-6 h-6 text-lumina-500" />
-              <h2 className="text-white text-xl font-semibold">{t('settings.prereleases')}</h2>
+              <Shield className="w-6 h-6 text-accent" />
+              <h2 className="text-fg text-xl font-semibold">{t('settings.prereleases')}</h2>
             </div>
 
             <div className="space-y-4">
-              <label className="flex items-center space-x-3 p-3 rounded-lg border border-dark-600 hover:border-dark-500 transition-colors cursor-pointer">
+              <label className="flex items-center space-x-3 p-3 rounded-lg border border-line-strong hover:border-line-strong transition-colors cursor-pointer">
                 <input
                   type="checkbox"
                   checked={formData.autoUpdate !== false}
                   onChange={(e) => setFormData(prev => ({ ...prev, autoUpdate: e.target.checked }))}
-                  className="w-5 h-5 text-lumina-600 bg-dark-700 border-dark-600 rounded focus:ring-lumina-500 focus:ring-2"
+                  className="w-5 h-5 text-lumina-600 bg-surface-raised border-line-strong rounded focus:ring-lumina-500 focus:ring-2"
                 />
                 <div className="flex-1">
-                  <div className="text-white font-medium">{t('settings.autoUpdate')}</div>
-                  <div className="text-dark-300 text-sm">{t('settings.autoUpdateDesc')}</div>
+                  <div className="text-fg font-medium">{t('settings.autoUpdate')}</div>
+                  <div className="text-fg-secondary text-sm">{t('settings.autoUpdateDesc')}</div>
                 </div>
               </label>
 
-              <label className="flex items-center space-x-3 p-3 rounded-lg border border-dark-600 hover:border-dark-500 transition-colors cursor-pointer">
+              <label className="flex items-center space-x-3 p-3 rounded-lg border border-line-strong hover:border-line-strong transition-colors cursor-pointer">
                 <input
                   type="checkbox"
                   checked={formData.enablePrereleases || false}
                   onChange={(e) => setFormData(prev => ({ ...prev, enablePrereleases: e.target.checked }))}
-                  className="w-5 h-5 text-lumina-600 bg-dark-700 border-dark-600 rounded focus:ring-lumina-500 focus:ring-2"
+                  className="w-5 h-5 text-lumina-600 bg-surface-raised border-line-strong rounded focus:ring-lumina-500 focus:ring-2"
                 />
                 <div className="flex-1">
-                  <div className="text-white font-medium">{t('settings.enablePrereleases')}</div>
-                  <div className="text-dark-300 text-sm">{t('settings.enablePrereleasesDesc')}</div>
+                  <div className="text-fg font-medium">{t('settings.enablePrereleases')}</div>
+                  <div className="text-fg-secondary text-sm">{t('settings.enablePrereleasesDesc')}</div>
                 </div>
               </label>
             </div>
@@ -798,9 +798,9 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
 
           {/* Save Button */}
           {hasChanges && (
-            <div className={`sticky bottom-0 bg-dark-900 border-t border-dark-700 p-4 -mx-6 ${isShaking ? 'unsaved-changes-pulse' : ''}`}>
+            <div className={`sticky bottom-0 bg-app border-t border-line p-4 -mx-6 ${isShaking ? 'unsaved-changes-pulse' : ''}`}>
               <div className="flex justify-between items-center">
-                <p className="text-dark-400 text-sm">
+                <p className="text-fg-secondary text-sm">
                   {t('settings.unsavedChanges')}
                 </p>
                 <div className="flex space-x-2">
