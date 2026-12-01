@@ -230,3 +230,73 @@ antes/después en este documento.
 - No se revisó el interior de Lyceris (¿descarga el loader en serie?) ni `isAutoRetryable` en la UI.
 - Q7 se apoya en un grep de `src/` (no detecta `invoke` con nombre construido dinámicamente).
 - "WiFi mala" no tiene una definición única: los escenarios de la sección 6 son una propuesta.
+
+## 8. Resultado de la fase 2
+
+Rama `perf/descargas-robustas` (un commit por mejora, todos con lint, Vitest, `cargo clippy --all-targets -D warnings`
+y `cargo test` en verde; los tests de Rust pasaron de 157 a 207). No se tocó la integridad v2, las firmas ni el formato de metadatos.
+
+### 8.1 Hecho
+
+| ID | Qué se hizo | Cómo se comprueba |
+|----|-------------|-------------------|
+| T0 | Servidor de pruebas local, concurrente y con keep-alive (`utils/test_server.rs`): cortes, 429/503, lento, silencio, límite de conexiones, cuerpos POST. Los 9 tests de descarga existentes lo usan sin cambiar aserciones. | 8 tests propios |
+| Q3 | 404/403/410 ya no se reintentan (pasan al mirror); 408/425/429/5xx sí. El mensaje cuenta intentos reales. | 404 = 1 petición (antes 4); 503 = 4 |
+| Q4 | Jitter ±25 % con contador atómico; `Retry-After` se respeta tal cual. | rango y valores distintos |
+| Q8 | 408/425/429/500/502/503/504 cuentan como fallos de red en los bucles de espera (`net.rs`). Versión mínima, sin enum tipado. | positivos y negativos (404, 403, disco, hash, aviso de límite de CurseForge) |
+| Q5 | `get_json_with_retry` para los 4 metadatos de Mojang; los lotes de CurseForge ya recibidos se conservan al reintentar. | sobrevive a 2 fallos y a un corte; reintento pide 4 lotes en vez de 6 |
+| Q1 | Cliente compartido para descargas de archivos (en tests, uno por llamada); la API de Modrinth tiene el suyo. Mojang, Java y el proxy de CurseForge conservan el suyo. | 6 archivos → 1 conexión (antes 6) |
+| M5 | Presupuesto de inactividad: 90 s sin recibir bytes y el mod falla (borrando el `.part`); un mod grande que sigue llegando no salta. | servidor mudo falla en < 5 s en test; lento pero constante termina |
+| M10 | Pasada final automática de los mods perdidos por red (CurseForge y Modrinth). | recupera lo recuperable; lo muerto sigue en la lista de fallidos |
+| M2 | `parallel_download` usa el downloader robusto (`.part` + `Range` + rename atómico), SHA1 en hilo aparte con una re-descarga si no coincide, archivos de 0 bytes válidos, un error de disco detiene el resto. Se eliminó el semáforo de escritura y su control en Ajustes (el ajuste guardado se conserva). | corte con `Range`, `.part` previo, hash malo, vacío, disco |
+| M3a | Los archivos de Minecraft perdidos por red se reintentan al final; si faltan, error explícito y Minecraft no se marca instalado. Bucle externo de 20 a 4 vueltas. | final pass, fallo con texto de red, 404 sin reintento |
+| Q9 | Progreso real del ZIP (72-78 %) con MB y velocidad como detalle (solo números y unidades). | cuenta lo reanudado; lecturas ≤ 4/s; formato |
+| Q6 | Extracción: un `ZipArchive` por hilo y no por entrada. | ver 8.2 |
+| Q11 | Importar lee solo el manifest en Rust (`read_modpack_manifest`) en vez de cargar el archivo entero en JS. | 3 tests de Rust + test de reinstalación adaptado |
+| M9 | Un ZIP local se procesa en su sitio, sin copiarlo a `temp/`; el guard nunca ve el archivo del jugador. | test: el archivo del jugador sobrevive |
+| M8 | Los overrides se mueven con `rename` (copia de reserva); función única en vez de dos copias. | reemplaza, respeta ajustes del jugador, reporta errores |
+| M3b | Escaneo de assets existentes en paralelo con SHA1 completo, comparación sin distinguir mayúsculas. | ver 8.2 |
+| M7 | La verificación de integridad corre en `spawn_blocking`. | el runtime sigue respondiendo |
+| Q7 | Eliminado `check_curseforge_modpack` (sin uso en el repo). | grep + clippy |
+
+### 8.2 Mediciones (build debug, Windows; no son números de producción)
+
+| Qué | Antes | Después |
+|-----|-------|---------|
+| Extraer 5 000 archivos pequeños (3 ejecuciones) | 24,0 / 23,6 / 24,0 s | 7,0 / 7,6 / 7,5 s (≈ 3,2×) |
+| Escanear 3 000 archivos de 100 KB ya descargados (3 ejecuciones) | 3,49 / 3,46 / 3,39 s | 0,51 / 0,56 / 0,48 s (≈ 6,6×) |
+| Conexiones TCP para 6 descargas al mismo host | 6 | 1 |
+| Peticiones por un 404 | 4 por mirror (~14 s de espera) | 1 |
+| Lotes de CurseForge pedidos al reintentar (120 mods, un lote falla) | 6 | 4 |
+
+**No medido**: la tasa de éxito de extremo a extremo con red mala simulada (2 % de pérdida, cortes de 10 s) y el
+tiempo total de instalación de un pack con red buena/mala. Los tests demuestran cada mecanismo por separado
+(reintento, reanudación, pasada final, presupuesto) con el servidor de pruebas, pero eso no es una medición de la
+tasa de éxito global del criterio de la sección 0. Hacerla requiere repetir instalaciones reales con Clumsy/`tc netem`.
+
+### 8.3 Pendiente (no hecho a propósito)
+
+- **M1 (hash en streaming)**: toca la firma de la descarga, los dos bucles de mods y el hash del ZIP; el beneficio es
+  pequeño porque el archivo recién escrito está en la caché del sistema al releerlo. Mejor medirlo antes de decidir.
+- **Q2** (`verify_file_hash` y `is_shader_pack` síncronos dentro de las tareas de CurseForge/Modrinth),
+  **Q10** (ETA por fase y reducer sin mutación) y **M11** (`If-Range` al reanudar el ZIP): no se hicieron.
+- **Primer error de red tras M3a**: el aviso "esperando red" sigue sin mostrarse durante la descarga de mods
+  (U4); la pasada final emite `progress.waitingForNetwork`, pero el resto de esperas dentro de cada mod no.
+- **Decisión abierta**: el valor por defecto de concurrencia (10) no se tocó; con red muy mala convendría bajarlo
+  (la propuesta de la sección 3.5) pero necesita medición.
+- **Smoke test**: ver 8.4.
+
+### 8.4 Smoke test
+
+- **Modrinth (real)**: `e2e_install_modrinth_pack` con Fabulously Optimized 5.4.1 (public, CDN de Modrinth).
+  Instala Minecraft 1.20.1 + Fabric y 48 mods, comprueba que todos son jars válidos, que no quedan `.part` ni
+  `temp_extract_*`, que una segunda instalación simultánea se rechaza y que un mod añadido por el jugador sobrevive a la
+  actualización. Pasó con el código nuevo. También pasó `e2e_cancel_install` (cancelar a mitad de descarga y volver a instalar).
+- Hallazgo del e2e: en el build de test el presupuesto de inactividad es de 300 ms (para que los tests sean rápidos), así que
+  en la primera pasada varios mods se marcaron como fallidos por la latencia del CDN y **la pasada final los recuperó todos**
+  (0 fallidos al terminar). Repetido con el presupuesto real de 90 s (cambio temporal, revertido): 0 errores de inactividad,
+  48 mods, ~1 s con Minecraft ya en caché.
+- **CurseForge: no probado**. Necesita el proxy local de Supabase con una `CURSEFORGE_API_KEY` propia (ver `CLAUDE.md`), que no
+  está disponible en esta máquina. Lo cubren los tests con el servidor local (`final_pass_tests`, `batch_tests`) pero no un pack real.
+- **UI de escritorio (`npm run tauri:dev-stable`)**: no se manejó la ventana de Tauri desde aquí, así que el progreso del ZIP
+  (72-78 % con MB y velocidad) y el control de escrituras oculto en Ajustes no se han visto en pantalla. Conviene mirarlos a mano.
