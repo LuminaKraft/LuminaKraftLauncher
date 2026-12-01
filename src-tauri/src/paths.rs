@@ -5,14 +5,65 @@
 //! The choice is saved in `<default>/data-location.json` and applies on the next start,
 //! so the whole app always agrees on one folder while it runs. Logs stay in the default
 //! folder so they can always be found.
+//!
+//! Data is only copied into a folder without launcher data: copying over an older copy
+//! mixed old and new files (worlds going back in time, duplicated mods). While the copy
+//! runs nothing can install, launch or restore a backup (`is_moving`), and the frontend
+//! restarts the launcher right after, so nothing played in between is left behind.
+//! If the saved folder is gone (an unplugged USB drive) the default one is used and
+//! `describe()` says so.
 
 use anyhow::{anyhow, Result};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 const LOCATION_FILE: &str = "data-location.json";
 /// What gets copied to a new data folder
 const DATA_DIRS: &[&str] = &["instances", "meta", "caches"];
+/// Left in the target while a copy runs, so a retry after an interruption may continue
+/// into a folder that already holds (our own, partial) data
+const COPY_MARKER: &str = ".lk-copy-in-progress";
+/// Where old data found in the default folder is set aside when moving back to it
+const SET_ASIDE_PREFIX: &str = "before-move-";
+
+/// True while the data is being copied to a new folder
+static MOVING: AtomicBool = AtomicBool::new(false);
+
+pub fn is_moving() -> bool {
+    MOVING.load(Ordering::SeqCst)
+}
+
+/// Marks the copy as running; dropped (released) on failure. On success the launcher
+/// restarts, so it stays set and nothing new starts in the old folder meanwhile.
+pub struct MoveGuard {
+    keep: bool,
+}
+
+impl MoveGuard {
+    pub fn acquire() -> Result<Self> {
+        if MOVING.swap(true, Ordering::SeqCst) {
+            return Err(anyhow!("DATA_LOCATION_BUSY: the folder is already being changed"));
+        }
+        Ok(Self { keep: false })
+    }
+
+    /// Keep blocking installs and launches until the restart
+    pub fn keep_until_restart(mut self) {
+        self.keep = true;
+    }
+}
+
+impl Drop for MoveGuard {
+    fn drop(&mut self) {
+        if !self.keep {
+            MOVING.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Saved folder that could not be found at start (None when everything is fine)
+static MISSING_CONFIGURED: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 struct LocationConfig {
@@ -33,6 +84,17 @@ fn read_configured(default: &Path) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
+/// The configured folder if it exists. A missing one (unplugged drive) must not be
+/// recreated empty: the launcher would look like a fresh install and download everything
+/// again onto whatever disk now has that letter.
+fn pick_root(default: PathBuf, configured: Option<PathBuf>) -> (PathBuf, Option<PathBuf>) {
+    match configured {
+        Some(path) if path.is_dir() => (path, None),
+        Some(missing) => (default, Some(missing)),
+        None => (default, None),
+    }
+}
+
 /// The launcher data folder for this run (custom one if configured, else the default)
 pub fn launcher_root() -> Result<PathBuf> {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
@@ -40,14 +102,46 @@ pub fn launcher_root() -> Result<PathBuf> {
         return Ok(root.clone());
     }
     let default = default_root()?;
-    let root = read_configured(&default).unwrap_or(default);
-    Ok(ROOT.get_or_init(|| root).clone())
+    let configured = read_configured(&default);
+    Ok(ROOT
+        .get_or_init(|| {
+            let (root, missing) = pick_root(default, configured);
+            if let Some(path) = &missing {
+                eprintln!("⚠️ Data folder {} not found: using the default folder", path.display());
+            }
+            let _ = MISSING_CONFIGURED.set(missing);
+            root
+        })
+        .clone())
 }
 
 /// Folder that will be used after the next start (differs from launcher_root() right after a change)
 fn configured_root() -> Result<PathBuf> {
     let default = default_root()?;
     Ok(read_configured(&default).unwrap_or(default))
+}
+
+/// True when the folder already holds launcher data that is not an interrupted copy of ours
+fn has_foreign_data(root: &Path) -> bool {
+    !root.join(COPY_MARKER).exists()
+        && DATA_DIRS.iter().any(|dir| {
+            std::fs::read_dir(root.join(dir)).map(|mut entries| entries.next().is_some()).unwrap_or(false)
+        })
+}
+
+/// Moving back to the default folder: it still has the data from before the first move.
+/// It is renamed (never deleted) to `before-move-<stamp>/` so the copy starts clean.
+fn set_aside_old_data(root: &Path, stamp: &str) -> Result<()> {
+    let aside = root.join(format!("{SET_ASIDE_PREFIX}{stamp}"));
+    for dir in DATA_DIRS {
+        let path = root.join(dir);
+        if path.exists() {
+            std::fs::create_dir_all(&aside)?;
+            std::fs::rename(&path, aside.join(dir))
+                .map_err(|e| anyhow!("Could not set aside the old {}: {}", dir, e))?;
+        }
+    }
+    Ok(())
 }
 
 fn same_or_nested(a: &Path, b: &Path) -> bool {
@@ -116,7 +210,18 @@ pub fn change_root(new_path: Option<&str>) -> Result<u64> {
 
     validate_new_root(&new_root, &current)?;
     let copied = if new_root.canonicalize()? != current.canonicalize()? {
-        copy_data(&current, &new_root)?
+        if has_foreign_data(&new_root) {
+            if new_root.canonicalize()? == default.canonicalize()? {
+                set_aside_old_data(&new_root, &chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string())?;
+            } else {
+                return Err(anyhow!("DATA_LOCATION_NOT_EMPTY: the folder already has launcher data"));
+            }
+        }
+        let marker = new_root.join(COPY_MARKER);
+        std::fs::write(&marker, b"")?;
+        let copied = copy_data(&current, &new_root)?;
+        let _ = std::fs::remove_file(marker);
+        copied
     } else {
         0
     };
@@ -136,16 +241,21 @@ pub struct DataLocation {
     default: String,
     next_start: String,
     is_custom: bool,
+    /// Saved folder that was not found at start (the default one is used instead)
+    missing: Option<String>,
 }
 
 pub fn describe() -> Result<DataLocation> {
     let default = default_root()?;
     let current = launcher_root()?;
+    let missing = MISSING_CONFIGURED.get().cloned().flatten();
     Ok(DataLocation {
         is_custom: current != default,
         current: current.to_string_lossy().into_owned(),
         default: default.to_string_lossy().into_owned(),
-        next_start: configured_root()?.to_string_lossy().into_owned(),
+        // While the saved folder is missing, the next start will look for it again
+        next_start: if missing.is_some() { current.to_string_lossy().into_owned() } else { configured_root()?.to_string_lossy().into_owned() },
+        missing: missing.map(|p| p.to_string_lossy().into_owned()),
     })
 }
 
@@ -179,6 +289,47 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&from);
         let _ = std::fs::remove_dir_all(&to);
+    }
+
+    #[test]
+    fn a_missing_saved_folder_falls_back_to_the_default() {
+        let default = temp("default");
+        let there = temp("there");
+        assert_eq!(pick_root(default.clone(), Some(there.clone())), (there.clone(), None));
+        let gone = there.join("unplugged");
+        assert_eq!(pick_root(default.clone(), Some(gone.clone())), (default.clone(), Some(gone)));
+        assert_eq!(pick_root(default.clone(), None), (default.clone(), None));
+        let _ = std::fs::remove_dir_all(&default);
+        let _ = std::fs::remove_dir_all(&there);
+    }
+
+    #[test]
+    fn only_folders_without_launcher_data_are_copied_into() {
+        let root = temp("foreign");
+        assert!(!has_foreign_data(&root));
+        std::fs::create_dir_all(root.join("instances")).unwrap();
+        assert!(!has_foreign_data(&root), "an empty instances/ is fine");
+        std::fs::create_dir_all(root.join("instances/old-pack")).unwrap();
+        assert!(has_foreign_data(&root));
+        // Our own interrupted copy may be continued
+        std::fs::write(root.join(COPY_MARKER), b"").unwrap();
+        assert!(!has_foreign_data(&root));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn old_data_in_the_default_folder_is_set_aside_not_deleted() {
+        let root = temp("aside");
+        std::fs::create_dir_all(root.join("instances/pack/saves")).unwrap();
+        std::fs::write(root.join("instances/pack/saves/level.dat"), b"old").unwrap();
+        std::fs::write(root.join(LOCATION_FILE), b"{}").unwrap();
+        set_aside_old_data(&root, "2026-12-01_00-00-00").unwrap();
+        assert!(!root.join("instances").exists());
+        assert!(!has_foreign_data(&root));
+        let kept = root.join("before-move-2026-12-01_00-00-00/instances/pack/saves/level.dat");
+        assert_eq!(std::fs::read(kept).unwrap(), b"old");
+        assert!(root.join(LOCATION_FILE).exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

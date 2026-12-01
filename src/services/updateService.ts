@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { check, Update } from '@tauri-apps/plugin-updater';
 import { relaunch, exit } from '@tauri-apps/plugin-process';
+import { compareVersions } from '../utils/version';
 
 export interface UpdateInfo {
   hasUpdate: boolean;
@@ -296,30 +297,7 @@ class UpdateService {
    * Compare two version strings to determine if the second is newer
    */
   private isNewerVersion(current: string, candidate: string): boolean {
-    const currentParts = current.replace(/^v/, '').split('-')[0].split('.').map(Number);
-    const candidateParts = candidate.replace(/^v/, '').split('-')[0].split('.').map(Number);
-
-    for (let i = 0; i < 3; i++) {
-      const currentPart = currentParts[i] || 0;
-      const candidatePart = candidateParts[i] || 0;
-
-      if (candidatePart > currentPart) return true;
-      if (candidatePart < currentPart) return false;
-    }
-
-    // If base versions are equal, check prerelease status
-    const currentIsPrerelease = this.isPrerelease(current);
-    const candidateIsPrerelease = this.isPrerelease(candidate);
-
-    // If current is prerelease and candidate is stable with same base version, candidate is newer
-    if (currentIsPrerelease && !candidateIsPrerelease) return true;
-
-    // If both are prereleases or both are stable, compare full versions
-    if (currentIsPrerelease === candidateIsPrerelease) {
-      return candidate !== current && candidate > current;
-    }
-
-    return false;
+    return compareVersions(candidate, current) > 0;
   }
 
   /**

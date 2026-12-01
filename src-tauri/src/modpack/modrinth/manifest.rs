@@ -27,6 +27,11 @@ pub fn read_manifest(temp_dir: &Path) -> Result<ModrinthManifest> {
     if manifest.game != "minecraft" {
         return Err(anyhow!("INVALID_MODPACK: this modpack is not for Minecraft (game: {})", manifest.game));
     }
+
+    // Every file must stay inside the instance folder
+    if let Some(bad) = manifest.files.iter().find(|f| !crate::modpack::is_safe_relative_path(&f.path)) {
+        return Err(anyhow!("INVALID_MODPACK: unsafe file path in modrinth.index.json: {}", bad.path));
+    }
     
     Ok(manifest)
 }

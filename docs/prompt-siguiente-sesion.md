@@ -1,45 +1,45 @@
-# Prompt para la siguiente sesión (después de /clear)
+# Prompt para la siguiente sesión
 
 Copia todo lo que hay debajo de la línea y pégalo en el chat nuevo.
 
 ---
 
-Sigo con el launcher LuminaKraft (Tauri 2 + React 19 + Rust). Explícamelo todo en español y sin tecnicismos innecesarios. Antes de tocar código, dime qué vas a hacer y espera mi OK.
+Sigo con el launcher LuminaKraft (Tauri 2 + React 19 + Rust). Explícamelo todo en español y sin tecnicismos innecesarios. Antes de tocar código que no esté ya acordado aquí, dime qué vas a hacer y espera mi OK.
 
-Lee primero: CLAUDE.md, docs/pendientes-mejoras.md (sobre todo "Pruebas con el juego abierto" y "Sin la key de Supabase de producción") y las partes "versión 2" de docs/design/diseno-visual.md. Mira `git log --oneline main..HEAD` y `git status`.
+Lee primero: CLAUDE.md, docs/fallos-0.1.12.md (la lista de fallos de la revisión EGM, con archivo:línea y arreglo) y docs/novedades-0.1.11.md. Mira `git log --oneline main..HEAD` y `git status`.
 
 ## Estado (2026-12-01, noche)
-- Rama `chore/mejoras-bloque-d` (apilada: trabajo-local → bloque-b → -c → -d, con main mezclado). Nada subido.
-- Commits de la última sesión (encima de 7f674b4):
-  ff0d11f docs: resultados de las pruebas con el juego abierto
-  c65eeb2 feat: Discord Rich Presence activado (DISCORD_APP_ID = 1577344454811975841)
-  4d05d73 fix: Discord muestra el nombre real de un importado y los textos siempre en español
-  791b05b feat: logo de LuminaKraft en Discord cuando el modpack no tiene logo (imagen "luminakraft" del portal)
-  (y este documento)
-- Todo pasa: npm run lint, npm run test (173), cargo check, cargo clippy -- -D warnings, cargo test (142).
-- src-tauri/Cargo.toml aparece a veces como modificado solo por saltos de línea: si `git diff --ignore-cr-at-eol` no muestra nada, `git checkout -- src-tauri/Cargo.toml`.
 
-## Hecho y comprobado en la app
-- Los arreglos 3391d03 (importado sin avisos de Supabase) y 2b041ef (cancelar una instalación nueva borra su carpeta).
-- Discord Rich Presence con Discord abierto: "En el menú", "Jugando a Fabulously Optimized" con contador, vuelve a "En el menú" al cerrar el juego, y el logo de LuminaKraft. Discord no dice su idioma a Rich Presence, por eso los textos van siempre en español.
-- En el Developer Portal (app "LuminaKraft"): icono, portada 16:9 e imagen de Rich Presence con la clave `luminakraft`. Si se cambia esa imagen, tiene que seguir llamándose exactamente así.
+- `main` ya tiene fusionados los PR #75 (mejoras) y #76 (diseño v2 + CHANGELOG 0.1.11) y el commit `fdbcb7d` "Release v0.1.11-beta.1 (pre-release)" con su tag `v0.1.11-beta.1` (sin firmar, con mi OK: no tengo clave GPG).
+- **La beta.1 NO se publicó**: la build de Windows falló por una descarga corrupta de NSIS de Tauri ("hash mismatch of downloaded file", fallo puntual de GitHub, no de nuestro código). La release es un **borrador** que nadie recibe. Decidí no publicarla e ir directo a la **beta.2** con los arreglos.
+- Rama de trabajo: **`fix/0.1.11-beta2`** (sale de `main`), 13 commits, **sin subir**. Todo pasa: `npm run lint`, `npm run test` (179), `cargo clippy --all-targets -- -D warnings`, `cargo test` (147), y `cargo test e2e_cancel -- --ignored` con `LK_E2E_MRPACK_URL=https://cdn.modrinth.com/data/1KVo5zza/versions/2ZbcYfCj/Fabulously.Optimized-5.4.1.mrpack LK_E2E_LOADER_VERSION=0.14.23`.
 
-## Pendiente de apuntar o decidir
-- Dos detalles menores al cancelar (están en pendientes-mejoras.md, sin arreglar): la página se queda en "Importando modpack…" con un botón "Instalar"; y cancelar sale dos veces como error en la consola.
-- La versión dev se cerró sola otra vez hacia las 16:53 (o la cerré yo; no lo confirmé). launcher.log solo apunta los cierres de la versión release. [Si fui yo, te lo digo aquí: ...]
-- Truco de pruebas: con `$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'` se puede leer la consola y pulsar botones desde 127.0.0.1:9222. La ventana de elegir archivo es la de Windows y la manejo yo a mano (no se puede sustituir `__TAURI_INTERNALS__.invoke`).
+## Arreglos ya hechos (números de docs/fallos-0.1.12.md)
+
+1 mods del jugador apartados en `removed-by-update/<fecha>/` en vez de borrados · 2 shaders ya no bloquean el lanzamiento · 3 y 7 ajustes que volvían atrás + refresco del token de Microsoft · 4 tiempo de juego doble · 5 manifiesto de prereleases (ahora usa el `latest.json` de tauri-action y rechaza publicar si falta una plataforma o firma; se borró `scripts/generate-prerelease-manifest.cjs`) · 6 rutas e ids sin validar (seguridad) · 9 `known-errors.json` remoto validado · 11 lock de instalación antes del spawn (parcial: la extracción en curso no se puede abortar; se reintenta el borrado) · 12 auto-update no reinicia con el juego abierto · 13 cambio de versión con guard y desactivado jugando · 14 importar dos veces el mismo ZIP · 15 diagnóstico de crash con `latest.log` viejo · 16 Detener antes de arrancar (`LAUNCH_CANCELLED`) · 17 ventana escondida si el juego muere al instante · 18 disco lleno ≠ red (`DISK_WRITE_ERROR` + aviso traducido), reintentos de 20 a 2, y 206 mal reanudado · 22 Discord (ajuste leído en vivo + reintento cada 15 s).
 
 ## Lo que queda, en este orden
-1. Los 2 avisos antiguos de `cargo clippy --all-targets` (código de tests: integrity.rs, tests antes de `format_issues`; log_batch.rs, tipo complejo en `collector()`). Un commit propio.
-2. Opcional: arreglar los dos detalles menores al cancelar (un commit cada uno).
-3. Subir el trabajo. Recomendación: un solo PR de chore/mejoras-bloque-d a main, fusionado con "merge commit". Pregúntame antes del push y confirma si puedo subir a LuminaKraft/LuminaKraftLauncher o si va desde un fork.
-4. Lista para mi compañero (solo se puede probar en producción): login con la cuenta LuminaKraft, vincular Discord y roles, el apartado de publicar como admin/partner, publicar y editar modpacks reales, borrar la cuenta, catálogo real/estadísticas/reseñas, proxy de CurseForge de producción, y la mejora 5 (opción A: los 6 pasos de docs/mejora-5-verificar-mods.md en el servidor). Para revisar también: en la release sale "IPC custom protocol failed, Tauri will now use the postMessage interface" (¿falta ipc: en la CSP?).
-5. Diseño visual v2, solo lo pequeño antes de abrir el servidor: "© 2025" fijo (Sidebar.tsx:229 y `copyright` en las locales es/en) y el pie de la barra lateral; nombres técnicos de Ajustes; asistente de primer inicio (A-100 a A-102); mayúsculas en castellano (p. ej. "El Juego se ha Cerrado" → "El juego se ha cerrado"). En un PR aparte.
-6. Publicar versión: completar la sección [0.1.11] del CHANGELOG, que ya existe (añadir Discord Rich Presence), y `npm run release:patch`. Pregúntame antes del push.
+
+1. **Importantes que faltan:** 8 (cambiar carpeta de datos: copiar a carpeta vacía, reiniciar al momento, bloquear si hay juego/descargas/copias, volver a la de por defecto si no existe), 19 (copias de mundos dentro del lock y no perder la copia buena), 20 (integridad: official/partner sin `integrity` → pedir Reparar en vez de migrar; firmar `category` y permisos SIN invalidar las firmas actuales — pensarlo bien y preguntarme), 21 (OAuth: devolver el Origin validado para `www.`; el nonce necesita cambios en luminakraft.com, solo apuntarlo), 23 (`Mutex` en `secure_store`). Del revisor de instalación: actualización cancelada deja mods de dos versiones (avisar "repara antes de jugar" o marcar la instancia). El 10 (endpoint de `latest.json`) lo dejé como está: el canal de prereleases depende de `main/latest.json`; explícamelo si propones cambiarlo.
+2. **Menores** (sección 🟡 de docs/fallos-0.1.12.md), un commit cada uno o agrupados por archivo.
+3. Marcar en docs/fallos-0.1.12.md qué está hecho y añadir los arreglos al CHANGELOG [0.1.11] (sección Bug Fixes, en inglés).
+4. Probar en la app de escritorio lo que se pueda (cancelar, crash, Discord, importar dos veces). Truco: `$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'` y leer/pulsar desde 127.0.0.1:9222; la ventana de elegir archivo la manejo yo. `.mrpack` de Cobblemon: `C:\Users\mokik\AppData\Roaming\horizon\ports\downloads\Cobblemon Official Modpack [Fabric] 1.8.4.mrpack` (sus mods ya están en caché: se instala en segundos).
+5. **Pregúntame** antes de subir `fix/0.1.11-beta2` y abrir el PR a `main` (merge commit). Puedo fusionarlo yo si me lo dices.
+6. **Beta 2:** desde `main`, `npm run release -- 0.1.11-beta.2` (NO `release beta 2`: daría 0.1.10-beta.2, más vieja que 0.1.10). El script firma con GPG y falla: crear a mano `git commit -m "Release v0.1.11-beta.2 (pre-release)"` y `git tag -a v0.1.11-beta.2 -m "Version 0.1.11-beta.2 (pre-release)"`. Comprobar que los tests de `main` pasan en GitHub y **preguntarme antes del push** (`git push origin main` y `git push origin v0.1.11-beta.2`). Si Windows vuelve a fallar por NSIS, reintentar el job (`gh run rerun <id> --failed`).
+7. Después, la **0.1.12** irá aparte (lo nuevo que pida), no esta lista.
+
+## Pendiente de otros / apuntado
+
+- Lista para mi compañero (producción): `docs/pruebas-produccion.md`.
+- Discord: renombrar la app en el Developer Portal a "LuminaKraft Launcher" (lo hago yo). A mis compañeros les salía "?" en vez del logo: probablemente caché de Discord (Ctrl+R).
+- `generate-troubleshooting.yml` falla siempre (le falta `permissions: contents: write`) — es de los menores.
+- La descripción automática de la release no saca las novedades del CHANGELOG (menor).
 
 ## Reglas
-- No hay key de Supabase de producción ni la habrá: nada que dependa de .env.local.
+
+- No hay key de Supabase de producción ni la habrá: nada que dependa de `.env.local`.
 - El login de Microsoft no es obligatorio (el servidor acepta no premium).
 - Nada de base de datos, esquema ni funciones de Supabase en este repo.
 - Ni push ni PR sin preguntar. Commits pequeños, Conventional Commits, sin línea Co-Authored-By.
-- Antes de cada commit: npm run lint, npm run test y, si tocas Rust, `cd src-tauri && cargo check && cargo clippy -- -D warnings && cargo test`.
+- Antes de cada commit: `npm run lint`, `npm run test` y, si tocas Rust, `cd src-tauri && cargo check && cargo clippy --all-targets -- -D warnings && cargo test`. Ojo: encadenar con `| tail` oculta el código de salida; usa `set -o pipefail`.
+- Para editar archivos con `\n`, `\\` o `\0` dentro de cadenas, usa la herramienta Edit o un script .py en un archivo (los heredoc de Python en bash rompen los escapes).

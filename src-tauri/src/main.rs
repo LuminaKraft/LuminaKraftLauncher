@@ -38,6 +38,8 @@ fn validate_modpack_id(modpack_id: &str) -> Result<(), String> {
         || modpack_id.contains("..")
         || modpack_id.contains('/')
         || modpack_id.contains('\\')
+        // "C:" makes join() replace the whole instances path on Windows
+        || modpack_id.contains(':')
         || modpack_id.contains('\0')
         || modpack_id.starts_with('.')
     {
@@ -215,6 +217,7 @@ pub struct InstanceMetadata {
 
 #[tauri::command]
 async fn get_instance_metadata(modpack_id: String) -> Result<Option<String>, String> {
+    validate_modpack_id(&modpack_id)?;
     match filesystem::get_instance_metadata(&modpack_id).await {
         Ok(metadata) => {
             if let Some(metadata) = metadata {
@@ -376,6 +379,7 @@ async fn update_instance_ram_settings(
     ram_allocation: String,
     custom_ram: Option<u32>
 ) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
     // Get existing metadata
     let mut metadata = match filesystem::get_instance_metadata(&modpack_id).await {
         Ok(Some(metadata)) => metadata,
@@ -479,6 +483,14 @@ async fn save_modpack_image(
     image_data: Vec<u8>,
     file_name: String
 ) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
+    // A bare file name ("logo_ab12.png"), never a path, and only the two known types
+    if !matches!(image_type.as_str(), "logo" | "banner")
+        || std::path::Path::new(&file_name).file_name().and_then(|n| n.to_str()) != Some(file_name.as_str())
+        || file_name.contains(':')
+    {
+        return Err(format!("Invalid image name: {} / {}", image_type, file_name));
+    }
     match filesystem::save_modpack_image(&modpack_id, &image_type, image_data, &file_name).await {
         Ok(_) => Ok(()),
         Err(e) => Err(format!("Failed to save modpack image: {}", e)),
@@ -556,11 +568,27 @@ async fn run_install(app: tauri::AppHandle, modpack: Modpack, settings: UserSett
     if let Err(e) = launcher::validate_modpack(&modpack) {
         return Err(anyhow::anyhow!("Invalid modpack configuration: {}", e));
     }
+    // The id becomes the instance folder, which a cancel deletes
+    validate_modpack_id(&modpack.id).map_err(|e| anyhow::anyhow!(e))?;
     let emit_progress = install_progress_emitter(app.clone(), modpack.id.clone(), kind);
-    if settings.backup_worlds_before_update != Some(false) {
-        backup_worlds_before_install(&app, &modpack.id, &emit_progress).await;
+    let backup_enabled = settings.backup_worlds_before_update != Some(false);
+    let (backup_app, backup_id, backup_progress) = (app.clone(), modpack.id.clone(), emit_progress.clone());
+    let before_install = async move {
+        if backup_enabled {
+            backup_worlds_before_install(&backup_app, &backup_id, &backup_progress).await;
+        }
+    };
+    launcher::install_modpack_cancellable(modpack, settings, emit_progress, force_clean_install, before_install).await
+}
+
+/// Sets the flag when dropped: a cancelled install drops the backup future, and the
+/// ZIP being written on the blocking thread sees the flag and stops.
+struct StopOnDrop(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
     }
-    launcher::install_modpack_cancellable(modpack, settings, emit_progress, force_clean_install).await
 }
 
 /// Zips an existing instance's saves/ before it is updated or reinstalled.
@@ -575,8 +603,10 @@ async fn backup_worlds_before_install(app: &tauri::AppHandle, modpack_id: &str, 
     emit_progress("progress.backingUpWorlds".to_string(), 2.0, "backing_up_worlds".to_string());
     let backups_dir = world_backup::backups_dir(&root, modpack_id);
     let free = launcher::free_disk_bytes(&root);
+    let stop = StopOnDrop(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    let stop_flag = stop.0.clone();
     let result = tokio::task::spawn_blocking(move || {
-        world_backup::backup_saves(&instance_dir, &backups_dir, world_backup::KEEP, &world_backup::now_stamp(), free)
+        world_backup::backup_saves(&instance_dir, &backups_dir, world_backup::KEEP, &world_backup::now_stamp(), free, &stop_flag)
     })
     .await
     .map_err(|e| anyhow::anyhow!(e.to_string()))
@@ -612,6 +642,8 @@ async fn restore_world_backup(modpack_id: String, name: String) -> Result<(), St
     if minecraft::any_game_running() || launcher::any_install_running() {
         return Err("WORLD_BACKUP_BUSY".to_string());
     }
+    // Holds the install lock: no install of this modpack and no folder change meanwhile
+    let _lock = launcher::InstallGuard::acquire(&modpack_id).map_err(|_| "WORLD_BACKUP_BUSY".to_string())?;
     let instance_dir = filesystem::get_instance_dir(&modpack_id).map_err(|e| e.to_string())?;
     let root = paths::launcher_root().map_err(|e| e.to_string())?;
     let backups_dir = world_backup::backups_dir(&root, &modpack_id);
@@ -725,20 +757,34 @@ async fn repair_minecraft(app: tauri::AppHandle, modpack_id: String, settings: U
 
 
 
-/// Verify instance integrity before launching (anti-cheat for official/partner modpacks)
-/// Returns: { "valid": bool, "issues": string[], "migrated": bool }
-/// - valid: true if integrity check passed
-/// - issues: list of problems found (modified files, unauthorized mods, etc.)
-/// - migrated: true if this was a legacy installation that was auto-migrated
+/// Issue returned when a modpack that must be verified has no integrity data
+const MISSING_INTEGRITY_ISSUE: &str = "Missing integrity data: repair the modpack";
+
+/// Category to verify with: the server's (authoritative) when known, else the local one.
+/// `instance.json` can be edited, so turning "official" into "community" there must not
+/// switch the check off while the launcher knows better.
+fn effective_category(server: Option<&str>, local: Option<&str>) -> Option<String> {
+    match server {
+        Some(c @ ("official" | "partner" | "community")) => Some(c.to_string()),
+        _ => local.map(str::to_string),
+    }
+}
+
+/// Verify instance integrity before launching (anti-cheat for official/partner modpacks).
+/// Not a real anti-cheat: the signing key ships with the launcher. It catches accidental
+/// changes and makes casual tampering harder.
+/// Returns: { "isValid": bool, "issues": string[], "outdated"?: bool }
 /// - expected_zip_sha256: optional SHA256 from server (Supabase modpack_versions.file_sha256)
+/// - override_*: the server's values (category and permissions), preferred over instance.json
 #[tauri::command]
 async fn verify_instance_integrity(
     modpack_id: String,
     expected_zip_sha256: Option<String>,
     override_allow_custom_mods: Option<bool>,
-    override_allow_custom_resourcepacks: Option<bool>
+    override_allow_custom_resourcepacks: Option<bool>,
+    override_category: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    use modpack::integrity::{verify_integrity, create_integrity_data, format_issues};
+    use modpack::integrity::{verify_integrity, format_issues};
     
     println!("🔐 Verifying integrity for instance: {}", modpack_id);
     
@@ -757,8 +803,15 @@ async fn verify_instance_integrity(
     
     // If it's a community/imported modpack AND has no protection enabled, skip verification
     // But if protection is enabled, verify regardless of category
-    let is_managed_category = metadata.category.as_deref() == Some("official") 
-        || metadata.category.as_deref() == Some("partner");
+    let category = effective_category(override_category.as_deref(), metadata.category.as_deref());
+    let is_managed_category = matches!(category.as_deref(), Some("official" | "partner"));
+    if category != metadata.category {
+        println!("🔄 Syncing category from the server to instance.json: {:?}", category);
+        metadata.category = category;
+        if let Err(e) = filesystem::save_instance_metadata(&metadata).await {
+            println!("⚠️ Failed to save the category during verification: {}", e);
+        }
+    }
         
     if !is_managed_category && !has_protection {
         println!("🔓 Skipping integrity check for unprotected community modpack");
@@ -873,53 +926,22 @@ async fn verify_instance_integrity(
             }
         }
         None => {
-            // Legacy installation - perform silent migration
-            println!("🔄 Legacy installation detected for {}. Performing silent migration...", modpack_id);
-            
-            // For legacy installations, we can't verify against server SHA256
-            // but we'll save it for future verifications if provided
-            match create_integrity_data(&instance_dir, expected_zip_sha256.clone()) {
-                Ok(new_integrity_data) => {
-                    // Update metadata with new integrity data
-                    let mut updated_metadata = metadata.clone();
-                    updated_metadata.integrity = Some(new_integrity_data.clone());
-                    
-                    if let Err(e) = filesystem::save_instance_metadata(&updated_metadata).await {
-                        eprintln!("⚠️ Failed to save migrated integrity data: {}", e);
-                        return Ok(serde_json::json!({
-                            "isValid": true, // Allow launching anyway
-                            "issues": ["Failed to save integrity data, will retry next time"],
-                            "migrated": false
-                        }));
-                    }
-                    
-                    println!("✅ Silent migration complete: {} files tracked, zip_sha256: {:?}", 
-                        new_integrity_data.file_hashes.len(),
-                        new_integrity_data.zip_sha256.as_ref().map(|s| &s[..8.min(s.len())])
-                    );
-                    
-                    Ok(serde_json::json!({
-                        "isValid": true,
-                        "issues": [],
-                        "migrated": true
-                    }))
-                }
-                Err(e) => {
-                    eprintln!("⚠️ Failed to create integrity data: {}", e);
-                    // Allow launching anyway for legacy installations
-                    Ok(serde_json::json!({
-                        "isValid": true,
-                        "issues": ["Could not create integrity data"],
-                        "migrated": false
-                    }))
-                }
-            }
+            // A modpack that must be verified but has no integrity data: it was deleted
+            // from instance.json, or the install could not compute it. Recomputing it here
+            // (as before) accepted whatever was in mods/ at that moment, extra mods
+            // included, so a repair reinstalls the modpack's own files instead.
+            println!("⛔ {} has no integrity data: asking for a repair", modpack_id);
+            Ok(serde_json::json!({
+                "isValid": false,
+                "issues": [MISSING_INTEGRITY_ISSUE],
+            }))
         }
     }
 }
 
 #[tauri::command]
 async fn delete_instance(modpack_id: String) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
     match filesystem::delete_instance(&modpack_id).await {
         Ok(_) => Ok(()),
         Err(e) => Err(format!("Failed to delete instance: {}", e)),
@@ -1089,16 +1111,22 @@ async fn get_data_location() -> Result<paths::DataLocation, String> {
 }
 
 /// Change the data folder (None = back to the default). Copies the current data
-/// first and applies after restarting. Refused while installing or playing.
+/// first; the frontend restarts the launcher right after. Refused while playing,
+/// launching, installing, downloading Java or restoring a world backup, and nothing of
+/// that can start until the restart.
 #[tauri::command]
 async fn set_data_location(path: Option<String>) -> Result<u64, String> {
-    if launcher::any_install_running() || minecraft::any_game_running() {
+    // Flag first, then look: anything that registers after this sees the flag
+    let guard = paths::MoveGuard::acquire().map_err(|e| e.to_string())?;
+    if launcher::any_install_running() || minecraft::any_game_running() || minecraft::any_launch_in_progress() {
         return Err("DATA_LOCATION_BUSY: close the game and wait for installs to finish".to_string());
     }
-    tokio::task::spawn_blocking(move || paths::change_root(path.as_deref()))
+    let copied = tokio::task::spawn_blocking(move || paths::change_root(path.as_deref()))
         .await
         .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    guard.keep_until_restart();
+    Ok(copied)
 }
 
 /// The data folder for this run (the frontend builds image paths from it)
@@ -1284,6 +1312,7 @@ async fn open_microsoft_auth_modal(app: tauri::AppHandle) -> Result<String, Stri
 
 #[tauri::command]
 async fn remove_modpack(modpack_id: String) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
     match filesystem::remove_modpack_completely(&modpack_id).await {
         Ok(_) => Ok(()),
         Err(e) => Err(format!("Failed to remove modpack: {}", e))
@@ -1341,6 +1370,7 @@ async fn cleanup_meta_storage() -> Result<Vec<String>, String> {
 
 #[tauri::command]
 async fn stop_instance(app: tauri::AppHandle, instance_id: String) -> Result<(), String> {
+    validate_modpack_id(&instance_id)?;
     // Emit event that instance is stopping
     let _ = app.emit(&format!("minecraft-stopping-{}", instance_id), serde_json::json!({}));
     
@@ -1550,6 +1580,7 @@ async fn update_refreshed_microsoft_token(app: tauri::AppHandle, refreshed_accou
 
 #[tauri::command]
 async fn add_mods_to_instance(modpack_id: String, file_paths: Vec<String>) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
     use std::path::PathBuf;
 
     // Convert String paths to PathBuf
@@ -1903,6 +1934,8 @@ mod tests {
         assert!(validate_modpack_id("").is_err());
         assert!(validate_modpack_id(".hidden").is_err());
         assert!(validate_modpack_id("foo\0bar").is_err());
+        assert!(validate_modpack_id("C:").is_err());
+        assert!(validate_modpack_id("C:evil").is_err());
     }
 
     #[tokio::test]
@@ -2040,6 +2073,16 @@ mod tests {
         assert!(bad_id.is_err());
         let bad_value = super::update_instance_java_settings("lk-test-no-such-pack".into(), Some("graalvm".into())).await;
         assert_eq!(bad_value, Err("INVALID_JAVA_DISTRIBUTION".to_string()));
+    }
+
+    #[test]
+    fn the_server_category_wins_over_instance_json() {
+        use super::effective_category;
+        assert_eq!(effective_category(Some("official"), Some("community")).as_deref(), Some("official"));
+        assert_eq!(effective_category(None, Some("partner")).as_deref(), Some("partner"));
+        // Unknown server values are ignored
+        assert_eq!(effective_category(Some("weird"), Some("official")).as_deref(), Some("official"));
+        assert_eq!(effective_category(None, None), None);
     }
 
     #[tokio::test]

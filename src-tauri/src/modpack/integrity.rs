@@ -145,6 +145,21 @@ pub fn sanitize_protected_paths(paths: &Option<Vec<String>>) -> Vec<String> {
     result
 }
 
+/// Whether `calculate_instance_hashes` looks at this path at launch: top-level jars in
+/// `mods/`, top-level zips in `resourcepacks/` and the protected paths. The install-time
+/// list also holds other files the pack owns (shader packs, nested jars) so the next
+/// update can clean them up; checking those at launch reported them as missing and
+/// blocked official packs that ship shaders.
+fn is_checked_at_launch(path: &str, protected: &[String]) -> bool {
+    let top_level = |dir: &str, ext: &str| {
+        path.strip_prefix(dir)
+            .is_some_and(|rest| !rest.contains('/') && rest.to_lowercase().ends_with(ext))
+    };
+    top_level("mods/", ".jar")
+        || top_level("resourcepacks/", ".zip")
+        || protected.iter().any(|p| path == p || path.starts_with(&format!("{}/", p)))
+}
+
 /// Calculate hashes for all managed directories in an instance (Parallelized)
 pub fn calculate_instance_hashes(instance_dir: &Path, custom_protected_paths: &Option<Vec<String>>) -> Result<HashMap<String, String>> {
     use rayon::prelude::*;
@@ -276,22 +291,6 @@ pub fn create_integrity_data_from_list(
     })
 }
 
-/// Create integrity data for an instance (Legacy - scans disk)
-pub fn create_integrity_data(
-    instance_dir: &Path,
-    zip_sha256: Option<String>,
-) -> Result<IntegrityData> {
-    let file_hashes = calculate_instance_hashes(instance_dir, &None)?;
-    let signature = sign_hashes(&file_hashes)?;
-    
-    Ok(IntegrityData {
-        file_hashes,
-        signature,
-        zip_sha256,
-        version: 2, // v2: Includes proper update flow cleanup
-    })
-}
-
 /// Verify integrity of an instance
 /// allow_custom_mods/resourcepacks: If true, don't report extra files as unauthorized
 pub fn verify_integrity(
@@ -326,7 +325,11 @@ pub fn verify_integrity(
     };
     
     // Check for modified or missing files (skipping the categories the player may change)
+    let protected = sanitize_protected_paths(custom_protected_paths);
     for (path, expected_hash) in &integrity_data.file_hashes {
+        if !is_checked_at_launch(path, &protected) {
+            continue;
+        }
         if (allow_custom_mods && path.starts_with("mods/"))
             || (allow_custom_resourcepacks && path.starts_with("resourcepacks/"))
         {
@@ -423,6 +426,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
 
         assert!(hashes.contains_key("kubejs/server_scripts/x.js"), "keys: {:?}", hashes.keys());
+    }
+
+    #[test]
+    fn shader_packs_in_the_install_list_do_not_block_launch() {
+        let dir = std::env::temp_dir().join(format!("lk-integrity-shaders-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("mods")).unwrap();
+        std::fs::create_dir_all(dir.join("shaderpacks")).unwrap();
+        std::fs::write(dir.join("mods/a.jar"), b"mod").unwrap();
+        std::fs::write(dir.join("shaderpacks/s.zip"), b"shader").unwrap();
+        let managed: std::collections::HashSet<String> =
+            ["mods/a.jar".to_string(), "shaderpacks/s.zip".to_string()].into_iter().collect();
+        let data = create_integrity_data_from_list(&dir, &managed, None).unwrap();
+        assert!(data.file_hashes.contains_key("shaderpacks/s.zip"), "kept for the next update's cleanup");
+
+        let result = verify_integrity(&dir, &data, false, false, &None);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(result.is_valid, "issues: {:?}", result.issues);
+    }
+
+    #[test]
+    fn launch_check_covers_mods_resourcepacks_and_protected_paths_only() {
+        let protected = vec!["kubejs".to_string()];
+        assert!(is_checked_at_launch("mods/a.jar", &protected));
+        assert!(is_checked_at_launch("resourcepacks/r.ZIP", &protected));
+        assert!(is_checked_at_launch("kubejs/server_scripts/x.js", &protected));
+        assert!(!is_checked_at_launch("shaderpacks/s.zip", &protected));
+        assert!(!is_checked_at_launch("mods/nested/b.jar", &protected));
+        assert!(!is_checked_at_launch("kubejsextra/y.js", &protected));
     }
 
     #[test]

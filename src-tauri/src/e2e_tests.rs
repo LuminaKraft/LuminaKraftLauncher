@@ -136,7 +136,7 @@ async fn e2e_cancel_install() {
             flag.store(true, std::sync::atomic::Ordering::SeqCst);
         }
     };
-    let install = crate::launcher::install_modpack_cancellable(modpack.clone(), settings.clone(), progress, true);
+    let install = crate::launcher::install_modpack_cancellable(modpack.clone(), settings.clone(), progress, true, std::future::ready(()));
     let cancel = async {
         while !downloading.load(std::sync::atomic::Ordering::SeqCst) {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -149,8 +149,10 @@ async fn e2e_cancel_install() {
     println!("✔ install cancelled while downloading");
 
     // The lock must be released: installing again right away works
-    let again = crate::launcher::install_modpack_cancellable(modpack, settings, |_, _, _| {}, true).await;
+    let again = crate::launcher::install_modpack_cancellable(modpack, settings, |_, _, _| {}, true, std::future::ready(())).await;
     assert!(again.is_ok(), "install after cancel failed: {:?}", again.err());
+    let instance_dir = crate::filesystem::get_instance_dir(TEST_ID).unwrap();
+    assert!(!crate::launcher::update_incomplete(&instance_dir), "a finished install must not stay marked");
     assert!(!crate::launcher::cancel_install(TEST_ID), "nothing should be running anymore");
     println!("✔ install works again after cancelling");
 

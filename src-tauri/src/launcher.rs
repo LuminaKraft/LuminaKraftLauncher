@@ -43,8 +43,9 @@ fn installs_in_progress() -> &'static std::sync::Mutex<std::collections::HashSet
     INSTALLS.get_or_init(Default::default)
 }
 
-/// Removes the modpack from `installs_in_progress` when the install ends, even on error
-struct InstallGuard(String);
+/// Removes the modpack from `installs_in_progress` when the install ends, even on error.
+/// Also held by a world backup restore, so nothing installs into that instance meanwhile.
+pub(crate) struct InstallGuard(String);
 
 /// True while any modpack is being installed/updated
 pub fn any_install_running() -> bool {
@@ -54,12 +55,19 @@ pub fn any_install_running() -> bool {
 }
 
 impl InstallGuard {
-    fn acquire(modpack_id: &str) -> Result<Self> {
+    pub(crate) fn acquire(modpack_id: &str) -> Result<Self> {
         let mut set = installs_in_progress().lock().map_err(|_| anyhow!("Install lock poisoned"))?;
         if !set.insert(modpack_id.to_string()) {
             return Err(anyhow!("INSTALL_IN_PROGRESS: an install is already in progress for this modpack"));
         }
-        Ok(Self(modpack_id.to_string()))
+        let guard = Self(modpack_id.to_string());
+        drop(set);
+        // Checked after registering: the folder change checks installs after setting its
+        // flag, so one of the two always sees the other
+        if crate::paths::is_moving() {
+            return Err(anyhow!("DATA_LOCATION_MOVING: the launcher folder is being changed"));
+        }
+        Ok(guard)
     }
 }
 
@@ -80,26 +88,42 @@ fn install_aborts() -> &'static std::sync::Mutex<std::collections::HashMap<Strin
 /// Same as `install_modpack_with_shared_storage`, but the install can be stopped with
 /// `cancel_install`. It runs in its own task; aborting drops it at the next await, which
 /// stops every download in flight and releases the install lock.
-pub async fn install_modpack_cancellable<F>(
+///
+/// `before_install` (the world backup) runs first inside the same task: it holds the
+/// install lock too, so a double click can't start two backups, and Cancel stops it.
+pub async fn install_modpack_cancellable<F, B>(
     modpack: Modpack,
     settings: UserSettings,
     emit_progress: F,
     force_clean_install: bool,
+    before_install: B,
 ) -> Result<Vec<serde_json::Value>>
 where
     F: Fn(String, f32, String) + Send + Sync + 'static + Clone,
+    B: std::future::Future<Output = ()> + Send + 'static,
 {
     let modpack_id = modpack.id.clone();
-    // Reject duplicates before registering, so a rejected second install can't
-    // replace the abort handle of the one that is really running
-    if installs_in_progress().lock().map(|s| s.contains(&modpack_id)).unwrap_or(false) {
-        return Err(anyhow!("INSTALL_IN_PROGRESS: an install is already in progress for this modpack"));
-    }
+    // Take the lock BEFORE spawning and keep it until the cancel cleanup is done: checking
+    // first and locking inside the task let two installs both pass the check, and the
+    // rejected one then removed the abort handle of the one really running
+    let _install_guard = InstallGuard::acquire(&modpack_id)?;
 
     // Folder of a first install: a cancel removes it, so no empty instance is left behind
     let new_instance_dir = filesystem::get_instance_dir(&modpack_id).ok().map(NewInstanceDir::before_install);
+    // Marked until the install finishes: a cancelled or failed update leaves mods of two
+    // versions, and the game must not start (or fail the integrity check) like that
+    let incomplete_marker = new_instance_dir.as_ref().map(|dir| dir.path.join(UPDATE_INCOMPLETE_MARKER));
+    if let Some(marker) = &incomplete_marker {
+        if let Some(parent) = marker.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(marker, b"");
+    }
 
-    let task = tokio::spawn(install_modpack_with_shared_storage(modpack, settings, emit_progress, force_clean_install));
+    let task = tokio::spawn(async move {
+        before_install.await;
+        install_with_lock_held(modpack, settings, emit_progress, force_clean_install).await
+    });
     if let Ok(mut aborts) = install_aborts().lock() {
         aborts.insert(modpack_id.clone(), task.abort_handle());
     }
@@ -108,17 +132,34 @@ where
         aborts.remove(&modpack_id);
     }
 
+    if matches!(result, Ok(Ok(_))) {
+        if let Some(marker) = &incomplete_marker {
+            let _ = std::fs::remove_file(marker);
+        }
+    }
+
     match result {
         Ok(install_result) => install_result,
         Err(e) if e.is_cancelled() => {
             println!("🛑 Install of {} cancelled by the player", modpack_id);
             if let Some(dir) = new_instance_dir {
-                dir.remove_after_cancel();
+                // An extraction already running on a blocking thread can't be aborted and
+                // may still write a moment longer; still holding the lock, nothing new
+                // can start in this folder meanwhile
+                tokio::task::spawn_blocking(move || dir.remove_after_cancel()).await.ok();
             }
             Err(anyhow!("INSTALL_CANCELLED"))
         }
         Err(e) => Err(anyhow!("Install task failed: {}", e)),
     }
+}
+
+/// File in the instance folder while an install or update has not finished
+pub(crate) const UPDATE_INCOMPLETE_MARKER: &str = ".lk-update-incomplete";
+
+/// True when the last install/update of this instance was cancelled or failed half way
+pub(crate) fn update_incomplete(instance_dir: &std::path::Path) -> bool {
+    instance_dir.join(UPDATE_INCOMPLETE_MARKER).exists()
 }
 
 /// Instance folder as it was before an install started. Only a folder that did not
@@ -136,12 +177,27 @@ impl NewInstanceDir {
     }
 
     fn remove_after_cancel(self) {
-        if self.existed || !self.path.exists() {
+        if self.existed {
             return;
         }
-        match std::fs::remove_dir_all(&self.path) {
-            Ok(()) => println!("🧹 Removed the unfinished instance folder {}", self.path.display()),
-            Err(e) => eprintln!("⚠️ Could not remove the unfinished instance folder {}: {}", self.path.display(), e),
+        // A few tries: a cancelled extraction can still be writing files for a moment
+        for attempt in 1..=5 {
+            if !self.path.exists() {
+                return;
+            }
+            match std::fs::remove_dir_all(&self.path) {
+                Ok(()) if !self.path.exists() => {
+                    println!("🧹 Removed the unfinished instance folder {}", self.path.display());
+                    return;
+                }
+                Ok(()) => {}
+                Err(e) if attempt == 5 => {
+                    eprintln!("⚠️ Could not remove the unfinished instance folder {}: {}", self.path.display(), e);
+                    return;
+                }
+                Err(_) => {}
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
         }
     }
 }
@@ -199,7 +255,23 @@ fn check_free_disk_space(path: &std::path::Path) -> Result<()> {
     }
 }
 
+/// Install without the Cancel registration (end-to-end tests)
+#[cfg(test)]
 pub async fn install_modpack_with_shared_storage<F>(
+    modpack: Modpack,
+    settings: UserSettings,
+    emit_progress: F,
+    force_clean_install: bool,
+) -> Result<Vec<serde_json::Value>>
+where
+    F: Fn(String, f32, String) + Send + Sync + 'static + Clone,
+{
+    let _install_guard = InstallGuard::acquire(&modpack.id)?;
+    install_with_lock_held(modpack, settings, emit_progress, force_clean_install).await
+}
+
+/// The install itself; the caller holds the `InstallGuard` for this modpack
+async fn install_with_lock_held<F>(
     modpack: Modpack,
     settings: UserSettings,
     emit_progress: F,
@@ -212,8 +284,6 @@ where
     if modpack.url_modpack_zip.is_empty() {
         return Err(anyhow!("Modpack download URL cannot be empty for installation"));
     }
-
-    let _install_guard = InstallGuard::acquire(&modpack.id)?;
 
     let app_data_dir = crate::paths::launcher_root()?;
 
@@ -434,8 +504,11 @@ where
                                     zip_hash_calculated = Some(actual_sha256);
                                 }
                                 Err(e) => {
-                                    eprintln!("⚠️ Could not verify ZIP SHA256: {}", e);
-                                    // Continue anyway - don't block installation for verification failures
+                                    // The file was just written but can't be read back (antivirus
+                                    // lock, disk error): installing it unchecked could install a
+                                    // corrupted or swapped modpack
+                                    let _ = std::fs::remove_file(&temp_zip_path);
+                                    return Err(anyhow!("Could not verify the downloaded modpack (SHA256): {}", e));
                                 }
                             }
                         }

@@ -76,6 +76,16 @@ function updateVersion(newVersion, isPrerelease = false) {
       update: (content) => {
         return content.replace(/const currentVersion = ".*?"/, `const currentVersion = "${newVersion}"`);
       }
+    },
+    {
+      // Otherwise the next cargo build rewrites it and leaves an uncommitted change
+      path: 'src-tauri/Cargo.lock',
+      update: (content) => {
+        return content.replace(
+          /(name = "luminakraft-launcher"\r?\nversion = ")[^"]*(")/,
+          `$1${newVersion}$2`
+        );
+      }
     }
   ];
 
@@ -145,7 +155,8 @@ async function commitAndTag(version, isPrerelease = false) {
       'package.json',
       'src-tauri/tauri.conf.json',
       'src-tauri/Cargo.toml',
-      'src/components/Layout/Sidebar.tsx'
+      'src/components/Layout/Sidebar.tsx',
+      'src-tauri/Cargo.lock'
     ];
     const releaseFiles = [...versionFiles, 'CHANGELOG.md'];
 
@@ -231,20 +242,19 @@ async function main() {
     log('  npm run release minor                         # Increment minor version (1.0.0 -> 1.1.0)', 'yellow');
     log('  npm run release major                         # Increment major version (1.0.0 -> 2.0.0)', 'yellow');
     log('  npm run release alpha <N>                     # Create alpha prerelease (e.g., alpha 1)', 'yellow');
-    log('  npm run release beta <N> [--prerelease]       # Create beta (default: regular release)', 'yellow');
+    log('  npm run release beta <N>                      # Create beta prerelease of the CURRENT base version', 'yellow');
     log('  npm run release -- 1.0.0-beta.1              # Custom version (including prereleases)', 'yellow');
     log('  npm run release:push                          # Push latest commit and tags to trigger build', 'yellow');
     log('', 'reset');
     log('🧪 Release types:', 'cyan');
     log('  Alpha:         Experimental, requires "experimental updates" enabled (prerelease=true)', 'yellow');
-    log('  Beta:          Public testing, auto-installs by default (prerelease=false)', 'yellow');
-    log('  Beta prerelease: Add --prerelease flag to require experimental updates (prerelease=true)', 'yellow');
+    log('  Beta:          Public testing, requires "experimental updates" enabled (prerelease=true)', 'yellow');
     log('  Stable:        Production-ready, auto-installs (prerelease=false)', 'yellow');
     log('', 'reset');
     log('📋 Examples:', 'cyan');
     log('  npm run release alpha 1                       # Creates 0.0.9-alpha.1 (prerelease=true)', 'yellow');
-    log('  npm run release beta 1                        # Creates 0.0.9-beta.1 (prerelease=false)', 'yellow');
-    log('  npm run release beta 1 --prerelease           # Creates 0.0.9-beta.1 (prerelease=true)', 'yellow');
+    log('  npm run release beta 1                        # Creates 0.0.9-beta.1 (prerelease=true)', 'yellow');
+    log('  npm run release -- 0.1.11-beta.2              # Beta of the NEXT version (beta N uses the current base)', 'yellow');
     process.exit(1);
   }
 
@@ -298,15 +308,13 @@ async function main() {
     const betaNumber = args[1];
     if (!betaNumber || !betaNumber.match(/^\d+$/)) {
       log('❌ Beta number is required', 'red');
-      log('📖 Usage: npm run release beta <N> [--prerelease]', 'yellow');
-      log('📋 Examples:', 'yellow');
-      log('  npm run release beta 1              # Regular release (auto-installs)', 'yellow');
-      log('  npm run release beta 1 --prerelease # Prerelease (needs experimental updates)', 'yellow');
+      log('📖 Usage: npm run release beta <N>', 'yellow');
       process.exit(1);
     }
 
-    // Check if --prerelease flag is provided
-    const isPrerelease = args.includes('--prerelease') || process.argv.includes('--prerelease');
+    // Always a prerelease: the stable channel skips any version with "beta" in it, so a
+    // beta published as a regular release never reached anyone automatically
+    const isPrerelease = true;
 
     // Get current version
     const packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
@@ -316,12 +324,10 @@ async function main() {
 
     const newVersion = `${major}.${minor}.${patch}-beta.${betaNumber}`;
 
-    if (isPrerelease) {
-      log(`🧪 Creating beta prerelease: ${currentVersion} → ${newVersion}`, 'cyan');
-      log('ℹ️ Beta prerelease requires "experimental updates" enabled', 'yellow');
-    } else {
-      log(`🚀 Creating beta release: ${currentVersion} → ${newVersion}`, 'cyan');
-      log('ℹ️ Beta release auto-installs WITHOUT requiring "experimental updates"', 'yellow');
+    log(`🧪 Creating beta prerelease: ${currentVersion} → ${newVersion}`, 'cyan');
+    log('ℹ️ Beta prerelease requires "experimental updates" enabled', 'yellow');
+    if (!currentVersion.includes('-')) {
+      log(`⚠️ ${newVersion} is OLDER than ${currentVersion}. For a beta of the next version use: npm run release -- <next>-beta.${betaNumber}`, 'yellow');
     }
 
     validateVersion(newVersion);

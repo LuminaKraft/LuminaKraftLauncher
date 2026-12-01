@@ -20,7 +20,7 @@ import LauncherService from './services/launcherService';
 import { updateService, UpdateInfo } from './services/updateService';
 import { isSupabaseConfigured } from './services/supabaseClient';
 import './App.css';
-import { Toaster } from 'react-hot-toast';
+import toast, { Toaster } from 'react-hot-toast';
 import { useTranslation, Trans } from 'react-i18next';
 import { UsernameRequiredDialog } from './components/UsernameRequiredDialog';
 import { LoadingModal } from './components/Common/LoadingModal';
@@ -80,6 +80,19 @@ function AppContent() {
     setSetupChecked(true);
   }, [userSettings, setupChecked]);
 
+  // The chosen data folder is gone (an unplugged USB drive): the default one is in use
+  useEffect(() => {
+    if (!launcherService.isTauriAvailable()) return;
+    invoke<{ missing?: string | null }>('get_data_location')
+      .then(location => {
+        if (location.missing) {
+          toast.error(t('settings.dataLocation.missing', { path: location.missing }), { duration: 15000 });
+        }
+      })
+      .catch(() => {});
+    // Only once at start
+  }, []);
+
   useEffect(() => {
     const checkForUpdatesOnStartup = async () => {
       if (launcherService.isTauriAvailable()) {
@@ -131,10 +144,18 @@ function AppContent() {
 
     updateService.on('restart-failed', handleRestartFailed);
 
+    // The update is downloaded but waits for installs or the game to finish: say so,
+    // or the launcher seems to restart out of nowhere later
+    const handleWaitingForIdle = () => {
+      toast(t('update.waitingForIdle'), { icon: '⏳', duration: 10000 });
+    };
+    updateService.on('update-waiting-for-idle', handleWaitingForIdle);
+
     // Cleanup on unmount
     return () => {
       updateService.stopAutomaticChecking();
       updateService.off('restart-failed', handleRestartFailed);
+      updateService.off('update-waiting-for-idle', handleWaitingForIdle);
     };
   }, [updateService, launcherService]);
 

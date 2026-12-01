@@ -10,6 +10,17 @@
 //! systems) the commands return an error and the frontend keeps using localStorage.
 
 const SERVICE: &str = "LuminaKraftLauncher";
+
+/// One operation at a time: a `set` deletes the old chunks and then writes the new ones,
+/// so two saves running together (or a read in between) could mix chunks of both values
+/// and leave the tokens unreadable.
+static STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn locked<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    // A panic inside an earlier operation poisons the lock; the store itself is still usable
+    let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    f()
+}
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 const CHUNK_SIZE: usize = 2000;
 
@@ -87,19 +98,19 @@ mod imp {
 #[tauri::command]
 pub async fn secure_store_set(key: String, value: String) -> Result<(), String> {
     validate_key(&key)?;
-    tokio::task::spawn_blocking(move || imp::set(&key, &value)).await.map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || locked(|| imp::set(&key, &value))).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub async fn secure_store_get(key: String) -> Result<Option<String>, String> {
     validate_key(&key)?;
-    tokio::task::spawn_blocking(move || imp::get(&key)).await.map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || locked(|| imp::get(&key))).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub async fn secure_store_delete(key: String) -> Result<(), String> {
     validate_key(&key)?;
-    tokio::task::spawn_blocking(move || imp::delete(&key)).await.map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || locked(|| imp::delete(&key))).await.map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

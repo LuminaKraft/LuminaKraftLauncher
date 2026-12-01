@@ -126,7 +126,9 @@ where
             // Download with bounded retry loop (max 5 hash mismatch retries to avoid infinite spin)
             const MAX_HASH_RETRIES: u32 = 5;
             let mut hash_retries: u32 = 0;
-            const MAX_NETWORK_WAITS: u32 = 20; // ~100s at 5s per wait
+            // download_file already retries each mirror with growing waits; 20 more rounds on top
+            // made one unreachable mod take ~11 minutes (hours for a big pack offline)
+            const MAX_NETWORK_WAITS: u32 = 2;
             let mut network_waits: u32 = 0;
             loop {
                 // All the URLs the pack lists for this file, so a dead one falls back to the next

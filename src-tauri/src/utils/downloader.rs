@@ -85,6 +85,9 @@ enum Failure {
     Http(StatusCode),
     /// Connection problem or cut download: the .part is kept to resume
     Network(String),
+    /// Writing to disk failed (disk full, antivirus, permissions): retrying the
+    /// download can't fix it, and it must not be reported as a network problem
+    Disk(String),
 }
 
 /// Download one URL into `part`, resuming what is already there, with growing waits
@@ -109,11 +112,17 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path) -
                 let wait = if status == StatusCode::TOO_MANY_REQUESTS { retry_after(&response) } else { None };
                 (Failure::Http(status), wait)
             }
+            Ok(response) if response.status() == StatusCode::PARTIAL_CONTENT
+                && parse_content_range(&response).map(|(start, _)| start) != Some(existing) =>
+            {
+                // A 206 that doesn't continue our .part: writing it as the whole file would
+                // corrupt it. Start over.
+                let _ = tokio::fs::remove_file(part).await;
+                (Failure::Network("server resumed from the wrong position, restarting".to_string()), Some(Duration::ZERO))
+            }
             Ok(response) => {
                 // 206 continues our .part; a 200 means the server ignored Range: start over
-                let resuming = existing > 0
-                    && response.status() == StatusCode::PARTIAL_CONTENT
-                    && parse_content_range(&response).map(|(start, _)| start) == Some(existing);
+                let resuming = existing > 0 && response.status() == StatusCode::PARTIAL_CONTENT;
                 let start = if resuming { existing } else { 0 };
                 let expected_total = if resuming {
                     parse_content_range(&response)
@@ -128,11 +137,11 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path) -
                         let total = start + written;
                         match expected_total {
                             Some(expected) if total == expected && total > 0 => {
-                                tokio::fs::rename(part, output).await.map_err(|e| Failure::Network(e.to_string()))?;
+                                tokio::fs::rename(part, output).await.map_err(|e| Failure::Disk(e.to_string()))?;
                                 return Ok(());
                             }
                             None if total > 0 => {
-                                tokio::fs::rename(part, output).await.map_err(|e| Failure::Network(e.to_string()))?;
+                                tokio::fs::rename(part, output).await.map_err(|e| Failure::Disk(e.to_string()))?;
                                 return Ok(());
                             }
                             Some(expected) if total > expected => {
@@ -142,6 +151,8 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path) -
                             _ => (Failure::Network(format!("incomplete download ({} of {:?} bytes)", total, expected_total)), None),
                         }
                     }
+                    // A file error (no space, blocked by an antivirus) is not worth retrying
+                    Err(e) if e.downcast_ref::<std::io::Error>().is_some() => return Err(Failure::Disk(e.to_string())),
                     Err(e) => (Failure::Network(e.to_string()), None),
                 }
             }
@@ -153,7 +164,7 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path) -
         }
         let reason = match &failure {
             Failure::Http(status) => format!("HTTP {}", status),
-            Failure::Network(msg) => msg.clone(),
+            Failure::Network(msg) | Failure::Disk(msg) => msg.clone(),
         };
         let wait = wait.unwrap_or_else(|| backoff(attempt - 1));
         println!("⚠️ Download of {} failed ({}), retrying in {:?} (attempt {}/{})",
@@ -187,6 +198,11 @@ pub async fn download_file_from(urls: &[String], output_path: &Path, keep_partia
         }
         match download_from(&client, url, output_path, &part).await {
             Ok(()) => return Ok(()),
+            // Another mirror won't fix a full disk
+            Err(Failure::Disk(reason)) => {
+                let _ = tokio::fs::remove_file(&part).await;
+                return Err(anyhow!("DISK_WRITE_ERROR: could not save {}: {}", output_path.display(), reason));
+            }
             Err(failure) => last = Some(failure),
         }
     }
@@ -197,6 +213,7 @@ pub async fn download_file_from(urls: &[String], output_path: &Path, keep_partia
     Err(match last {
         Some(Failure::Http(status)) => anyhow!("Failed to download the file after {} attempts: HTTP {}", MAX_RETRIES, status),
         Some(Failure::Network(reason)) => anyhow!("Network error after {} attempts: {}", MAX_RETRIES, reason),
+        Some(Failure::Disk(reason)) => anyhow!("DISK_WRITE_ERROR: could not save {}: {}", output_path.display(), reason),
         None => anyhow!("Download failed"),
     })
 }

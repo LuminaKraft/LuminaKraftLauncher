@@ -522,8 +522,12 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
     // Helper that performs the refresh call and updates settings
     const doRefresh = async () => {
+      // Read the token when the timer fires: the effect may have run before the tokens
+      // came back from the OS credential store, when it was still ''
+      const refreshToken = launcherService.getUserSettings().microsoftAccount?.refreshToken;
+      if (!refreshToken) return;
       try {
-        const refreshedAccount = await authService.refreshMicrosoftToken(microsoftAccount.refreshToken);
+        const refreshedAccount = await authService.refreshMicrosoftToken(refreshToken);
         if (refreshedAccount) {
           // Persist the new tokens and expiration
           updateUserSettings({
@@ -557,7 +561,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     return () => {
       clearTimeout(timeoutId);
     };
-  }, [state.userSettings.authMethod, state.userSettings.microsoftAccount?.exp]);
+    // refreshToken: run again once the tokens load from the credential store
+  }, [state.userSettings.authMethod, state.userSettings.microsoftAccount?.exp, state.userSettings.microsoftAccount?.refreshToken]);
 
   // Discord Rich Presence: "In the menu" while idle (the launch flow switches it to playing)
   const playingCountRef = useRef(0);
@@ -746,10 +751,14 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   };
 
   const updateUserSettings = async (settings: Partial<UserSettings>) => {
+    // Start from the service's settings, not from `state`: listeners registered once
+    // (token refresh, sign-out) hold the state of the first render, and saving that
+    // copy undid every setting changed since the launcher opened
+    const current = launcherService.getUserSettings();
     // IMPORTANT: Ensure clientToken is preserved - it's critical for rate limiting
-    const existingClientToken = state.userSettings.clientToken || launcherService.getUserSettings().clientToken;
+    const existingClientToken = current.clientToken || state.userSettings.clientToken;
     const newSettings = {
-      ...state.userSettings,
+      ...current,
       ...settings,
       clientToken: existingClientToken // Always preserve clientToken
     };
@@ -760,8 +769,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     });
 
     // If username changed and user is authenticated, sync with Supabase
-    if (settings.username && settings.username !== state.userSettings.username) {
-      if (state.userSettings.authMethod === 'microsoft' || state.userSettings.authMethod === 'discord' || state.userSettings.authMethod === 'both') {
+    if (settings.username && settings.username !== current.username) {
+      if (current.authMethod === 'microsoft' || current.authMethod === 'discord' || current.authMethod === 'both') {
         const authService = AuthService.getInstance();
         await authService.updateMinecraftUsername(settings.username);
       }
@@ -843,6 +852,23 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   };
 
   const installModpackVersion = async (id: string, versionData: any): Promise<boolean> => {
+    // Same guard as the other actions: never while the game is open (Windows locks the
+    // jars) or while another action on this modpack runs
+    const status = state.modpackStates[id]?.status;
+    if (busyModpacksRef.current.has(id) || backgroundInstallsRef.current.has(id)
+      || status === 'running' || status === 'launching' || status === 'stopping' || status === 'removing') {
+      console.warn(`⏳ Ignoring version change for ${id}: the modpack is busy (${status})`);
+      return false;
+    }
+    busyModpacksRef.current.add(id);
+    try {
+      return await changeModpackVersion(id, versionData);
+    } finally {
+      busyModpacksRef.current.delete(id);
+    }
+  };
+
+  const changeModpackVersion = async (id: string, versionData: any): Promise<boolean> => {
     const progressThrottle = createProgressThrottle<ProgressInfo>((progress) => {
       dispatch({
         type: 'UPDATE_MODPACK_PROGRESS',
@@ -889,13 +915,21 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       return true;
     } catch (error) {
       progressThrottle.cancel();
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('INSTALL_CANCELLED') || message.includes('INSTALL_IN_PROGRESS')) {
+        // Cancelled by the player, or another install of it is running: not an error state
+        if (message.includes('INSTALL_CANCELLED')) toast(t('modpacks.installCancelled'));
+        const current = await launcherService.getModpackStatus(id).catch(() => 'not_installed' as const);
+        dispatch({ type: 'SET_MODPACK_STATE', payload: { id, state: createModpackState(current) } });
+        return false;
+      }
       console.error('Error installing modpack version:', error);
       dispatch({
         type: 'SET_MODPACK_STATE',
         payload: {
           id,
           state: createModpackState('error', {
-            error: error instanceof Error ? error.message : 'Error installing version'
+            error: message || 'Error installing version'
           })
         }
       });
@@ -910,9 +944,11 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   // Installs keep running after the action returns (they run in the background)
   const backgroundInstallsRef = useRef<Set<string>>(new Set());
 
-  // Don't let a launcher auto-update restart the app in the middle of an install
+  // Don't let a launcher auto-update restart the app in the middle of an install, an
+  // import, a version change or a game (closing it loses the playtime and crash tracking)
   useEffect(() => {
-    updateService.setBusyChecker(() => busyModpacksRef.current.size > 0 || backgroundInstallsRef.current.size > 0);
+    updateService.setBusyChecker(() =>
+      busyModpacksRef.current.size > 0 || backgroundInstallsRef.current.size > 0 || playingCountRef.current > 0);
     return () => updateService.setBusyChecker(() => false);
   }, []);
 
@@ -924,6 +960,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
    */
   const presentActionError = (modpackId: string, err: unknown): boolean => {
     const message = err instanceof Error ? err.message : String(err);
+    if (message.includes('LAUNCH_CANCELLED')) {
+      // Stop pressed before the game started: nothing went wrong
+      return true;
+    }
     if (message.includes('INSTALL_CANCELLED')) {
       // The player pressed Cancel: not an error
       toast(t('modpacks.installCancelled'));
@@ -1250,7 +1290,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
               });
 
               playingCountRef.current += 1;
-              if (state.userSettings.discordRichPresence !== false) {
+              // Read the setting now, not as it was when Play was pressed
+              if (launcherService.getUserSettings().discordRichPresence !== false) {
                 const playing = state.modpacksData?.modpacks.find(m => m.id === modpackId);
                 playingNameFor(modpackId, playing?.name, async () =>
                   (await launcherService.getInstanceMetadata(modpackId))?.name
@@ -1293,7 +1334,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
               }
 
               playingCountRef.current = Math.max(0, playingCountRef.current - 1);
-              if (playingCountRef.current === 0 && state.userSettings.discordRichPresence !== false) {
+              if (playingCountRef.current === 0 && launcherService.getUserSettings().discordRichPresence !== false) {
                 showMenuPresence();
               }
 
@@ -1353,6 +1394,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
             await launcherService.launchModpack(modpackId);
           } catch (err: any) {
             console.error(`Failed to launch modpack ${modpackId}:`, err);
+            // The game never started: drop all its listeners, or the next launch that
+            // works fires them twice (playtime counted twice, two tray hides)
+            if (unlistenStart) unlistenStart();
+            if (unlistenExit) unlistenExit();
             if (unlistenJvmFallback) unlistenJvmFallback();
 
             // A newer version was published: go back to 'outdated' so the button offers Update
@@ -1696,6 +1741,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   const reinstallModpack = (id: string) => performModpackAction('reinstall', id);
 
   const removeModpack = async (id: string) => {
+    // Seen by the auto-updater: it must not restart the launcher halfway through a delete
+    busyModpacksRef.current.add(id);
     try {
       console.log('🗑️ Removing instance:', id);
 
@@ -1705,7 +1752,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           id,
           state: {
             ...(state.modpackStates[id] || createModpackState('not_installed')),
-            status: 'installing' // Usar installing como estado temporal mientras se elimina
+            // Its own state: 'installing' showed a progress bar and a Cancel that did nothing
+            status: 'removing'
           },
         },
       });
@@ -1736,6 +1784,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         },
       });
       throw error;
+    } finally {
+      busyModpacksRef.current.delete(id);
     }
   };
 
@@ -1849,10 +1899,11 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
   // Check if there are any active operations
   const hasActiveOperations = Object.values(state.modpackStates).some(
-    (modpackState: ModpackState) => ['installing', 'updating', 'repairing', 'launching', 'stopping'].includes(modpackState.status)
+    (modpackState: ModpackState) => ['installing', 'updating', 'repairing', 'launching', 'stopping', 'removing'].includes(modpackState.status)
   );
 
   const installModpackFromZip = async (filePath: string) => {
+    let claimedImportId: string | null = null;
     try {
       // Read the ZIP file from the provided path
       // const {
@@ -1884,6 +1935,12 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
       // Same id as the service gives the backend install, so Cancel can find it
       const safeName = importedModpackId(manifest.name, filePath);
+      // The same ZIP picked twice: the second import must not reset the first one's card
+      if (busyModpacksRef.current.has(safeName) || backgroundInstallsRef.current.has(safeName)) {
+        throw new Error('INSTALL_IN_PROGRESS: this modpack is already being imported');
+      }
+      busyModpacksRef.current.add(safeName);
+      claimedImportId = safeName;
       const modpackName = importedModpackName(manifest.name, filePath);
 
       // Parse modloader info based on manifest type
@@ -1973,6 +2030,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       try {
         await launcherService.installModpackFromZip(filePath, onProgress);
       } catch (installError) {
+        // Another install of this modpack is running: its card is not ours to reset
+        if (String(installError instanceof Error ? installError.message : installError).includes('INSTALL_IN_PROGRESS')) {
+          throw installError;
+        }
         // Failed or cancelled: leave "installing", or the card stays stuck with a
         // Cancel button that has nothing left to stop
         try {
@@ -2014,6 +2075,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         console.error('Error installing modpack from ZIP:', error);
       }
       throw error;
+    } finally {
+      if (claimedImportId) busyModpacksRef.current.delete(claimedImportId);
     }
   };
 

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
+import { relaunch } from '@tauri-apps/plugin-process';
 import { FolderOpen, RotateCcw, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -10,12 +11,15 @@ interface DataLocation {
   default: string;
   nextStart: string;
   isCustom: boolean;
+  /** Saved folder that was not found at start (the default one is in use) */
+  missing?: string | null;
 }
 
 /**
  * Lets the player move the launcher data (instances, Minecraft files) to another folder,
  * e.g. when the Windows user name has accents or the system disk is full.
- * The data is copied first and the change applies after restarting the launcher.
+ * The data is copied first (only into a folder without launcher data) and the launcher
+ * restarts right away, so nothing played in the old folder is left behind.
  */
 const DataLocationSettings: React.FC = () => {
   const { t } = useTranslation();
@@ -39,14 +43,21 @@ const DataLocationSettings: React.FC = () => {
         t('settings.dataLocation.changed', { size: (bytes / 1024 / 1024 / 1024).toFixed(1) }),
         { id: loading, duration: 10000 }
       );
-      load();
+      // Restart now: until then the launcher still uses the old folder (installs and
+      // launches stay blocked in the backend), so nothing ends up only in the old copy
+      setTimeout(() => {
+        relaunch().catch(error => {
+          console.error('Could not restart after changing the data folder:', error);
+          toast.error(t('settings.dataLocation.restartManually'), { duration: 30000 });
+        });
+      }, 2000);
     } catch (error) {
       const message = String(error);
       const key = message.includes('DATA_LOCATION_BUSY') ? 'busy'
+        : message.includes('DATA_LOCATION_NOT_EMPTY') ? 'notEmpty'
         : message.includes('DATA_LOCATION_INVALID') ? 'invalid'
         : 'failed';
       toast.error(t(`settings.dataLocation.${key}`, { details: message }), { id: loading, duration: 10000 });
-    } finally {
       setIsMoving(false);
     }
   };
@@ -67,6 +78,11 @@ const DataLocationSettings: React.FC = () => {
       <div className="bg-dark-800/60 rounded-lg px-3 py-2 font-mono text-xs text-dark-200 break-all">
         {location.current}
       </div>
+      {location.missing && (
+        <p className="text-amber-400 text-sm">
+          {t('settings.dataLocation.missing', { path: location.missing })}
+        </p>
+      )}
       {pendingRestart && (
         <p className="text-amber-400 text-sm">
           {t('settings.dataLocation.restartNeeded', { path: location.nextStart })}

@@ -106,7 +106,10 @@ const VersionsSection: React.FC<VersionsSectionProps> = ({ modpackId, currentVer
     };
 
     const modpackState = modpackStates[modpackId];
-    const isBusy = modpackState && ['installing', 'updating', 'repairing', 'reinstalling'].includes(modpackState.status);
+    const isInstalling = modpackState && ['installing', 'updating', 'repairing', 'reinstalling'].includes(modpackState.status);
+    // No version change while the game is open either: Windows locks the jars and the
+    // instance ends up half changed
+    const isBusy = isInstalling || (modpackState && ['launching', 'running', 'stopping', 'removing'].includes(modpackState.status));
     const installProgress = modpackState?.progress?.percentage ?? 0;
     const installMessage = modpackState?.progress?.generalMessage || modpackState?.progress?.detailMessage || '';
 
@@ -140,7 +143,7 @@ const VersionsSection: React.FC<VersionsSectionProps> = ({ modpackId, currentVer
                             {versions.map((version) => {
                                 const isCurrent = currentVersion === version.version;
                                 const isInstallingThis = installingVersion === version.version;
-                                const showProgress = isInstallingThis && isBusy;
+                                const showProgress = isInstallingThis && isInstalling;
 
                                 return (
                                     <div

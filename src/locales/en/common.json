@@ -152,6 +152,7 @@
     "openFolderTooltip": "Open instance folder",
     "stop": "Stop Instance",
     "stopping": "Stopping Instance...",
+    "removing": "Removing...",
     "downloads": "Downloads",
     "playTime": "Play Time",
     "activePlayers": "Active Players",
@@ -324,12 +325,15 @@
       "reset": "Back to default folder",
       "pick": "Choose the new launcher folder",
       "copying": "Copying your modpacks to the new folder... this can take several minutes",
-      "changed": "Data copied ({{size}} GB). Close and reopen the launcher to use the new folder. The old folder is kept: you can delete it once everything works.",
+      "changed": "Data copied ({{size}} GB). The launcher is restarting to use the new folder. The old folder is kept: you can delete it once everything works.",
       "restartNeeded": "After restarting, the launcher will use: {{path}}",
-      "busy": "Close the game and wait for installs to finish before changing the folder.",
+      "restartManually": "Couldn't restart automatically. Close and reopen the launcher now, before playing or installing anything.",
+      "busy": "Close the game and wait for installs, Java downloads and world backups to finish before changing the folder.",
       "invalid": "That folder can't be used. Choose an empty folder outside the current one. ({{details}})",
+      "notEmpty": "That folder already has launcher data. Choose an empty folder so old and new modpacks are not mixed.",
+      "missing": "The launcher folder ({{path}}) can't be found: is that drive connected? The default folder is used meanwhile. Connect the drive and restart the launcher.",
       "failed": "Could not change the folder. Nothing was changed. ({{details}})",
-      "note": "Your data is copied first, so nothing is lost if something fails."
+      "note": "Your data is first copied to the new folder (it must be empty) and then the launcher restarts. Nothing is lost if something fails."
     },
     "ramWarning": {
       "recommendedAdjusted": "This modpack recommends {{recommended}} GB of RAM, more than your PC can spare. It will use your global setting ({{ram}} GB) instead. You can change it in the modpack options.",
@@ -752,6 +756,7 @@
     "or": "or"
   },
   "update": {
+    "waitingForIdle": "The launcher update is ready. It will install once what is running finishes (game, installs or deletes).",
     "alphaTitle": "Alpha Update Available",
     "betaTitle": "Beta Update Available",
     "rcTitle": "Release Candidate Available",
@@ -1534,6 +1539,7 @@
       "unauthorized": "File not allowed: {{path}}",
       "missing": "Missing file: {{path}}",
       "invalidSignature": "The integrity data is damaged or was edited",
+      "missingData": "The integrity data is missing: press Repair to restore the modpack's files",
       "readError": "Some files could not be read (an antivirus may be scanning them). Wait a moment and try again.",
       "outdated": "Your modpack version does not match the server"
     }

@@ -182,17 +182,13 @@ Si las actualizaciones automáticas funcionan en macOS/Linux pero fallan en Wind
    # Descargar y revisar el manifest
    curl https://raw.githubusercontent.com/LuminaKraft/LuminakraftLauncher/main/latest.json
    ```
-   - La URL de Windows debe apuntar al archivo `.msi`
-   - La firma debe coincidir con el archivo MSI
+   - La URL de Windows debe apuntar al instalador `.exe` (NSIS) de esa versión
+   - La firma debe coincidir con ese archivo
 
 3. **Regenerar manifest si es necesario**:
-   ```bash
-   # Para prereleases
-   node scripts/generate-prerelease-manifest.cjs 0.0.9-alpha.6
-   git add latest.json
-   git commit -m "fix: regenerate manifest with correct Windows URLs"
-   git push
-   ```
+   Descarga el `latest.json` que tauri-action subió a la release (`releases/download/vX.Y.Z/latest.json`),
+   cambia `/releases/latest/download/` por `/releases/download/vX.Y.Z/` y súbelo a `main`. Es lo mismo
+   que hace el job `update-manifest`, para estables y prereleases.
 
 4. **Revisar logs del cliente**:
    - Abrir DevTools en la aplicación (si está habilitado)

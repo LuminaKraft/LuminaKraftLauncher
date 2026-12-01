@@ -31,14 +31,36 @@ fn is_allowed_origin(origin: &str) -> bool {
     matches!(origin, "https://luminakraft.com" | "https://www.luminakraft.com")
 }
 
+/// The `Access-Control-Allow-Origin` to answer with. It must name the exact page that
+/// asked: always sending `https://luminakraft.com` made the browser block the login when
+/// the site was opened as `www.luminakraft.com`. Unknown origins get the main site, which
+/// the browser then rejects.
+fn cors_origin(origin: Option<&str>) -> &str {
+    match origin {
+        Some(o) if is_allowed_origin(o) => o,
+        _ => "https://luminakraft.com",
+    }
+}
+
+fn allow_origin_header(origin: Option<&str>) -> tiny_http::Header {
+    tiny_http::Header::from_bytes(&b"Access-Control-Allow-Origin"[..], cors_origin(origin).as_bytes())
+        .expect("static header name and an allowed origin are valid")
+}
+
 fn handle_request(
     mut request: tiny_http::Request,
     app_handle: &AppHandle<Wry>,
 ) -> Result<bool, String> {
+    let origin = request
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("Origin"))
+        .map(|h| h.value.as_str().to_string());
+
     // --- CORS Preflight ---
     if request.method().as_str() == "OPTIONS" {
         let response = tiny_http::Response::empty(200)
-            .with_header("Access-Control-Allow-Origin: https://luminakraft.com".parse::<tiny_http::Header>().unwrap())
+            .with_header(allow_origin_header(origin.as_deref()))
             .with_header("Access-Control-Allow-Methods: POST, OPTIONS".parse::<tiny_http::Header>().unwrap())
             .with_header("Access-Control-Allow-Headers: Content-Type".parse::<tiny_http::Header>().unwrap());
         request.respond(response).map_err(|e| e.to_string())?;
@@ -57,11 +79,6 @@ fn handle_request(
     // Only the official callback page may hand us tokens. Browsers set Origin themselves,
     // so any other website POSTing here (login-CSRF: logging the player into the
     // attacker's account) is rejected.
-    let origin = request
-        .headers()
-        .iter()
-        .find(|h| h.field.equiv("Origin"))
-        .map(|h| h.value.as_str().to_string());
     if !origin.as_deref().is_some_and(is_allowed_origin) {
         eprintln!("⚠️ OAuth callback rejected from origin {:?}", origin);
         let response = tiny_http::Response::from_string("Forbidden").with_status_code(403);
@@ -105,7 +122,7 @@ fn handle_request(
 
     // --- Respond to the OAuth Provider ---
     let response = tiny_http::Response::from_string("Authentication successful! You can close this window.")
-        .with_header("Access-Control-Allow-Origin: https://luminakraft.com".parse::<tiny_http::Header>().unwrap());
+        .with_header(allow_origin_header(origin.as_deref()));
     request.respond(response).map_err(|e| e.to_string())?;
 
     // Signal successful handling and server shutdown
@@ -186,7 +203,17 @@ pub fn stop_oauth_server(app_handle: AppHandle<Wry>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_allowed_origin;
+    use super::{cors_origin, is_allowed_origin};
+
+    #[test]
+    fn cors_answers_with_the_page_that_asked() {
+        assert_eq!(cors_origin(Some("https://www.luminakraft.com")), "https://www.luminakraft.com");
+        assert_eq!(cors_origin(Some("https://luminakraft.com")), "https://luminakraft.com");
+        assert_eq!(cors_origin(Some("https://evil.example")), "https://luminakraft.com");
+        assert_eq!(cors_origin(None), "https://luminakraft.com");
+        // Builds without panicking for every case
+        let _ = super::allow_origin_header(Some("https://www.luminakraft.com"));
+    }
 
     #[test]
     fn only_the_official_site_can_deliver_tokens() {

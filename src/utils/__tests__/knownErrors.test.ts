@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { matchKnownError, matchImportError } from '../knownErrors';
+import { matchKnownError, matchImportError, mergeKnownErrors, isValidKnownError, type KnownError } from '../knownErrors';
 
 describe('matchKnownError', () => {
   it('returns null for empty input', () => {
@@ -15,6 +15,12 @@ describe('matchKnownError', () => {
     const e = matchKnownError('MODPACK_OUTDATED: Modpack version does not match the server');
     expect(e?.id).toBe('modpack_outdated');
     expect(e?.canRetry).toBe(false);
+  });
+
+  it('asks to repair after an update that did not finish', () => {
+    const e = matchKnownError('Error: UPDATE_INCOMPLETE: the last update of this modpack did not finish');
+    expect(e?.id).toBe('update_incomplete');
+    expect(e?.es.solution).toContain('Reinstalar modpack');
   });
 
   it('matches CurseForge API batch failures', () => {
@@ -90,5 +96,53 @@ describe('matchImportError', () => {
 
   it('is never returned for install errors', () => {
     expect(matchKnownError('End of data reached. Corrupted zip ?')?.id).not.toBe('import_zip_corrupt');
+  });
+});
+
+describe('mergeKnownErrors (remote known-errors.json)', () => {
+  const entry = (id: string, patterns: string[]): KnownError => ({
+    id, patterns, canRetry: false, isAutoRetryable: false,
+    en: { title: 'T', solution: 'S' }, es: { title: 'T', solution: 'S' },
+  });
+
+  it('drops remote entries without the full shape instead of breaking the matcher', () => {
+    const merged = mergeKnownErrors(
+      [{ id: 'broken' }, { ...entry('no_es', ['x']), es: undefined }, entry('good', ['good pattern'])],
+      [entry('local', ['local pattern'])],
+    );
+    expect(merged.map(e => e.id)).toEqual(['good', 'local']);
+  });
+
+  it('falls back to the local list when errors is not an array', () => {
+    expect(mergeKnownErrors(null, [entry('local', ['x'])]).map(e => e.id)).toEqual(['local']);
+  });
+
+  it('keeps local crash_ and preflight_ entries first and never replaced', () => {
+    const merged = mergeKnownErrors(
+      [entry('anything', ['.*']), entry('crash_out_of_memory', ['remote'])],
+      [entry('crash_out_of_memory', ['local']), entry('eocd', ['eocd'])],
+    );
+    expect(merged[0]).toMatchObject({ id: 'crash_out_of_memory', patterns: ['local'] });
+    expect(merged.map(e => e.id)).toEqual(['crash_out_of_memory', 'anything', 'eocd']);
+  });
+
+  it('accepts a full entry', () => {
+    expect(isValidKnownError(entry('ok', ['p']))).toBe(true);
+    expect(isValidKnownError({ ...entry('ok', ['p']), patterns: [] })).toBe(false);
+  });
+});
+
+describe('known-errors.json in the repo', () => {
+  it('only has entries every launcher accepts', async () => {
+    const data = (await import('../../../known-errors.json')).default as { errors: unknown[] };
+    const invalid = data.errors.filter(e => !isValidKnownError(e)).map(e => (e as { id?: string }).id);
+    expect(invalid).toEqual([]);
+  });
+});
+
+describe('disk write errors', () => {
+  it('are explained as a disk problem, not a network one', () => {
+    const e = matchKnownError('DISK_WRITE_ERROR: could not save C:/x/mods/a.jar: There is not enough space on the disk. (os error 112)');
+    expect(e?.id).toBe('preflight_disk_write');
   });
 });

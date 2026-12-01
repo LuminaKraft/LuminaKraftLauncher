@@ -50,6 +50,15 @@ const IMPORT_ZIP_CORRUPT: KnownError = {
 // Local fallback errors (in case remote fails)
 const LOCAL_FALLBACK: KnownError[] = [
     {
+        // A download could not be written: disk full, antivirus or permissions (not the network)
+        id: 'preflight_disk_write',
+        patterns: ['disk_write_error'],
+        canRetry: true,
+        isAutoRetryable: false,
+        en: { title: "Could Not Save a File", solution: "A downloaded file could not be saved to disk. This is not a connection problem.\n\n1. Check there is free space on the disk\n2. Add an exclusion for the launcher folder in your antivirus\n3. Try again" },
+        es: { title: "No se pudo guardar un archivo", solution: "Un archivo descargado no se pudo guardar en el disco. No es un problema de conexión.\n\n1. Comprueba que queda espacio libre en el disco\n2. Añade una exclusión para la carpeta del launcher en tu antivirus\n3. Vuelve a intentarlo" }
+    },
+    {
         id: 'preflight_disk_space',
         patterns: ['^preflight:disk_space$'],
         canRetry: true,
@@ -162,6 +171,14 @@ const LOCAL_FALLBACK: KnownError[] = [
         es: { title: 'Actualización Necesaria', solution: 'Se ha publicado una nueva versión de este modpack. Tienes que actualizarlo antes de jugar para que tus mods coincidan con los del servidor.\n\nCierra esta ventana y pulsa Actualizar.' }
     },
     {
+        id: 'update_incomplete',
+        patterns: ['update_incomplete'],
+        canRetry: false,
+        isAutoRetryable: false,
+        en: { title: 'Update Not Finished', solution: "The last update of this modpack was cancelled or failed half way, so it has mods from two versions. It won't start like that.\n\nOpen the modpack options and press 'Reinstall modpack' ('Repair' only fixes Minecraft, not the mods). Your worlds are kept." },
+        es: { title: 'Actualización sin terminar', solution: 'La última actualización de este modpack se canceló o falló a medias, así que tiene mods de dos versiones. Así no se puede abrir.\n\nAbre las opciones del modpack y pulsa «Reinstalar modpack» («Reparar» solo arregla Minecraft, no los mods). Tus mundos se conservan.' }
+    },
+    {
         id: 'microsoft_session_expired',
         patterns: ['microsoft_session_expired'],
         canRetry: false,
@@ -211,6 +228,41 @@ const LOCAL_FALLBACK: KnownError[] = [
     }
 ];
 
+const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+const isTexts = (v: unknown): boolean =>
+    typeof v === 'object' && v !== null && isText((v as { title?: unknown }).title) && isText((v as { solution?: unknown }).solution);
+
+/**
+ * Every installed launcher reads known-errors.json from main, so one bad entry there
+ * (no `patterns`, a missing translation) used to throw inside the error handler of
+ * every player. Entries that don't have the full shape are dropped.
+ */
+export function isValidKnownError(e: unknown): e is KnownError {
+    if (typeof e !== 'object' || e === null) return false;
+    const k = e as Partial<KnownError>;
+    return isText(k.id)
+        && Array.isArray(k.patterns) && k.patterns.length > 0 && k.patterns.every(isText)
+        && typeof k.canRetry === 'boolean'
+        && typeof k.isAutoRetryable === 'boolean'
+        && isTexts(k.en) && isTexts(k.es);
+}
+
+/** Entries only this build knows how to raise: the remote copy never overrides them */
+const LOCAL_ONLY_PREFIXES = ['crash_', 'preflight_'];
+
+/**
+ * Remote entries plus the local ones the remote copy lacks. Local `crash_*` and
+ * `preflight_*` come first so a broad remote pattern can't hide them.
+ */
+export function mergeKnownErrors(remote: unknown, local: KnownError[]): KnownError[] {
+    const valid = Array.isArray(remote) ? remote.filter(isValidKnownError) : [];
+    const pinned = local.filter(e => LOCAL_ONLY_PREFIXES.some(p => e.id.startsWith(p)));
+    const pinnedIds = new Set(pinned.map(e => e.id));
+    const fromRemote = valid.filter(e => !pinnedIds.has(e.id));
+    const remoteIds = new Set(fromRemote.map(e => e.id));
+    return [...pinned, ...fromRemote, ...local.filter(e => !pinnedIds.has(e.id) && !remoteIds.has(e.id))];
+}
+
 /**
  * Fetch known errors from remote JSON using Tauri HTTP (bypasses CORS)
  */
@@ -228,11 +280,10 @@ async function fetchRemoteErrors(): Promise<KnownError[]> {
             throw new Error(`HTTP ${response.status}`);
         }
 
-        const data: KnownErrorsData = await response.json();
-        console.log(`✅ Loaded ${data.errors.length} known errors from remote (v${data.version})`);
-        // Keep local entries the remote copy doesn't have yet (the remote JSON lags behind releases)
-        const remoteIds = new Set(data.errors.map(e => e.id));
-        return [...data.errors, ...LOCAL_FALLBACK.filter(e => !remoteIds.has(e.id))];
+        const data = await response.json() as Partial<KnownErrorsData>;
+        const merged = mergeKnownErrors(data?.errors, LOCAL_FALLBACK);
+        console.log(`✅ Loaded known errors from remote (v${data?.version}), ${merged.length} in use`);
+        return merged;
     } catch (error) {
         console.warn('⚠️ Failed to fetch remote known errors, using local fallback:', error);
         return LOCAL_FALLBACK;
@@ -268,7 +319,7 @@ export async function matchKnownErrorAsync(errorMessage: string): Promise<KnownE
     const lowerMessage = errorMessage.toLowerCase();
 
     for (const knownError of errors) {
-        for (const pattern of knownError.patterns) {
+        for (const pattern of knownError.patterns ?? []) {
             try {
                 const regex = new RegExp(pattern, 'i');
                 if (regex.test(lowerMessage)) {
@@ -297,7 +348,7 @@ export function matchKnownError(errorMessage: string): KnownError | null {
     const lowerMessage = errorMessage.toLowerCase();
 
     for (const knownError of errors) {
-        for (const pattern of knownError.patterns) {
+        for (const pattern of knownError.patterns ?? []) {
             try {
                 const regex = new RegExp(pattern, 'i');
                 if (regex.test(lowerMessage)) {

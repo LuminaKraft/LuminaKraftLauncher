@@ -12,6 +12,7 @@ describe('translateIntegrityIssue', () => {
     expect(translateIntegrityIssue('Unauthorized file: mods/bar.jar', t)).toBe('integrity.issue.unauthorized|mods/bar.jar|');
     expect(translateIntegrityIssue('Missing file: kubejs/server_scripts/x.js', t)).toBe('integrity.issue.missing|kubejs/server_scripts/x.js|');
     expect(translateIntegrityIssue('Invalid integrity signature (possible tampering)', t)).toBe('integrity.issue.invalidSignature||');
+    expect(translateIntegrityIssue('Missing integrity data: repair the modpack', t)).toBe('integrity.issue.missingData||');
     expect(translateIntegrityIssue('Could not read some modpack files (an antivirus may be scanning them): os error 32', t))
       .toBe('integrity.issue.readError||');
     expect(translateIntegrityIssue('Modpack version does not match the server (installed: a..., server: b...)', t))

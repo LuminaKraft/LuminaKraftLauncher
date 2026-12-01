@@ -47,32 +47,41 @@ fn sender() -> Option<&'static Mutex<Sender<Msg>>> {
     }))
 }
 
+/// How often to look for Discord again while it is closed, so a presence set before
+/// Discord opened (e.g. "Playing" when Discord starts mid-game) still shows up
+const RECONNECT_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
+
 fn worker(rx: Receiver<Msg>) {
     let mut client = DiscordIpcClient::new(DISCORD_APP_ID);
     let mut connected = false;
+    // Last message, resent when Discord is found again
+    let mut last: Option<Msg> = None;
 
-    for msg in rx {
-        // Discord may have been opened (or restarted) since the last message: retry lazily
+    loop {
+        match rx.recv_timeout(RECONNECT_EVERY) {
+            Ok(msg) => last = Some(msg),
+            Err(mpsc::RecvTimeoutError::Timeout) if connected || last.is_none() => continue,
+            Err(mpsc::RecvTimeoutError::Timeout) => {} // retry the pending message
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        }
+        let Some(msg) = &last else { continue };
         if !connected {
             connected = client.connect().is_ok();
             if !connected {
                 continue;
             }
         }
-        let result = match &msg {
-            Msg::Set(p) => client.set_activity(build_activity(p)),
-            Msg::Clear => client.clear_activity(),
-        };
-        if result.is_err() {
+        if send_to(&mut client, msg).is_err() {
             // Connection dropped (Discord closed): reconnect once and resend
-            connected = client.reconnect().is_ok();
-            if connected {
-                let _ = match &msg {
-                    Msg::Set(p) => client.set_activity(build_activity(p)),
-                    Msg::Clear => client.clear_activity(),
-                };
-            }
+            connected = client.reconnect().is_ok() && send_to(&mut client, msg).is_ok();
         }
+    }
+}
+
+fn send_to(client: &mut DiscordIpcClient, msg: &Msg) -> Result<(), discord_rich_presence::error::Error> {
+    match msg {
+        Msg::Set(p) => client.set_activity(build_activity(p)),
+        Msg::Clear => client.clear_activity(),
     }
 }
 

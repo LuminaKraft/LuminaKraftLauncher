@@ -107,33 +107,36 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
   }, [modpack.id]);
 
   React.useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    let unlistenStart: (() => void) | null = null;
+    // listen() is async: if the page closes (or the modpack changes) before it resolves,
+    // the cleanup has already run and the listener would stay registered forever,
+    // feeding lines into a page that no longer exists
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+    const keep = (unlisten: () => void) => {
+      if (disposed) unlisten();
+      else unlisteners.push(unlisten);
+    };
     const setup = async () => {
       try {
         // Rust sends the game's lines in groups (minecraft-log-batch-<id>); the page keeps the
         // last 500 and re-renders at most every 250 ms
-        unlisten = await listen<string[]>(`minecraft-log-batch-${modpack.id}`, (event) => {
+        keep(await listen<string[]>(`minecraft-log-batch-${modpack.id}`, (event) => {
           if (!Array.isArray(event.payload)) return;
           for (const line of event.payload) pushLog(line);
-        });
+        }));
 
         // Clear logs when the instance (re)starts
-        unlistenStart = await listen(`minecraft-started-${modpack.id}`, () => {
+        keep(await listen(`minecraft-started-${modpack.id}`, () => {
           clearLogs();
-        });
+        }));
       } catch (err) {
         console.error('Failed to listen logs', err);
       }
     };
     setup();
     return () => {
-      if (unlisten) {
-        unlisten();
-      }
-      if (unlistenStart) {
-        unlistenStart();
-      }
+      disposed = true;
+      unlisteners.forEach(unlisten => unlisten());
     };
   }, [modpack.id, pushLog, clearLogs]);
 

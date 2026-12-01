@@ -2,82 +2,58 @@
 
 const fs = require('fs');
 
+/**
+ * Summary of a version's CHANGELOG section for the GitHub release.
+ * A prerelease (0.1.11-beta.2) uses the section of its base version ([0.1.11]): the
+ * CHANGELOG has one entry per version, not per beta.
+ * Reads the Keep a Changelog layout used here: `### ✨ **New Features**` headers and
+ * top-level `- **Title**` bullets (details on indented lines below are skipped).
+ */
 function extractChangelogSection(version) {
   try {
-    const changelog = fs.readFileSync('CHANGELOG.md', 'utf8');
-    const versionRegex = new RegExp(`## \\[${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\].*?(?=## \\[|$)`, 's');
-    const match = changelog.match(versionRegex);
-    
+    const changelog = fs.readFileSync('CHANGELOG.md', 'utf8').replace(/\r\n/g, '\n');
+    const escape = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const findSection = (v) =>
+      changelog.match(new RegExp(`^## \\[${escape(v)}\\][^\\n]*\\n([\\s\\S]*?)(?=^## \\[|(?![\\s\\S]))`, 'm'));
+    const base = version.replace(/^v/, '').split('-')[0];
+    const match = findSection(version.replace(/^v/, '')) || findSection(base);
     if (!match) {
       return null;
     }
-    
-    const section = match[0];
-    const lines = section.split('\n').slice(1); // Skip version header
-    
-    // Extract key features and improvements
+
     const features = [];
     const improvements = [];
     const bugFixes = [];
-    
-    let currentSection = '';
-    
-    for (const line of lines) {
-      const trimmed = line.trim();
-      
-      if (trimmed.includes('### 🚀') || trimmed.includes('Major Features')) {
-        currentSection = 'features';
-        continue;
-      } else if (trimmed.includes('### 🎨') || trimmed.includes('Enhanced User Interface')) {
-        currentSection = 'improvements';
-        continue;
-      } else if (trimmed.includes('### 🐛') || trimmed.includes('Bug Fixes')) {
-        currentSection = 'bugFixes';
-        continue;
-      } else if (trimmed.includes('### 🔧') || trimmed.includes('Technical Enhancements')) {
-        currentSection = 'improvements';
+    let current = null;
+
+    for (const line of match[1].split('\n')) {
+      if (line.startsWith('### ')) {
+        const title = line.toLowerCase();
+        current = /feature|✨|🚀/.test(title) ? features
+          : /bug|fix|🐛/.test(title) ? bugFixes
+          : improvements;
         continue;
       }
-      
-      // Extract bullet points
-      if (trimmed.startsWith('- **') && trimmed.includes('**:')) {
-        const feature = trimmed.replace(/^- \*\*(.*?)\*\*:?\s*(.*)/, '$1 - $2');
-        if (currentSection === 'features') {
-          features.push(feature);
-        } else if (currentSection === 'improvements') {
-          improvements.push(feature);
-        } else if (currentSection === 'bugFixes') {
-          bugFixes.push(feature);
-        }
+      // Top-level bullets only: indented lines are the details of the bullet above
+      if (current && line.startsWith('- ')) {
+        const text = line.slice(2).replace(/\*\*/g, '').replace(/:\s*$/, '').trim();
+        if (text) current.push(text);
       }
     }
-    
-    // Build summary
+
     const summary = [];
-    
-    if (features.length > 0) {
-      summary.push('**🚀 New Features:**');
-      features.slice(0, 3).forEach(feature => summary.push(`- ${feature}`));
-      if (features.length > 3) summary.push(`- ...and ${features.length - 3} more features`);
+    const add = (title, items, max, noun) => {
+      if (items.length === 0) return;
+      summary.push(title);
+      items.slice(0, max).forEach(item => summary.push(`- ${item}`));
+      if (items.length > max) summary.push(`- ...and ${items.length - max} more ${noun}`);
       summary.push('');
-    }
-    
-    if (improvements.length > 0) {
-      summary.push('**🔧 Improvements:**');
-      improvements.slice(0, 2).forEach(improvement => summary.push(`- ${improvement}`));
-      if (improvements.length > 2) summary.push(`- ...and ${improvements.length - 2} more improvements`);
-      summary.push('');
-    }
-    
-    if (bugFixes.length > 0) {
-      summary.push('**🐛 Bug Fixes:**');
-      bugFixes.slice(0, 2).forEach(fix => summary.push(`- ${fix}`));
-      if (bugFixes.length > 2) summary.push(`- ...and ${bugFixes.length - 2} more fixes`);
-      summary.push('');
-    }
-    
-    return summary.join('\n').trim();
-    
+    };
+    add('**🚀 New Features:**', features, 6, 'features');
+    add('**🐛 Bug Fixes:**', bugFixes, 5, 'fixes');
+    add('**🔧 Improvements:**', improvements, 3, 'improvements');
+
+    return summary.join('\n').trim() || null;
   } catch (error) {
     console.error('Error reading changelog:', error.message);
     return null;

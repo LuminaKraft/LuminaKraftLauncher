@@ -50,7 +50,14 @@ impl LaunchGuard {
         if already_running || !launching.insert(modpack_id.to_string()) {
             return Err(anyhow!("Modpack {} is already running", modpack_id));
         }
-        Ok(Self(modpack_id.to_string()))
+        let guard = Self(modpack_id.to_string());
+        drop(launching);
+        // Same handshake as the install lock: the folder change sees this launch, or this
+        // launch sees the change
+        if crate::paths::is_moving() {
+            return Err(anyhow!("DATA_LOCATION_MOVING: the launcher folder is being changed"));
+        }
+        Ok(guard)
     }
 }
 
@@ -129,17 +136,8 @@ pub fn create_emitter() -> LycerisEmitter {
     }
     });
     
-    tokio::spawn({
-        let emitter = emitter.clone();
-        async move {
-            emitter
-                .on(Event::Console, |line: String| {
-                    println!("Minecraft: {}", line);
-                })
-                .await;
-            }
-    });
-    
+    // Game console lines are handled by the launch (frontend + capped copy in launcher.log).
+    // Each listener costs one thread per line in the emitter crate, so there is only one.
     emitter
 }
 
@@ -398,6 +396,9 @@ where
     emitter
 }
 
+/// Game console lines copied to launcher.log per launch
+const MAX_GAME_LINES_IN_LAUNCHER_LOG: usize = 3000;
+
 /// Launch Minecraft using Lyceris with token refresh support
 pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: UserSettings, app: tauri::AppHandle) -> Result<()> {
     // Reserve the modpack before the slow install/verify step so a double click can't start two clients
@@ -405,6 +406,11 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
 
     // Use filesystem helper to get the correct instance directory
     let instance_dir = filesystem::get_instance_dir(&modpack.id)?;
+
+    // A cancelled or failed update left mods of two versions: repair first
+    if crate::launcher::update_incomplete(&instance_dir) {
+        return Err(anyhow!("UPDATE_INCOMPLETE: the last update of this modpack did not finish"));
+    }
 
     // Ensure instance directory exists
     std::fs::create_dir_all(&instance_dir)?;
@@ -425,9 +431,20 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
             },
         ));
         let emitter_clone = emitter.clone();
+        let printed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         tokio::spawn(async move {
             emitter_clone
                 .on(Event::Console, move |line: String| {
+                    // launcher.log keeps the game's start (where load errors are); the rest
+                    // is in the instance's logs/latest.log and made launcher.log grow
+                    // without limit during long sessions
+                    match printed.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+                        n if n < MAX_GAME_LINES_IN_LAUNCHER_LOG => println!("Minecraft: {}", line),
+                        n if n == MAX_GAME_LINES_IN_LAUNCHER_LOG => println!(
+                            "Minecraft: [more game output is not copied here: see logs/latest.log in the instance folder]"
+                        ),
+                        _ => {}
+                    }
                     let _ = log_tx.send(line);
                 })
                 .await;
@@ -521,6 +538,12 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
             }
         }
 
+        // Stop pressed while verifying files or Java: don't start the game at all (it
+        // would open with no way to stop it from the launcher)
+        if take_stop_request(&modpack.id) {
+            return Err(anyhow!("LAUNCH_CANCELLED: stopped before the game started"));
+        }
+
         // Launch Minecraft
         let child = launch(&config, Some(&emitter)).await?;
 
@@ -555,6 +578,12 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
             if guard.contains_key(&modpack.id) {
                 return Err(anyhow!("Modpack {} is already running", modpack.id));
             }
+        }
+
+        // Stop pressed while verifying files or Java: don't start the game at all (it
+        // would open with no way to stop it from the launcher)
+        if take_stop_request(&modpack.id) {
+            return Err(anyhow!("LAUNCH_CANCELLED: stopped before the game started"));
         }
 
         // Launch Minecraft
@@ -917,6 +946,16 @@ mod launch_tweak_tests {
 static STOP_REQUESTED: Lazy<std::sync::Mutex<std::collections::HashSet<String>>> =
     Lazy::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));
 
+/// True (and forgets it) when Stop was pressed for this modpack
+fn take_stop_request(modpack_id: &str) -> bool {
+    STOP_REQUESTED.lock().map(|mut set| set.remove(modpack_id)).unwrap_or(false)
+}
+
+/// Whether the game of this modpack is still running (the exit watcher removes it first)
+pub fn is_game_running(modpack_id: &str) -> bool {
+    RUNNING_PROCS.lock().map(|m| m.contains_key(modpack_id)).unwrap_or(false)
+}
+
 /// Wait for the game to exit and tell the UI whether it crashed, so the player sees
 /// an explanation instead of the launcher silently going back to "Play"
 fn watch_game_exit(
@@ -960,7 +999,7 @@ fn watch_game_exit(
         let diagnosis = if stopped_by_user || (exited_cleanly && !short_session) {
             None
         } else {
-            diagnose_crash(&instance_dir, crash_report.as_deref())
+            diagnose_crash(&instance_dir, crash_report.as_deref(), Some(launched_at))
         };
         // Non-zero exit = crash. A "clean" exit in the first 60 s (the loading screen) only
         // counts when the log shows why, so closing the game quickly isn't called a crash.
@@ -972,13 +1011,16 @@ fn watch_game_exit(
                 exit_code, played_secs, crash_report, diagnosis);
         }
 
+        // The dialog text is easy to screenshot or copy: no Windows user name in it
+        let home = crate::share_log::home_dir_string();
+        let shown = |text: &str| crate::share_log::redact(text, home.as_deref()).0;
         let _ = app.emit(&format!("minecraft-exited-{}", modpack_id), serde_json::json!({
             "crashed": crashed,
             "exitCode": exit_code,
-            "crashReport": crash_report,
+            "crashReport": crash_report.as_deref().map(|path| shown(&crash_report_for_display(&instance_dir, path))),
             "shortSession": short_session,
             "cause": diagnosis.as_ref().map(|d| d.cause),
-            "causeLine": diagnosis.as_ref().map(|d| d.line.clone()),
+            "causeLine": diagnosis.as_ref().map(|d| shown(&d.line)),
         }));
         crate::tray::on_game_exited(&app, &modpack_id);
     });
@@ -1020,15 +1062,27 @@ fn match_crash_line(line: &str) -> Option<&'static str> {
     })
 }
 
-/// Look for a known cause in the crash report, then in the end of logs/latest.log
-pub fn diagnose_crash(instance_dir: &std::path::Path, crash_report: Option<&str>) -> Option<CrashDiagnosis> {
+/// Look for a known cause in the crash report, then in the end of logs/latest.log.
+/// A latest.log older than this launch (`since`) belongs to an earlier session: when the
+/// JVM fails before Minecraft starts, the game never rewrites it, and reading it gave the
+/// previous session's cause (e.g. "mod conflict" for a launch that ran out of memory).
+pub fn diagnose_crash(
+    instance_dir: &std::path::Path,
+    crash_report: Option<&str>,
+    since: Option<std::time::SystemTime>,
+) -> Option<CrashDiagnosis> {
     let mut texts = Vec::new();
     if let Some(report) = crash_report {
         if let Ok(text) = std::fs::read_to_string(report) {
             texts.push(text);
         }
     }
-    if let Ok(bytes) = std::fs::read(instance_dir.join("logs").join("latest.log")) {
+    let latest_log = instance_dir.join("logs").join("latest.log");
+    let log_is_current = match (since, std::fs::metadata(&latest_log).and_then(|m| m.modified())) {
+        (Some(since), Ok(modified)) => modified + std::time::Duration::from_secs(2) >= since,
+        _ => true,
+    };
+    if let Some(bytes) = log_is_current.then(|| std::fs::read(&latest_log).ok()).flatten() {
         // Only the end matters, and latest.log can be large
         let start = bytes.len().saturating_sub(256 * 1024);
         texts.push(String::from_utf8_lossy(&bytes[start..]).into_owned());
@@ -1087,10 +1141,43 @@ mod crash_tests {
         let dir = std::env::temp_dir().join(format!("lk-crash-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("logs")).unwrap();
         std::fs::write(dir.join("logs/latest.log"), "[main/INFO]: hi\n[main/FATAL]: java.lang.OutOfMemoryError: Java heap space\n").unwrap();
-        let d = diagnose_crash(&dir, None).unwrap();
+        let d = diagnose_crash(&dir, None, None).unwrap();
         assert_eq!(d.cause, "out_of_memory");
         assert!(d.line.contains("OutOfMemoryError"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ignores_a_latest_log_from_an_earlier_session() {
+        let dir = std::env::temp_dir().join(format!("lk-crash-old-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(dir.join("logs/latest.log"), "Mixin apply failed x.mixins.json\n").unwrap();
+        let launched_later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        assert_eq!(diagnose_crash(&dir, None, Some(launched_later)), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Crash report path as the player sees it: relative to the instance folder
+/// (`crash-reports/crash-....txt`), which is what matters and hides the user name
+fn crash_report_for_display(instance_dir: &std::path::Path, report: &str) -> String {
+    std::path::Path::new(report)
+        .strip_prefix(instance_dir)
+        .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| report.to_string())
+}
+
+#[cfg(test)]
+mod crash_display_tests {
+    #[test]
+    fn crash_report_is_shown_relative_to_the_instance() {
+        let instance = std::path::Path::new("/home/alguien/LKLauncher/instances/pack");
+        let report = instance.join("crash-reports").join("crash-1.txt");
+        assert_eq!(
+            super::crash_report_for_display(instance, &report.to_string_lossy()),
+            "crash-reports/crash-1.txt"
+        );
+        assert_eq!(super::crash_report_for_display(instance, "/elsewhere/x.txt"), "/elsewhere/x.txt");
     }
 }
 

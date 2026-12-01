@@ -1054,6 +1054,9 @@ class LauncherService {
           expectedZipSha256: modpack?.fileSha256 || null,
           overrideAllowCustomMods: modpack?.allowCustomMods ?? null,
           overrideAllowCustomResourcepacks: modpack?.allowCustomResourcepacks ?? null,
+          // Also from the server: editing the category in instance.json must not turn
+          // the check off
+          overrideCategory: modpack?.category ?? null,
         });
 
         if (integrityResult.outdated) {
