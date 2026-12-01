@@ -14,6 +14,7 @@ import ModpackDetailsRefactored from './ModpackDetailsRefactored';
 import { useLauncher } from '../../contexts/LauncherContext';
 import { LegacyConfirmDialog as ConfirmDialog } from '../Common/ConfirmDialog';
 import { Modal } from '../Common/Modal';
+import { Button } from '../Common/Button';
 import LauncherService from '../../services/launcherService';
 import type { Modpack } from '../../types/launcher';
 
@@ -809,7 +810,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   // Main list view
   return (
     <div
-      className={`max-w-7xl mx-auto p-6 transition-opacity duration-75 ease-out ${isTransitioning ? 'opacity-0' : 'opacity-100'
+      className={`page transition-opacity duration-75 ease-out ${isTransitioning ? 'opacity-0' : 'opacity-100'
         }`}
     >
       {/* Validation Dialog */}
@@ -827,17 +828,12 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       {/* Header */}
       <div className="mb-6">
         <div className="flex justify-between items-center mb-2">
-          <h1 className="text-3xl font-bold text-white">{t('myModpacks.title')}</h1>
-          <button
-            onClick={handleImportModpack}
-            disabled={validating}
-            className="flex items-center gap-2 px-6 py-3 bg-lumina-600 hover:bg-lumina-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <Download className="w-5 h-5" />
+          <h1 className="page-title">{t('myModpacks.title')}</h1>
+          <Button type="button" icon={Download} onClick={handleImportModpack} loading={validating}>
             {validating ? t('myModpacks.validating') : t('myModpacks.import')}
-          </button>
+          </Button>
         </div>
-        <p className="text-dark-400">{t('myModpacks.subtitle')}</p>
+        <p className="page-subtitle">{t('myModpacks.subtitle')}</p>
       </div>
 
       {/* Modpacks List */}
@@ -851,18 +847,15 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
 
         if (!hasContent) {
           return (
-            <div className="bg-dark-800 rounded-lg p-12 border border-dark-700 text-center">
-              <FolderOpen className="w-16 h-16 mx-auto mb-4 text-dark-400" />
-              <h2 className="text-xl font-semibold text-white mb-2">
+            <div className="card empty-state p-12">
+              <FolderOpen className="w-16 h-16 mb-2 text-fg-muted" aria-hidden="true" />
+              <h2 className="text-xl font-semibold text-fg">
                 {t('myModpacks.empty.title')}
               </h2>
-              <p className="text-dark-400 mb-6">{t('myModpacks.empty.description')}</p>
-              <button
-                onClick={handleImportModpack}
-                className="px-6 py-3 bg-lumina-600 hover:bg-lumina-700 text-white rounded-lg font-medium transition-colors"
-              >
+              <p className="mb-4">{t('myModpacks.empty.description')}</p>
+              <Button type="button" onClick={handleImportModpack}>
                 {t('myModpacks.empty.button')}
-              </button>
+              </Button>
             </div>
           );
         }

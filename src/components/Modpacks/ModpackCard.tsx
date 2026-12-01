@@ -37,14 +37,14 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
     // Priority: New > Coming Soon (don't show Active if it's New or Coming Soon)
     if (modpack.isNew) {
       return (
-        <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-600/40 text-green-300 border border-green-600/60">
+        <span className="badge rounded-full bg-app/80 border border-success-solid/60 text-success">
           {t('modpacks.status.new')}
         </span>
       );
     }
     if (modpack.isComingSoon) {
       return (
-        <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-blue-600/40 text-blue-300 border border-blue-600/60">
+        <span className="badge rounded-full bg-app/80 border border-lumina-500/60 text-accent">
           {t('modpacks.status.coming_soon')}
         </span>
       );
@@ -429,7 +429,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
     >
       {/* Status Badge - Top right corner of entire card */}
       {!hideServerBadges && (
-        <div className="absolute top-2 right-2 z-20 transition-all duration-75">
+        <div className="absolute top-6 right-6 z-20 transition-all duration-75">
           {getServerStatusBadge()}
         </div>
       )}

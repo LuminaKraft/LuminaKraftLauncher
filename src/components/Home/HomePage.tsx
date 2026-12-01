@@ -187,11 +187,11 @@ export function HomePage({ onNavigate }: HomePageProps) {
   // We want to show "Jump back in" immediately if local modpacks are available.
 
   return (
-    <div className="max-w-7xl mx-auto p-6 space-y-8">
+    <div className="page space-y-8">
       {/* Minimal Hero Section - More professional */}
       <div className="mb-2">
-        <h1 className="text-3xl font-bold text-white mb-1">
-          {t('home.hero.title')} <span className="text-blue-400">{displayName}</span>
+        <h1 className="page-title mb-1">
+          {t('home.hero.title')} <span className="text-accent">{displayName}</span>
         </h1>
       </div>
 
@@ -199,12 +199,12 @@ export function HomePage({ onNavigate }: HomePageProps) {
       {recentInstances.length > 0 && (
         <section>
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-bold text-white flex items-center gap-2">
+            <h2 className="text-xl font-bold text-fg flex items-center gap-2">
               <Play className="w-5 h-5" />
               {t('home.jumpBackIn.title')}
             </h2>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {recentInstances.map((modpackId, index) => {
               const modpack = allModpacksMap.get(modpackId);
 
@@ -237,12 +237,12 @@ export function HomePage({ onNavigate }: HomePageProps) {
       {comingSoonModpacks.length > 0 && (
         <section>
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-bold text-white flex items-center gap-2">
+            <h2 className="text-xl font-bold text-fg flex items-center gap-2">
               <Clock className="w-5 h-5" />
               {t('home.comingSoon.title')}
             </h2>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {comingSoonModpacks.slice(0, 4).map((modpack, index) => {
               const state = modpackStates[modpack.id] || {
                 installed: false,
@@ -269,19 +269,20 @@ export function HomePage({ onNavigate }: HomePageProps) {
       {/* Featured Section */}
       <section>
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-bold text-white">
+          <h2 className="text-xl font-bold text-fg">
             {t('home.featured.title')}
           </h2>
           <button
             onClick={() => onNavigate?.('explore')}
-            className="flex items-center gap-2 text-blue-400 hover:text-blue-300 font-medium group transition-colors duration-150"
+            type="button"
+            className="flex items-center gap-2 text-accent hover:underline font-medium group transition-colors duration-150"
           >
             {t('home.viewAll')}
-            <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-1" />
+            <ArrowRight aria-hidden="true" className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-1" />
           </button>
         </div>
         {featuredModpacks.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {featuredModpacks.slice(0, 6).map((modpack, index) => {
               const state = modpackStates[modpack.id] || {
                 installed: false,
@@ -303,8 +304,8 @@ export function HomePage({ onNavigate }: HomePageProps) {
             })}
           </div>
         ) : (
-          <div className="bg-dark-800 rounded-lg p-8 border border-dark-700">
-            <p className="text-gray-400 text-center">
+          <div className="card empty-state">
+            <p>
               {t('home.featured.empty')}
             </p>
           </div>
@@ -315,18 +316,19 @@ export function HomePage({ onNavigate }: HomePageProps) {
       {discoverModpacks.length > 0 && (
         <section>
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-bold text-white">
+            <h2 className="text-xl font-bold text-fg">
               {t('home.discover.title')}
             </h2>
             <button
               onClick={() => onNavigate?.('explore')}
-              className="flex items-center gap-2 text-blue-400 hover:text-blue-300 font-medium group transition-colors duration-150"
+              type="button"
+            className="flex items-center gap-2 text-accent hover:underline font-medium group transition-colors duration-150"
             >
               {t('home.discover.viewAll')}
-              <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-1" />
+              <ArrowRight aria-hidden="true" className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-1" />
             </button>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {discoverModpacks.map((modpack, index) => {
               const state = modpackStates[modpack.id] || {
                 installed: false,
