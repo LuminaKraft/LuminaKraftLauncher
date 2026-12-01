@@ -1448,7 +1448,9 @@
       "modpackDataMissing": "the modpack information could not be loaded. Restart the launcher and try again.",
       "invalidModpack": "the modpack file is invalid or incomplete. Contact its creator."
     },
-    "downloadCorrupt": "Corrupted download"
+    "downloadCorrupt": "Corrupted download",
+    "connectionTitle": "Connection error",
+    "connectionHelp": "Could not reach LuminaKraft. Check your internet connection and try again."
   },
   "worldBackups": {
     "title": "World backups",

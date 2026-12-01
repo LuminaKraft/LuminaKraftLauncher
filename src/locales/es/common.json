@@ -1459,7 +1459,9 @@
       "modpackDataMissing": "no se pudo cargar la información del modpack. Reinicia el launcher y vuelve a intentarlo.",
       "invalidModpack": "el archivo del modpack no es válido o está incompleto. Contacta con su creador."
     },
-    "downloadCorrupt": "Descarga dañada"
+    "downloadCorrupt": "Descarga dañada",
+    "connectionTitle": "Error de conexión",
+    "connectionHelp": "No se pudo conectar con LuminaKraft. Comprueba tu conexión a internet y vuelve a intentarlo."
   },
   "worldBackups": {
     "title": "Copias de mundos",

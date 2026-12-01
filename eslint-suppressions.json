@@ -1,7 +1,7 @@
 {
   "src/App.tsx": {
     "no-restricted-syntax": {
-      "count": 6
+      "count": 4
     }
   },
   "src/components/About/AboutPage.tsx": {

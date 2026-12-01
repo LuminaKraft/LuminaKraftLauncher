@@ -26,6 +26,7 @@ import { UsernameRequiredDialog } from './components/UsernameRequiredDialog';
 import { LoadingModal } from './components/Common/LoadingModal';
 import { Modal } from './components/Common/Modal';
 import { Button } from './components/Common/Button';
+import { ErrorMessage } from './components/Common/ErrorMessage';
 import { SetupWizard } from './components/Onboarding/SetupWizard';
 import { OfflineBanner } from './components/Common/OfflineBanner';
 
@@ -331,19 +332,15 @@ function AppContent() {
   // Mostrar error crítico solo si no hay datos en absoluto
   if (error && !modpacksData && !isLoading) {
     return (
-      <div className="flex h-screen bg-dark-900 text-white">
-        <div className="flex-1 flex items-center justify-center">
-          <div className="text-center max-w-md">
-            <AlertTriangle className="w-12 h-12 text-red-500 mx-auto mb-4" />
-            <h2 className="text-xl font-semibold mb-2">Error de Conexión</h2>
-            <p className="text-dark-400 mb-4">{error}</p>
-            <button
-              onClick={() => window.location.reload()}
-              className="btn-primary"
-            >
-              Reintentar
-            </button>
-          </div>
+      <div className="flex h-screen bg-app text-fg">
+        <div className="flex-1 flex items-center justify-center p-6">
+          <ErrorMessage
+            variant="panel"
+            title={t('errors.connectionTitle')}
+            message={t('errors.connectionHelp')}
+            details={error}
+            onRetry={() => window.location.reload()}
+          />
         </div>
       </div>
     );
