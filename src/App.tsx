@@ -27,6 +27,13 @@ import { LoadingModal } from './components/Common/LoadingModal';
 import { SetupWizard } from './components/Onboarding/SetupWizard';
 import { OfflineBanner } from './components/Common/OfflineBanner';
 
+// Design tokens as CSS variables (defined in App.css) for libraries that need color strings.
+const tokens = {
+  surface: 'var(--lk-surface)',
+  success: 'var(--lk-success)',
+  danger: 'var(--lk-danger)',
+};
+
 function AppContent() {
   const [activeSection, setActiveSection] = useState('home');
   const [selectedModpackId, setSelectedModpackId] = useState<string | null>(null);
@@ -430,24 +437,24 @@ function AppContent() {
           downloadProgress={updateProgress}
         />
       )}
+      {/* Bottom right so toasts never cover page headers; z-toast sits above modals
+          (docs/design/diseno-visual.md §2.5). react-hot-toast defaults to 9999, so set it here. */}
       <Toaster
-        position="top-right"
+        position="bottom-right"
         reverseOrder={false}
+        containerClassName="!z-toast"
         toastOptions={{
-          style: {
-            background: '#1f2937', // dark-800
-            color: '#ffffff',
-          },
+          className: '!bg-surface !text-fg border border-line',
           success: {
             iconTheme: {
-              primary: '#22c55e', // green-500
-              secondary: '#1f2937',
+              primary: tokens.success,
+              secondary: tokens.surface,
             },
           },
           error: {
             iconTheme: {
-              primary: '#ef4444', // red-500
-              secondary: '#1f2937',
+              primary: tokens.danger,
+              secondary: tokens.surface,
             },
           },
         }}
