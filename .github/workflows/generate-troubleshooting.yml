@@ -9,6 +9,9 @@ on:
 
 jobs:
   generate-docs:
+    # Pushes the regenerated docs back to main; the default token is read-only
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     
     steps:
