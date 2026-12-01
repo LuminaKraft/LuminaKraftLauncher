@@ -12,9 +12,9 @@ comprobó el revisor con `archivo:línea`, pero hay que confirmarlo antes de arr
 | Estado | Números |
 |---|---|
 | ✅ Arreglado | 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 22, 23 |
+| ✅ Arreglado (A + B) | **20**: official/partner/protegido sin `integrity` → pide Reparar (ya no se recalcula en silencio); con conexión se usa la categoría del servidor, no la de `instance.json`. No se firmó `category` aparte (paso C): no protege lo editado antes y la clave va en el binario. No es un anti-cheat |
 | 🟨 Parcial | **11**: el lock se toma antes del `spawn`, una actualización cancelada o fallida marca la instancia (`.lk-update-incomplete`) y pide Reparar antes de jugar; la extracción en curso sigue sin poder abortarse (se reintenta el borrado). **21**: el `Origin` validado se devuelve (`www.` funciona); el nonce de un solo uso necesita cambios en luminakraft.com |
 | ⏸️ Sin tocar (decidido) | **10**: el canal de prereleases depende de `main/latest.json` |
-| ❓ Pendiente de decidir | **20** (integridad sin `integrity` o con `category` cambiada) |
 
 Menores: todos hechos (✅ abajo) salvo el orden de las líneas de consola, que viene de la
 librería `event-emitter-rs` de Lyceris (un hilo por línea); ahora hay un solo listener en

@@ -89,6 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Manually added resource and shader packs go to their own folders; a download that can't be verified is no longer installed.
   - `launcher.log` no longer grows without limit while playing; copied logs are redacted before being cut.
   - Deleting a modpack shows "Removing…" without a useless Cancel button; beta versions compare correctly (beta.10 after beta.9).
+  - Integrity: official and partner modpacks whose integrity data was removed ask for a repair instead of accepting the current files, and the server's category is used when known.
 
 ### 🔒 **Security & Robustness**
 - Microsoft tokens are stored in the system credential store: Credential Manager on Windows, Keychain on macOS and the Secret Service (GNOME Keyring, KWallet…) on Linux. Existing tokens are migrated automatically; Linux desktops without a secret service keep the previous behaviour.
