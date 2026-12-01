@@ -90,16 +90,15 @@ where
     F: Fn(String, f32, String) + Send + Sync + 'static + Clone,
 {
     let modpack_id = modpack.id.clone();
-    // Reject duplicates before registering, so a rejected second install can't
-    // replace the abort handle of the one that is really running
-    if installs_in_progress().lock().map(|s| s.contains(&modpack_id)).unwrap_or(false) {
-        return Err(anyhow!("INSTALL_IN_PROGRESS: an install is already in progress for this modpack"));
-    }
+    // Take the lock BEFORE spawning and keep it until the cancel cleanup is done: checking
+    // first and locking inside the task let two installs both pass the check, and the
+    // rejected one then removed the abort handle of the one really running
+    let _install_guard = InstallGuard::acquire(&modpack_id)?;
 
     // Folder of a first install: a cancel removes it, so no empty instance is left behind
     let new_instance_dir = filesystem::get_instance_dir(&modpack_id).ok().map(NewInstanceDir::before_install);
 
-    let task = tokio::spawn(install_modpack_with_shared_storage(modpack, settings, emit_progress, force_clean_install));
+    let task = tokio::spawn(install_with_lock_held(modpack, settings, emit_progress, force_clean_install));
     if let Ok(mut aborts) = install_aborts().lock() {
         aborts.insert(modpack_id.clone(), task.abort_handle());
     }
@@ -113,7 +112,10 @@ where
         Err(e) if e.is_cancelled() => {
             println!("🛑 Install of {} cancelled by the player", modpack_id);
             if let Some(dir) = new_instance_dir {
-                dir.remove_after_cancel();
+                // An extraction already running on a blocking thread can't be aborted and
+                // may still write a moment longer; still holding the lock, nothing new
+                // can start in this folder meanwhile
+                tokio::task::spawn_blocking(move || dir.remove_after_cancel()).await.ok();
             }
             Err(anyhow!("INSTALL_CANCELLED"))
         }
@@ -136,12 +138,27 @@ impl NewInstanceDir {
     }
 
     fn remove_after_cancel(self) {
-        if self.existed || !self.path.exists() {
+        if self.existed {
             return;
         }
-        match std::fs::remove_dir_all(&self.path) {
-            Ok(()) => println!("🧹 Removed the unfinished instance folder {}", self.path.display()),
-            Err(e) => eprintln!("⚠️ Could not remove the unfinished instance folder {}: {}", self.path.display(), e),
+        // A few tries: a cancelled extraction can still be writing files for a moment
+        for attempt in 1..=5 {
+            if !self.path.exists() {
+                return;
+            }
+            match std::fs::remove_dir_all(&self.path) {
+                Ok(()) if !self.path.exists() => {
+                    println!("🧹 Removed the unfinished instance folder {}", self.path.display());
+                    return;
+                }
+                Ok(()) => {}
+                Err(e) if attempt == 5 => {
+                    eprintln!("⚠️ Could not remove the unfinished instance folder {}: {}", self.path.display(), e);
+                    return;
+                }
+                Err(_) => {}
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
         }
     }
 }
@@ -199,7 +216,23 @@ fn check_free_disk_space(path: &std::path::Path) -> Result<()> {
     }
 }
 
+/// Install without the Cancel registration (end-to-end tests)
+#[cfg(test)]
 pub async fn install_modpack_with_shared_storage<F>(
+    modpack: Modpack,
+    settings: UserSettings,
+    emit_progress: F,
+    force_clean_install: bool,
+) -> Result<Vec<serde_json::Value>>
+where
+    F: Fn(String, f32, String) + Send + Sync + 'static + Clone,
+{
+    let _install_guard = InstallGuard::acquire(&modpack.id)?;
+    install_with_lock_held(modpack, settings, emit_progress, force_clean_install).await
+}
+
+/// The install itself; the caller holds the `InstallGuard` for this modpack
+async fn install_with_lock_held<F>(
     modpack: Modpack,
     settings: UserSettings,
     emit_progress: F,
@@ -212,8 +245,6 @@ where
     if modpack.url_modpack_zip.is_empty() {
         return Err(anyhow!("Modpack download URL cannot be empty for installation"));
     }
-
-    let _install_guard = InstallGuard::acquire(&modpack.id)?;
 
     let app_data_dir = crate::paths::launcher_root()?;
 
