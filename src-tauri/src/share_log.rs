@@ -402,9 +402,10 @@ pub struct RedactedText {
 #[tauri::command]
 pub async fn redact_log_text(text: String) -> Result<RedactedText, String> {
     tokio::task::spawn_blocking(move || {
-        let text = keep_end(&text, MAX_COPY_BYTES);
+        // Redact first: cutting first could split a token, and its tail would no longer
+        // match the patterns and be copied as is
         let (text, counts) = redact(&text, home_dir_string().as_deref());
-        RedactedText { text, counts }
+        RedactedText { text: keep_end(&text, MAX_COPY_BYTES), counts }
     })
     .await
     .map_err(|e| e.to_string())
