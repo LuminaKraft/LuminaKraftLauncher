@@ -756,6 +756,7 @@
     "or": "or"
   },
   "update": {
+    "waitingForIdle": "The launcher update is ready. It will install once what is running finishes (game, installs or deletes).",
     "alphaTitle": "Alpha Update Available",
     "betaTitle": "Beta Update Available",
     "rcTitle": "Release Candidate Available",

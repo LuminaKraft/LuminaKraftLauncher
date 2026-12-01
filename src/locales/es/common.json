@@ -757,6 +757,7 @@
     "or": "o"
   },
   "update": {
+    "waitingForIdle": "La actualización del launcher está lista. Se instalará cuando termine lo que está en marcha (juego, instalaciones o borrados).",
     "alphaTitle": "Actualización alpha disponible",
     "betaTitle": "Actualización beta disponible",
     "rcTitle": "Release Candidate disponible",

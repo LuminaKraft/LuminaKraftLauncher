@@ -144,10 +144,18 @@ function AppContent() {
 
     updateService.on('restart-failed', handleRestartFailed);
 
+    // The update is downloaded but waits for installs or the game to finish: say so,
+    // or the launcher seems to restart out of nowhere later
+    const handleWaitingForIdle = () => {
+      toast(t('update.waitingForIdle'), { icon: '⏳', duration: 10000 });
+    };
+    updateService.on('update-waiting-for-idle', handleWaitingForIdle);
+
     // Cleanup on unmount
     return () => {
       updateService.stopAutomaticChecking();
       updateService.off('restart-failed', handleRestartFailed);
+      updateService.off('update-waiting-for-idle', handleWaitingForIdle);
     };
   }, [updateService, launcherService]);
 
