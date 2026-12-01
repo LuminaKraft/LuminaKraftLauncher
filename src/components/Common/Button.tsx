@@ -1,6 +1,6 @@
 import React from 'react';
 import { Loader2, type LucideIcon } from 'lucide-react';
-import { useAnimationsEnabled } from '../../contexts/AnimationContext';
+import { useAnimationsEnabled } from '../../contexts/animationContextBase';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
 export type ButtonSize = 'sm' | 'md';

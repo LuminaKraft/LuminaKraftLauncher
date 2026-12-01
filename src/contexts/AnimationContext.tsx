@@ -1,15 +1,8 @@
-import React, { createContext, useContext, useCallback, useMemo, ReactNode } from 'react';
+import React, { useContext, useCallback, useMemo, ReactNode } from 'react';
 import { useLauncher } from './LauncherContext';
+import { AnimationContext } from './animationContextBase';
 
-interface AnimationContextType {
-  animationsEnabled: boolean;
-  getAnimationClass: (_baseClass: string, _animatedClass?: string) => string;
-  getAnimationStyle: (_style: React.CSSProperties) => React.CSSProperties;
-  getDelay: (_delay: number) => number;
-  withDelay: (_callback: () => void, _delay: number) => void;
-}
-
-const AnimationContext = createContext<AnimationContextType | undefined>(undefined);
+export { useAnimationsEnabled } from './animationContextBase';
 
 export const LOW_POWER_CLASS = 'low-power';
 
@@ -114,10 +107,6 @@ export function AnimationProvider({ children }: { children: ReactNode }) {
     </AnimationContext.Provider>
   );
 }
-
-/** Whether animations are on; true outside the provider (tests, isolated components) */
-export const useAnimationsEnabled = (): boolean =>
-  useContext(AnimationContext)?.animationsEnabled ?? true;
 
 export const useAnimation = () => {
   const context = useContext(AnimationContext);

@@ -3,7 +3,7 @@ import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/re
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from './IconButton';
-import { useAnimationsEnabled } from '../../contexts/AnimationContext';
+import { useAnimationsEnabled } from '../../contexts/animationContextBase';
 
 export type ModalDismiss = 'any' | 'explicit' | 'none';
 

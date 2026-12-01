@@ -1,11 +1,11 @@
-import { useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Wrench, FolderOpen, X, ExternalLink, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Wrench, FolderOpen, ExternalLink, RotateCcw } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import type { KnownError } from '../utils/knownErrors';
 import LauncherService from '../services/launcherService';
 import { ShareLogButton } from './Common/ShareLogButton';
+import { Modal } from './Common/Modal';
+import { Button } from './Common/Button';
 
 interface KnownErrorModalProps {
     isOpen: boolean;
@@ -29,18 +29,8 @@ export function KnownErrorModal({
 }: KnownErrorModalProps) {
     const { t, i18n } = useTranslation();
 
-    useEffect(() => {
-        const handleEsc = (e: KeyboardEvent) => {
-            if (e.key === 'Escape' && isOpen) {
-                onClose();
-            }
-        };
-        window.addEventListener('keydown', handleEsc);
-        return () => window.removeEventListener('keydown', handleEsc);
-    }, [isOpen, onClose]);
-
-    // Don't render if not open or no knownError
-    if (!isOpen || !knownError) return null;
+    // Don't render if no knownError
+    if (!knownError) return null;
 
     // Get localized content based on current language
     const lang = i18n.language?.startsWith('es') ? 'es' : 'en';
@@ -56,123 +46,90 @@ export function KnownErrorModal({
         }
     };
 
-    return createPortal(
-        <div
-            className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-            onClick={onClose}
-        >
-            <div
-                className="bg-dark-800 rounded-2xl max-w-lg w-full shadow-2xl border border-dark-600 overflow-hidden"
-                onClick={(e) => e.stopPropagation()}
-            >
-                {/* Header */}
-                <div className="bg-gradient-to-r from-orange-600/20 to-red-600/20 border-b border-dark-600 px-6 py-4">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-3">
-                            <div className="w-10 h-10 rounded-full bg-orange-500/20 flex items-center justify-center">
-                                <AlertTriangle className="w-5 h-5 text-orange-400" />
-                            </div>
-                            <h2 className="text-lg font-semibold text-white">
-                                {localized.title}
-                            </h2>
-                        </div>
-                        <button
-                            onClick={onClose}
-                            className="text-dark-400 hover:text-white transition-colors"
-                        >
-                            <X className="w-5 h-5" />
-                        </button>
-                    </div>
-                </div>
-
-                {/* Content */}
-                <div className="px-6 py-5 space-y-4">
-                    {/* Solution */}
-                    <div className="bg-dark-700/50 rounded-xl p-4 border border-dark-600">
-                        <h3 className="text-sm font-medium text-lumina-400 mb-2">
-                            {t('knownErrors.solution')}
-                        </h3>
-                        <p className="text-dark-200 text-sm whitespace-pre-line">
-                            {localized.solution}
-                        </p>
-                    </div>
-
-                    {/* Original Error (collapsed by default) */}
-                    {originalError && (
-                        <details className="group">
-                            <summary className="text-xs text-dark-400 cursor-pointer hover:text-dark-300 transition-colors">
-                                {t('knownErrors.showTechnicalDetails')}
-                            </summary>
-                            <div className="mt-2 p-3 bg-dark-900 rounded-lg text-xs text-dark-400 font-mono overflow-x-auto">
-                                {originalError}
-                            </div>
-                        </details>
-                    )}
-
-                    {/* Discord Support */}
-                    <div className="flex items-center gap-2 text-sm text-dark-400">
-                        <span>{t('knownErrors.needHelp')}</span>
-                        <button
-                            onClick={() => invoke('open_url', { url: 'https://discord.gg/5wwpdpu83K' }).catch(console.error)}
-                            className="inline-flex items-center gap-1 text-lumina-400 hover:text-lumina-300 transition-colors"
-                        >
-                            {t('knownErrors.openTicket')}
-                            <ExternalLink className="w-3 h-3" />
-                        </button>
-                    </div>
-
-                    {/* Share latest.log so support can read it from a link */}
-                    {modpackId && <ShareLogButton modpackId={modpackId} />}
-                </div>
-
-                {/* Actions */}
-                <div className="px-6 py-4 bg-dark-900/50 border-t border-dark-600 flex gap-3">
+    return (
+        <Modal
+            open={isOpen}
+            onClose={onClose}
+            dismiss="any"
+            title={localized.title}
+            footer={
+                <>
                     {extraAction && (
-                        <button
+                        <Button
+                            type="button"
+                            icon={RotateCcw}
                             onClick={() => {
                                 extraAction.onClick();
                                 onClose();
                             }}
-                            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-sm font-medium transition-colors"
                         >
-                            <RotateCcw className="w-4 h-4" />
                             {extraAction.label}
-                        </button>
+                        </Button>
                     )}
-
                     {knownError.canRetry && onRepair && (
-                        <button
+                        <Button
+                            type="button"
+                            icon={Wrench}
                             onClick={() => {
                                 onRepair();
                                 onClose();
                             }}
-                            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-sm font-medium transition-colors"
                         >
-                            <Wrench className="w-4 h-4" />
                             {t('knownErrors.retryButton')}
-                        </button>
+                        </Button>
                     )}
-
                     {modpackId && (
-                        <button
-                            onClick={handleOpenLogsFolder}
-                            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-dark-700 hover:bg-dark-600 text-white rounded-xl text-sm font-medium transition-colors"
-                        >
-                            <FolderOpen className="w-4 h-4" />
+                        <Button type="button" variant="secondary" icon={FolderOpen} onClick={handleOpenLogsFolder}>
                             {t('knownErrors.openFolder')}
-                        </button>
+                        </Button>
                     )}
-
-                    <button
-                        onClick={onClose}
-                        className="flex-1 px-4 py-2.5 bg-dark-700 hover:bg-dark-600 text-white rounded-xl text-sm font-medium transition-colors"
-                    >
+                    <Button type="button" variant="secondary" onClick={onClose}>
                         {t('app.close')}
+                    </Button>
+                </>
+            }
+        >
+            <div className="space-y-4">
+                {/* Solution */}
+                <div className="rounded-lg border border-warning/30 bg-warning/10 p-4">
+                    <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-warning">
+                        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        {t('knownErrors.solution')}
+                    </h3>
+                    <p className="text-sm text-fg-secondary whitespace-pre-line">
+                        {localized.solution}
+                    </p>
+                </div>
+
+                {/* Original Error (collapsed by default) */}
+                {originalError && (
+                    <details className="group">
+                        <summary className="text-xs text-fg-muted cursor-pointer hover:text-fg-secondary transition-colors">
+                            {t('knownErrors.showTechnicalDetails')}
+                        </summary>
+                        <div className="mt-2 p-3 bg-app rounded-lg text-xs text-fg-secondary font-mono overflow-x-auto select-text">
+                            {originalError}
+                        </div>
+                    </details>
+                )}
+
+                {/* Discord Support */}
+                <div className="flex items-center gap-2 text-sm text-fg-muted">
+                    <span>{t('knownErrors.needHelp')}</span>
+                    <button
+                        type="button"
+                        onClick={() => invoke('open_url', { url: 'https://discord.gg/5wwpdpu83K' }).catch(console.error)}
+                        className="inline-flex items-center gap-1 text-accent hover:underline"
+                    >
+                        {t('knownErrors.openTicket')}
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
                     </button>
                 </div>
+
+                {/* Share latest.log so support can read it from a link */}
+                {modpackId && <ShareLogButton modpackId={modpackId} />}
             </div>
-        </div>,
-        document.body
+        </Modal>
     );
 }
 
