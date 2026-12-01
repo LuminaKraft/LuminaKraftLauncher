@@ -456,6 +456,26 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
     }, 50);
   };
 
+  // A first install cancelled (or failed) while its page is open leaves nothing behind:
+  // go back to the list instead of an "Importing modpack…" page with an Install button
+  const lastSelectedStatusRef = useRef<{ id: string; status?: string } | null>(null);
+  useEffect(() => {
+    if (!selectedModpackId) {
+      lastSelectedStatusRef.current = null;
+      return;
+    }
+    const status = modpackStates[selectedModpackId]?.status;
+    const previous = lastSelectedStatusRef.current;
+    lastSelectedStatusRef.current = { id: selectedModpackId, status };
+    const stoppedInstalling =
+      previous?.id === selectedModpackId &&
+      previous.status === 'installing' &&
+      (status === undefined || status === 'not_installed');
+    if (stoppedInstalling && !instances.some(i => i.id === selectedModpackId)) {
+      handleBackToList();
+    }
+  });
+
   /**
    * Update modpack in cache when edited
    */

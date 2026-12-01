@@ -90,8 +90,8 @@ En la app de escritorio (versión dev contra la Supabase local, y versión relea
 - Arreglo `3391d03`: al abrir un modpack importado no sale ningún "Error fetching modpack from Supabase" y no se hace ninguna petición a Supabase.
 - Arreglo `2b041ef`: al cancelar la importación de Cobblemon (al 75 %) se borra `instances/Cobblemon_Modpack_Fabric_` y el modpack desaparece de "Mis Modpacks".
 
-**Detalles menores vistos (sin arreglar):**
-- Si cancelas estando en la página del modpack, esta se queda en "Importando modpack… Por favor espera" con un botón "Instalar". Se arregla al pulsar "Volver a la Lista".
+**Detalles menores vistos (arreglados y comprobados en la app el 2026-12-01):**
+- Si cancelas estando en la página del modpack, esta se quedaba en "Importando modpack… Por favor espera" con un botón "Instalar". Ahora vuelve sola a la lista.
 - Cancelar sale dos veces en la consola como error ("Error installing modpack from ZIP: … INSTALL_CANCELLED"), aunque lo ha pedido el jugador.
 
 **Sin explicar:** la versión dev se cerró sola una vez con la bandeja activada y no se repitió en 20 pruebas. Desde `7f674b4`, `launcher.log` apunta con hora por qué se cierra el launcher; si vuelve a pasar en la versión release, mirar ahí.
