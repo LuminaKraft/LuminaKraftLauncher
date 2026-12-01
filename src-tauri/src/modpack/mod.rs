@@ -120,6 +120,117 @@ pub fn is_safe_relative_path(raw: &str) -> bool {
         && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
+/// Put the files of a modpack's `overrides/` folder into the instance (in parallel).
+///
+/// They are MOVED, not copied: `src` is a temporary folder inside the instance (the same
+/// volume), so a rename is instant and avoids writing every config, script and texture twice.
+/// If a rename is refused (a locked file) it falls back to copy + delete. Files that are the
+/// player's own settings (see `is_player_settings_file`) are left alone when they already exist.
+/// Failures are collected instead of ignored: a config or mod that silently fails to arrive
+/// (antivirus lock, full disk, OneDrive placeholder) leaves the player with a broken install.
+pub fn move_dir_contents(src: &std::path::Path, dst: &std::path::Path) -> anyhow::Result<()> {
+    use rayon::prelude::*;
+    use walkdir::WalkDir;
+
+    if !src.is_dir() {
+        return Err(anyhow::anyhow!("{} is not a directory", src.display()));
+    }
+
+    let entries: Vec<_> = WalkDir::new(src).into_iter().filter_map(|e| e.ok()).collect();
+
+    let failures: Vec<String> = entries
+        .into_par_iter()
+        .filter_map(|entry| {
+            let src_path = entry.path();
+            if !src_path.is_file() {
+                return None;
+            }
+            let relative = src_path.strip_prefix(src).ok()?;
+            let dst_path = dst.join(relative);
+            if dst_path.exists() && is_player_settings_file(relative) {
+                return None; // keep the player's own settings on updates
+            }
+            if let Some(parent) = dst_path.parent() {
+                if let Err(e) = std::fs::create_dir_all(parent) {
+                    return Some(format!("{}: {}", relative.display(), e));
+                }
+            }
+            if std::fs::rename(src_path, &dst_path).is_ok() {
+                return None;
+            }
+            // Refused (or a different volume): copy, then drop the original
+            match std::fs::copy(src_path, &dst_path) {
+                Ok(_) => {
+                    let _ = std::fs::remove_file(src_path);
+                    None
+                }
+                Err(e) => Some(format!("{}: {}", relative.display(), e)),
+            }
+        })
+        .collect();
+
+    if !failures.is_empty() {
+        return Err(anyhow::anyhow!(
+            "Could not install {} modpack file(s) (antivirus or full disk?): {}",
+            failures.len(),
+            failures.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+        ));
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod move_tests {
+    use super::move_dir_contents;
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("lk-move-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write(path: &std::path::Path, content: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+
+    #[test]
+    fn overrides_land_in_the_instance_replacing_old_files_and_keeping_player_settings() {
+        let root = temp("ok");
+        let (src, dst) = (root.join("overrides"), root.join("instance"));
+        write(&src.join("config/a.toml"), "new");
+        write(&src.join("scripts/deep/b.zs"), "script");
+        write(&src.join("options.txt"), "pack defaults");
+        write(&dst.join("config/a.toml"), "old");
+        write(&dst.join("options.txt"), "the player's own settings");
+
+        move_dir_contents(&src, &dst).unwrap();
+
+        assert_eq!(std::fs::read_to_string(dst.join("config/a.toml")).unwrap(), "new", "pack files replace old ones");
+        assert_eq!(std::fs::read_to_string(dst.join("scripts/deep/b.zs")).unwrap(), "script");
+        assert_eq!(std::fs::read_to_string(dst.join("options.txt")).unwrap(), "the player's own settings");
+        assert!(!src.join("config/a.toml").exists(), "files are moved, not written twice");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_missing_source_or_an_unwritable_target_is_reported() {
+        let root = temp("err");
+        assert!(move_dir_contents(&root.join("nope"), &root.join("dst")).is_err());
+
+        let src = root.join("overrides");
+        write(&src.join("config/a.toml"), "x");
+        // A *file* named "config" in the instance makes creating config/ impossible
+        let dst = root.join("instance");
+        write(&dst.join("config"), "blocker");
+        let err = move_dir_contents(&src, &dst).unwrap_err().to_string();
+        assert!(err.contains("Could not install 1 modpack file(s)"), "{}", err);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// Folder inside the instance where an update leaves the files it would otherwise delete
 pub const SET_ASIDE_DIR: &str = "removed-by-update";
 
