@@ -75,9 +75,9 @@ pub const HASH_RETRY_WAIT: Duration = Duration::from_millis(10);
 
 /// Wait before the final pass over the files that failed for network reasons
 #[cfg(not(test))]
-const FINAL_PASS_WAIT: Duration = Duration::from_secs(10);
+pub(crate) const FINAL_PASS_WAIT: Duration = Duration::from_secs(10);
 #[cfg(test)]
-const FINAL_PASS_WAIT: Duration = Duration::from_millis(20);
+pub(crate) const FINAL_PASS_WAIT: Duration = Duration::from_millis(20);
 
 /// Start of the error text when the budget runs out. Deliberately not one of the words that
 /// `net::is_network_error_message` looks for: waiting for the network again would defeat it.

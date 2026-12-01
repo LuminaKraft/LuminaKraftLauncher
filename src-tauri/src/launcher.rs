@@ -360,8 +360,10 @@ where
         emit_progress("progress.downloadingMinecraft".to_string(), 20.0, "downloading_minecraft".to_string());
         
         // Bounded retry loop for Minecraft installation (libraries/assets).
-        // Max 20 attempts (~100s with 5s sleep) prevents indefinite hang on degraded networks.
-        const MAX_NETWORK_RETRIES: u32 = 20;
+        // Every round already retries each file (with waits, resuming cuts) and gives the files
+        // lost to the network a final pass, so a few rounds are enough: more only repeated the
+        // manifests and the scan of every existing file on each lap.
+        const MAX_NETWORK_RETRIES: u32 = 4;
         let mut attempt: u32 = 0;
         loop {
             match minecraft::install_minecraft_with_lyceris_progress(&modpack, &settings, meta_dirs.meta_dir.clone(), {

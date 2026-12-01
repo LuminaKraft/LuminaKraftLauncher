@@ -371,28 +371,28 @@ where
     // Download all categories in parallel using tokio::try_join!
     // This is the key optimization from Modrinth!
     let (assets_result, libraries_result, java_result, client_result) = tokio::join!(
-        download_files_parallel(
+        download_with_final_pass(
             asset_files,
             download_semaphore.clone(),
             progress.clone(),
             emit_progress.clone(),
             "Assets".to_string(),
         ),
-        download_files_parallel(
+        download_with_final_pass(
             library_files,
             download_semaphore.clone(),
             progress.clone(),
             emit_progress.clone(),
             "Libraries".to_string(),
         ),
-        download_files_parallel(
+        download_with_final_pass(
             java_files,
             download_semaphore.clone(),
             progress.clone(),
             emit_progress.clone(),
             "Java Runtime".to_string(),
         ),
-        download_files_parallel(
+        download_with_final_pass(
             client_file,
             download_semaphore.clone(),
             progress.clone(),
@@ -416,7 +416,70 @@ where
     Ok(version_meta)
 }
 
-/// Download files in parallel with semaphore-controlled concurrency.
+/// A file that could not be downloaded, with the reason
+struct FailedFile {
+    file: DownloadFile,
+    error: anyhow::Error,
+}
+
+fn is_disk_error(error: &anyhow::Error) -> bool {
+    error.to_string().contains("DISK_WRITE_ERROR")
+}
+
+/// Whether the failure may go away on its own (network cut, overloaded server, silence)
+fn is_retryable(error: &anyhow::Error) -> bool {
+    let text = error.to_string();
+    crate::utils::net::is_network_error_message(&text) || text.starts_with(crate::utils::downloader::IDLE_BUDGET_MESSAGE)
+}
+
+/// Download `files`, and give the ones lost to the network one more try at the end, once the
+/// connection has usually come back. Fails (so Minecraft is not marked as installed) if any file
+/// is still missing, with a message that sounds like a network problem only when all of them are.
+async fn download_with_final_pass<F>(
+    files: Vec<DownloadFile>,
+    download_semaphore: Arc<Semaphore>,
+    progress: Arc<ProgressTracker>,
+    emit_progress: F,
+    category: String,
+) -> Result<()>
+where
+    F: Fn(String, f32, String) + Send + Sync + 'static + Clone,
+{
+    let failed = download_files_parallel(files, download_semaphore.clone(), progress.clone(), emit_progress.clone(), category.clone()).await;
+    if failed.is_empty() {
+        return Ok(());
+    }
+
+    // The disk is not going to get better by asking again
+    if let Some(disk) = failed.iter().find(|f| is_disk_error(&f.error)) {
+        return Err(anyhow!("{}", disk.error));
+    }
+
+    let (retryable, mut still_failed): (Vec<FailedFile>, Vec<FailedFile>) =
+        failed.into_iter().partition(|f| is_retryable(&f.error));
+    if !retryable.is_empty() {
+        println!("🔁 Retrying {} {} file(s) that failed because of the network...", retryable.len(), category);
+        tokio::time::sleep(crate::utils::downloader::FINAL_PASS_WAIT).await;
+        let files: Vec<DownloadFile> = retryable.into_iter().map(|f| f.file).collect();
+        let again = download_files_parallel(files, download_semaphore, progress, emit_progress, category.clone()).await;
+        if let Some(disk) = again.iter().find(|f| is_disk_error(&f.error)) {
+            return Err(anyhow!("{}", disk.error));
+        }
+        still_failed.extend(again);
+    }
+
+    if still_failed.is_empty() {
+        return Ok(());
+    }
+    let count = still_failed.len();
+    Err(match still_failed.iter().find(|f| !is_retryable(&f.error)) {
+        Some(real) => anyhow!("Could not download {} {} file(s). First error: {}", count, category, real.error),
+        None => anyhow!("Network error: {} {} file(s) could not be downloaded ({})", count, category, still_failed[0].error),
+    })
+}
+
+/// Download files in parallel with semaphore-controlled concurrency, returning the ones that
+/// failed (every file is attempted unless the disk fails).
 ///
 /// Each file goes through the shared downloader: written to `<name>.part`, resumed with
 /// `Range` after a cut, renamed only when complete, and given up after `IDLE_BUDGET` without
@@ -428,12 +491,12 @@ async fn download_files_parallel<F>(
     progress: Arc<ProgressTracker>,
     emit_progress: F,
     category: String,
-) -> Result<()>
+) -> Vec<FailedFile>
 where
     F: Fn(String, f32, String) + Send + Sync + 'static + Clone,
 {
     if files.is_empty() {
-        return Ok(());
+        return Vec::new();
     }
 
     progress.set_category(&category);
@@ -442,7 +505,7 @@ where
     // Set when the disk (not the network) failed: retrying or trying the rest cannot help
     let disk_failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
-    let results: Vec<Result<()>> = stream::iter(files)
+    let results: Vec<std::result::Result<(), FailedFile>> = stream::iter(files)
         .map(|file| {
             let download_sem = download_semaphore.clone();
             let progress = progress.clone();
@@ -452,18 +515,21 @@ where
 
             async move {
                 // Acquire download permit
-                let _download_permit = download_sem.acquire().await
-                    .map_err(|e| anyhow!("Semaphore error: {}", e))?;
+                let _download_permit = match download_sem.acquire().await {
+                    Ok(permit) => permit,
+                    Err(e) => return Err(FailedFile { file, error: anyhow!("Semaphore error: {}", e) }),
+                };
 
                 if disk_failed.load(Ordering::SeqCst) {
-                    return Err(anyhow!("Skipped {}: an earlier file could not be written to disk", file.path.display()));
+                    let error = anyhow!("Skipped {}: an earlier file could not be written to disk", file.path.display());
+                    return Err(FailedFile { file, error });
                 }
 
-                if let Err(e) = download_and_verify(&file).await {
-                    if e.to_string().contains("DISK_WRITE_ERROR") {
+                if let Err(error) = download_and_verify(&file).await {
+                    if is_disk_error(&error) {
                         disk_failed.store(true, Ordering::SeqCst);
                     }
-                    return Err(e);
+                    return Err(FailedFile { file, error });
                 }
 
                 // Update progress
@@ -486,16 +552,7 @@ where
         .collect()
         .await;
 
-    // Check for errors: report the first real cause, not a "skipped" echo of it
-    let mut skipped = None;
-    for result in results {
-        match result {
-            Err(e) if e.to_string().starts_with("Skipped ") => skipped = skipped.or(Some(e)),
-            Err(e) => return Err(e),
-            Ok(()) => {}
-        }
-    }
-    skipped.map_or(Ok(()), Err)
+    results.into_iter().filter_map(|r| r.err()).collect()
 }
 
 /// Rounds of download + SHA1 check before a file is declared corrupt
@@ -787,7 +844,7 @@ mod tests {
     async fn run(files: Vec<DownloadFile>, concurrency: usize) -> Result<()> {
         let progress = Arc::new(ProgressTracker::new());
         progress.set_total(files.len() as u64);
-        download_files_parallel(files, Arc::new(Semaphore::new(concurrency)), progress, |_, _, _| {}, "Test".to_string()).await
+        download_with_final_pass(files, Arc::new(Semaphore::new(concurrency)), progress, |_, _, _| {}, "Test".to_string()).await
     }
 
     #[tokio::test]
@@ -881,6 +938,80 @@ mod tests {
 
         assert!(err.contains("DISK_WRITE_ERROR"), "the real cause must be reported: {}", err);
         assert_eq!(server.requests(), 1, "the other files must not even be requested");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn files_lost_to_the_network_are_retried_at_the_end_and_the_install_goes_on() {
+        let body = b"library-bytes".to_vec();
+        let hits = Arc::new(std::sync::Mutex::new(std::collections::HashMap::<String, usize>::new()));
+        // /flaky is cut for the 4 attempts of the first pass, then the connection is back
+        let server = spawn({
+            let (body, hits) = (body.clone(), hits.clone());
+            move |req| {
+                let n = {
+                    let mut hits = hits.lock().unwrap();
+                    let n = hits.entry(req.path.clone()).or_insert(0);
+                    *n += 1;
+                    *n
+                };
+                if req.path == "/flaky" && n <= 4 {
+                    Response::Cut { declared: body.len(), sent: body[..3].to_vec() }
+                } else {
+                    Response::Ok(body.clone())
+                }
+            }
+        })
+        .await;
+        let dir = temp_dir("final-pass");
+        let files = vec![
+            file(server.url("/ok"), dir.join("ok.jar"), &body),
+            file(server.url("/flaky"), dir.join("flaky.jar"), &body),
+        ];
+
+        run(files, 2).await.unwrap();
+
+        assert_eq!(std::fs::read(dir.join("flaky.jar")).unwrap(), body);
+        assert_eq!(std::fs::read(dir.join("ok.jar")).unwrap(), body);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_file_that_never_arrives_fails_the_install_with_a_network_message() {
+        let server = spawn(|_| Response::Cut { declared: 10, sent: b"abc".to_vec() }).await;
+        let dir = temp_dir("never");
+        let files = vec![file(server.url("/a"), dir.join("a.jar"), b"0123456789")];
+
+        let err = run(files, 1).await.unwrap_err().to_string();
+
+        assert!(crate::utils::net::is_network_error_message(&err), "the caller must treat it as a network problem: {}", err);
+        assert!(err.contains("1 Test file(s)"), "{}", err);
+        assert!(!dir.join("a.jar").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_permanent_error_is_not_retried_and_does_not_look_like_a_network_problem() {
+        let server = spawn(|req| {
+            if req.path == "/gone" {
+                Response::Status { code: 404, retry_after: None }
+            } else {
+                Response::Ok(b"fine".to_vec())
+            }
+        })
+        .await;
+        let dir = temp_dir("permanent");
+        let files = vec![
+            file(server.url("/gone"), dir.join("gone.jar"), b"fine"),
+            file(server.url("/fine"), dir.join("fine.jar"), b"fine"),
+        ];
+
+        let err = run(files, 1).await.unwrap_err().to_string();
+
+        assert!(!crate::utils::net::is_network_error_message(&err), "a 404 must not send the caller to wait for the network: {}", err);
+        assert!(err.contains("HTTP 404"), "{}", err);
+        assert_eq!(server.requests(), 2, "one request for the 404 (no final pass) and one for the good file");
+        assert!(dir.join("fine.jar").exists(), "the other files are still downloaded");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
