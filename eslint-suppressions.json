@@ -24,11 +24,6 @@
       "count": 13
     }
   },
-  "src/components/Layout/AccountDropdown.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/components/Layout/Sidebar.tsx": {
     "no-restricted-syntax": {
       "count": 1

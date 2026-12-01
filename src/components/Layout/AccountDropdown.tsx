@@ -6,6 +6,8 @@ import AuthService from '../../services/authService';
 import toast from 'react-hot-toast';
 import { supabase } from '../../services/supabaseClient';
 import { ModpackManagementService } from '../../services/modpackManagementService';
+import { Button } from '../Common/Button';
+import { IconButton } from '../Common/IconButton';
 
 interface MinecraftAccountDropdownProps {
   isOpen: boolean;
@@ -90,7 +92,6 @@ const MinecraftAccountDropdown: React.FC<MinecraftAccountDropdownProps> = ({
     position: 'absolute',
     top: rect.bottom + 8,
     left: rect.left,
-    zIndex: 1000,
   };
 
   const handleMicrosoftLogin = async () => {
@@ -149,30 +150,30 @@ const MinecraftAccountDropdown: React.FC<MinecraftAccountDropdownProps> = ({
 
   return (
     <div
-      className="minecraft-account-dropdown w-72 bg-dark-800 border border-dark-600 rounded-lg shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-100"
+      className="minecraft-account-dropdown z-dropdown w-72 bg-surface border border-line rounded-lg shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-100"
       style={style}
     >
-      <div className="p-4 border-b border-dark-700 bg-dark-900/30">
-        <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider mb-1">{t('auth.microsoftAccount')}</h3>
-        <p className="text-xs text-gray-500">{t('auth.minecraftAccountDesc')}</p>
+      <div className="p-4 border-b border-line bg-app/30">
+        <h3 className="text-sm font-bold text-fg-secondary uppercase tracking-wider mb-1">{t('auth.microsoftAccount')}</h3>
+        <p className="text-xs text-fg-muted">{t('auth.minecraftAccountDesc')}</p>
       </div>
 
       <div className="p-4 space-y-4">
         {/* Current Status */}
-        <div className={`p-3 rounded-lg border ${isMicrosoft ? 'bg-green-900/10 border-green-800/30' : 'bg-dark-700 border-dark-600'}`}>
+        <div className={`p-3 rounded-lg border ${isMicrosoft ? 'bg-success-solid/10 border-success-solid/30' : 'bg-surface-raised border-line'}`}>
           <div className="flex items-center space-x-3">
-            <div className={`w-10 h-10 rounded flex items-center justify-center ${isMicrosoft ? 'bg-green-600/20 text-green-400' : 'bg-dark-600 text-gray-400'}`}>
-              {isMicrosoft ? <Gamepad2 className="w-6 h-6" /> : <WifiOff className="w-6 h-6" />}
+            <div className={`w-10 h-10 rounded flex items-center justify-center ${isMicrosoft ? 'bg-success-solid/20 text-success' : 'bg-surface-hover text-fg-secondary'}`}>
+              {isMicrosoft ? <Gamepad2 className="w-6 h-6" aria-hidden="true" /> : <WifiOff className="w-6 h-6" aria-hidden="true" />}
             </div>
             <div>
               {isMicrosoft ? (
-                <p className="text-white font-medium">
+                <p className="text-fg font-medium">
                   {userSettings.microsoftAccount?.username}
                 </p>
               ) : (
                 <>
-                  <p className="text-white font-medium">{t('auth.offlineMode')}</p>
-                  <p className="text-xs text-gray-400">{userSettings.username}</p>
+                  <p className="text-fg font-medium">{t('auth.offlineMode')}</p>
+                  <p className="text-xs text-fg-secondary">{userSettings.username}</p>
                 </>
               )}
             </div>
@@ -184,100 +185,98 @@ const MinecraftAccountDropdown: React.FC<MinecraftAccountDropdownProps> = ({
           <div className="space-y-3">
             {/* Offline Username Editor */}
             <div>
-              <label className="block text-xs text-gray-400 mb-1">{t('settings.username')}</label>
+              <label htmlFor="account-dropdown-username" className="block text-xs text-fg-muted mb-1">{t('settings.username')}</label>
               <div className="flex space-x-2">
                 <input
+                  id="account-dropdown-username"
                   type="text"
                   value={offlineUsername}
                   onChange={(e) => setOfflineUsername(e.target.value)}
-                  className="flex-1 bg-dark-900 border border-dark-600 rounded px-2 py-1 text-sm text-white focus:ring-1 focus:ring-lumina-500 outline-none"
+                  className="flex-1 min-w-0 bg-app border border-line-strong rounded px-2 py-1 text-sm text-fg placeholder-fg-muted"
                   placeholder={t('settings.usernamePlaceholder')}
                 />
-                <button
-                  onClick={handleSaveOfflineUsername}
-                  className="px-3 py-1 bg-dark-600 hover:bg-dark-500 text-white text-xs rounded transition-colors"
-                >
+                <Button type="button" variant="secondary" size="sm" onClick={handleSaveOfflineUsername}>
                   {t('app.save')}
-                </button>
+                </Button>
               </div>
             </div>
 
             <div className="relative">
               <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-dark-600"></div>
+                <div className="w-full border-t border-line"></div>
               </div>
               <div className="relative flex justify-center text-xs">
-                <span className="px-2 bg-dark-800 text-gray-500">{t('common.or')}</span>
+                <span className="px-2 bg-surface text-fg-muted">{t('common.or')}</span>
               </div>
             </div>
 
             <button
+              type="button"
               onClick={handleMicrosoftLogin}
               disabled={isAuthenticating}
+              aria-busy={isAuthenticating || undefined}
               className="w-full btn-primary flex items-center justify-center space-x-2 py-2"
             >
               {isAuthenticating ? (
                 <span className="animate-pulse">{t('auth.signing')}</span>
               ) : (
                 <>
-                  <svg className="w-4 h-4" viewBox="0 0 21 21" fill="currentColor">
+                  <svg className="w-4 h-4" viewBox="0 0 21 21" fill="currentColor" aria-hidden="true">
                     <path d="M0 0h10v10H0V0zm11 0h10v10H11V0zM0 11h10v10H0V11zm11 0h10v10H11V11z" />
                   </svg>
                   <span>{t('auth.signInMicrosoft')}</span>
                 </>
               )}
             </button>
-            <p className="text-[10px] text-center text-gray-500">
+            <p className="text-xs text-center text-fg-muted">
               {t('auth.microsoftDescription')}
             </p>
           </div>
         ) : (
           <div className="space-y-3">
-            <button
-              onClick={handleSwitchToOffline}
-              className="w-full btn-secondary flex items-center justify-center space-x-2 text-sm"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>{t('auth.offlineMode')}</span>
-            </button>
-            <p className="text-[10px] text-center text-gray-500">
+            <Button type="button" variant="secondary" icon={LogOut} fullWidth onClick={handleSwitchToOffline}>
+              {t('auth.offlineMode')}
+            </Button>
+            <p className="text-xs text-center text-fg-muted">
               {t('auth.offlineModeDescription')}
             </p>
           </div>
         )}
 
         {/* LuminaKraft Account Section */}
-        <div className="pt-3 border-t border-dark-700">
+        <div className="pt-3 border-t border-line">
           <div className="flex items-center justify-between mb-2">
-            <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider">{t('settings.luminakraftAccount')}</h4>
+            <h4 className="text-xs font-bold text-fg-secondary uppercase tracking-wider">{t('settings.luminakraftAccount')}</h4>
           </div>
           {luminaKraftUser ? (
-            <div className="flex items-center justify-between p-2 bg-lumina-900/10 border border-lumina-800/30 rounded">
-              <div className="flex items-center space-x-2">
-                <UserIcon className="w-4 h-4 text-lumina-400" />
-                <span className="text-sm text-white">{luminaKraftUser.user_metadata?.display_name || luminaKraftUser.email}</span>
+            <div className="flex items-center justify-between p-2 bg-lumina-500/10 border border-lumina-500/30 rounded">
+              <div className="flex items-center space-x-2 min-w-0">
+                <UserIcon className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
+                <span className="text-sm text-fg truncate">{luminaKraftUser.user_metadata?.display_name || luminaKraftUser.email}</span>
               </div>
-              <button
+              <IconButton
+                label={t('navigation.account')}
+                icon={Settings}
+                size="sm"
                 onClick={() => {
                   onNavigateToAccount?.();
                   onClose();
                 }}
-                className="text-xs px-2 py-1 text-lumina-400 hover:text-lumina-300 hover:bg-lumina-400/10 rounded transition-colors"
-              >
-                <Settings className="w-3 h-3" />
-              </button>
+              />
             </div>
           ) : (
-            <button
+            <Button
+              type="button"
+              variant="secondary"
+              icon={LogIn}
+              fullWidth
               onClick={() => {
                 onNavigateToAccount?.();
                 onClose();
               }}
-              className="w-full btn-secondary text-sm py-2 flex items-center justify-center space-x-2"
             >
-              <LogIn className="w-4 h-4" />
-              <span>{t('auth.signIn')}</span>
-            </button>
+              {t('auth.signIn')}
+            </Button>
           )}
         </div>
       </div>
