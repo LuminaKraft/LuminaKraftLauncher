@@ -70,6 +70,14 @@ describe('AnimationProvider', () => {
     expect(injectedStyle()).toBeNull();
   });
 
+  it('the OS "reduce motion" preference turns JS animations off (L-08)', () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    const { getByTestId, unmount } = renderWith({ enableAnimations: true });
+    expect(getByTestId('probe').textContent).toBe('off');
+    expect(injectedStyle()).not.toBeNull();
+    unmount();
+  });
+
   it('turning low power mode off restores animations', () => {
     const view = renderWith({ lowPowerMode: true });
     expect(view.getByTestId('probe').textContent).toBe('off');

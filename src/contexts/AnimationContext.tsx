@@ -18,11 +18,32 @@ export const DISABLED_ANIMATIONS_CSS = `
         }
       `;
 
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+
+/** The OS "reduce motion" preference, kept up to date if the player changes it (L-08). */
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = React.useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(REDUCED_MOTION_QUERY).matches
+      : false,
+  );
+  React.useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia(REDUCED_MOTION_QUERY);
+    const onChange = (e: MediaQueryListEvent) => setReduced(e.matches);
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
+  }, []);
+  return reduced;
+}
+
 export function AnimationProvider({ children }: { children: ReactNode }) {
   const { userSettings } = useLauncher();
   const lowPowerMode = userSettings.lowPowerMode === true; // default to false
-  // Low power mode forces animations off without touching the saved animations setting
-  const animationsEnabled = userSettings.enableAnimations !== false && !lowPowerMode; // default to true
+  const prefersReducedMotion = usePrefersReducedMotion();
+  // Low power mode and the OS "reduce motion" preference force animations off
+  // without touching the saved animations setting
+  const animationsEnabled = userSettings.enableAnimations !== false && !lowPowerMode && !prefersReducedMotion; // default to true
 
   const getAnimationClass = useCallback((baseClass: string, animatedClass: string = '') => {
     if (!animationsEnabled) return baseClass;
