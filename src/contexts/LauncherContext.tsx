@@ -13,6 +13,7 @@ import { IntegrityError } from '../services/IntegrityError';
 import { IntegrityErrorModal } from '../components/Modpacks/IntegrityErrorModal';
 import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
+import { reduceModpackProgress } from '../utils/progressEta';
 
 // Define LauncherState here since it is missing from types
 interface LauncherState {
@@ -131,95 +132,26 @@ function launcherReducer(state: LauncherState, action: LauncherAction): Launcher
           [action.payload.id]: action.payload.state,
         },
       };
-    case 'UPDATE_MODPACK_PROGRESS':
-      const currentProgress = state.modpackStates[action.payload.id]?.progress;
-      const newProgress = action.payload.progress;
-
-      // Calcular tiempo estimado
-      const currentTime = Date.now();
-      const currentState = state.modpackStates[action.payload.id];
-      let eta = '';
-      let progressHistory = currentState?.progressHistory || [];
-
-      // Add new entry to history (keep last 20 entries for better stability)
-      progressHistory = [...progressHistory.slice(-19), {
-        percentage: newProgress.percentage,
-        timestamp: currentTime
-      }];
-
-      // Calculate ETA only if we have enough data and progress is between 10% and 95%
-      if (progressHistory.length >= 5 && newProgress.percentage > 10 && newProgress.percentage < 95) {
-        // Use larger window for better stability - last 10 points if available
-        const windowSize = Math.min(10, progressHistory.length);
-        const windowStart = progressHistory.length - windowSize;
-        const window = progressHistory.slice(windowStart);
-
-        const oldest = window[0];
-        const newest = window[window.length - 1];
-
-        const timeElapsed = (newest.timestamp - oldest.timestamp) / 1000; // seconds
-        const progressMade = newest.percentage - oldest.percentage;
-
-        if (progressMade > 0.5 && timeElapsed > 2) { // More restrictive to avoid jumps
-          const remainingProgress = 100 - newProgress.percentage;
-          let estimatedTimeRemaining = (remainingProgress * timeElapsed) / progressMade;
-
-          // Smooth ETA using moving average with previous ETA
-          if (currentState?.lastEtaSeconds) {
-            const weight = 0.7; // 70% previous value, 30% new value (smoother)
-            estimatedTimeRemaining = (currentState.lastEtaSeconds * weight) + (estimatedTimeRemaining * (1 - weight));
-          }
-
-          // Only show if reasonable (less than 30 minutes)
-          if (estimatedTimeRemaining < 1800) {
-            const minutes = Math.floor(estimatedTimeRemaining / 60);
-            const seconds = Math.floor(estimatedTimeRemaining % 60);
-            eta = minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
-          }
-
-          // Guardar el valor en segundos para suavizado futuro (solo si currentState existe)
-          if (currentState) {
-            currentState.lastEtaSeconds = estimatedTimeRemaining;
-          }
-        }
-      }
-
-      // Prevenir que el porcentaje baje (excepto cuando se reinicia al 0-5% o durante mod downloads)
-      let finalPercentage = newProgress.percentage;
-      if (currentProgress && newProgress.percentage > 5) {
-        // Allow backwards progress if we're in mod download phase (75-95% range)
-        const isModDownloadPhase = newProgress.step?.includes('downloading_mod') ||
-          newProgress.step?.includes('preparing_mod_downloads') ||
-          newProgress.generalMessage?.includes('downloadingMods') ||
-          (newProgress.percentage >= 75 && newProgress.percentage <= 95);
-
-        if (!isModDownloadPhase) {
-          finalPercentage = Math.max(currentProgress.percentage, newProgress.percentage);
-        } else {
-          finalPercentage = newProgress.percentage; // Allow backwards progress during mod downloads
-        }
-      }
-
-      // Keep last general message and ETA if new one doesn't have one (avoid visual jumps)
-      const finalProgress = {
-        ...newProgress,
-        percentage: finalPercentage,
-        eta: eta || currentProgress?.eta || '', // Preserve previous ETA if no new one
-        generalMessage: newProgress.generalMessage || currentProgress?.generalMessage || '',
-        detailMessage: newProgress.detailMessage || ''
-      };
-
+    case 'UPDATE_MODPACK_PROGRESS': {
+      const { progress, progressHistory, lastEtaSeconds, phase } = reduceModpackProgress(
+        state.modpackStates[action.payload.id],
+        action.payload.progress,
+        Date.now(),
+      );
       return {
         ...state,
         modpackStates: {
           ...state.modpackStates,
           [action.payload.id]: {
             ...state.modpackStates[action.payload.id],
-            progress: finalProgress,
-            progressHistory: progressHistory
+            progress,
+            progressHistory,
+            lastEtaSeconds,
+            phase,
           },
         },
       };
+    }
     case 'SET_USER_PERMISSIONS':
       return { ...state, userPermissions: action.payload };
     default:
