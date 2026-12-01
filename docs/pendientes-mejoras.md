@@ -74,7 +74,7 @@ Lo único que falta de verdad:
 - Probar con un modpack real (instalar, actualizar, copias de `saves/`, RAM, Temurin).
 - **Bandeja al jugar:** probar con el juego abierto, en local con un `.mrpack`.
 - **Discord Rich Presence:** crear la app en el Developer Portal y pegar el Application ID en `DISCORD_APP_ID` (`src-tauri/src/discord_presence.rs:14`).
-- **Diseño visual (`docs/design/diseno-visual.md`):** fases 0 a 5 hechas (2026-12-01; L-01, L-03, L-04, L-08 y L-09 aprobados). Queda lo marcado como versión 2 (formularios de publicar, asistente, ventana de opciones, colores de marcas, nombres técnicos de Ajustes, mayúsculas). Sin probar en la app de escritorio; la tarjeta de modpack (abrir con teclado) sin probar con datos.
+- **Diseño visual (`docs/design/diseno-visual.md`):** fases 0 a 5 hechas (2026-12-01; L-01, L-03, L-04, L-08 y L-09 aprobados). Queda lo marcado como versión 2 (formularios de publicar, asistente, ventana de opciones, colores de marcas, nombres técnicos de Ajustes, mayúsculas). Comprobado el 2026-12-01 en el navegador contra la Supabase local: Inicio, Explorar (tarjeta con ratón y teclado), Detalle (pestañas, versiones con "v", sin insignias vacías), Mis Modpacks, Cuenta, Ajustes y Acerca de (versión 0.1.10). La app de escritorio compila y arranca sin errores, pero no se ha manejado su ventana (no había control del escritorio en la sesión). Sin probar a mano: importar un ZIP roto en la app de escritorio (los mensajes de JSZip sí están comprobados con archivos rotos reales).
 
 ## Sin la key de Supabase de producción (decidido el 2026-12-01)
 
