@@ -61,6 +61,24 @@ const IDLE_POLL: Duration = Duration::from_secs(1);
 #[cfg(test)]
 const IDLE_POLL: Duration = Duration::from_millis(20);
 
+/// Wait before asking again after the network failed (the connection may be coming back)
+#[cfg(not(test))]
+pub const NETWORK_WAIT: Duration = Duration::from_secs(5);
+#[cfg(test)]
+pub const NETWORK_WAIT: Duration = Duration::from_millis(20);
+
+/// Wait before re-downloading a file whose hash did not match
+#[cfg(not(test))]
+pub const HASH_RETRY_WAIT: Duration = Duration::from_secs(2);
+#[cfg(test)]
+pub const HASH_RETRY_WAIT: Duration = Duration::from_millis(10);
+
+/// Wait before the final pass over the files that failed for network reasons
+#[cfg(not(test))]
+const FINAL_PASS_WAIT: Duration = Duration::from_secs(10);
+#[cfg(test)]
+const FINAL_PASS_WAIT: Duration = Duration::from_millis(20);
+
 /// Start of the error text when the budget runs out. Deliberately not one of the words that
 /// `net::is_network_error_message` looks for: waiting for the network again would defeat it.
 pub const IDLE_BUDGET_MESSAGE: &str = "Inactivity budget exhausted";
@@ -379,6 +397,46 @@ async fn download_file_from_client(
     })
 }
 
+/// A file to try one more time at the end
+pub struct RetryJob {
+    /// Whatever the caller uses to recognise the file again
+    pub key: String,
+    pub urls: Vec<String>,
+    pub dest: PathBuf,
+}
+
+/// A last attempt, after everything else is done, for files that failed because of the
+/// network. By then a Wi-Fi hiccup has usually passed, so most of them succeed and the player
+/// doesn't have to retry by hand. `verify` checks each downloaded file (a failed check deletes
+/// it). Returns the keys of the files that made it.
+pub async fn retry_failed_downloads<V>(jobs: Vec<RetryJob>, concurrency: usize, verify: V) -> std::collections::HashSet<String>
+where
+    V: Fn(&RetryJob) -> bool + Send + Sync,
+{
+    use futures::StreamExt;
+    if jobs.is_empty() {
+        return Default::default();
+    }
+    tokio::time::sleep(FINAL_PASS_WAIT).await;
+    let verify = &verify;
+    futures::stream::iter(jobs)
+        .map(|job| async move {
+            let activity = Activity::new();
+            match download_file_budgeted(&job.urls, &job.dest, &activity).await {
+                Ok(()) if verify(&job) => Some(job.key),
+                Ok(()) => {
+                    let _ = tokio::fs::remove_file(&job.dest).await;
+                    None
+                }
+                Err(_) => None,
+            }
+        })
+        .buffer_unordered(concurrency.max(1))
+        .filter_map(|recovered| async move { recovered })
+        .collect()
+        .await
+}
+
 /// Download a file from a URL (plus its known mirrors) to a local path
 pub async fn download_file(url: &str, output_path: &Path) -> Result<()> {
     if url.is_empty() {
@@ -639,6 +697,62 @@ mod tests {
         assert!(activity.idle() >= Duration::from_millis(50));
         activity.touch();
         assert!(activity.idle() < Duration::from_millis(40));
+    }
+
+    #[tokio::test]
+    async fn the_final_pass_recovers_files_once_the_network_is_back() {
+        let good = b"jar-bytes".to_vec();
+        let seen = Arc::new(Mutex::new(std::collections::HashMap::<String, usize>::new()));
+        // "/flaky.jar" is cut the first 4 times (every attempt of a first round); "/dead.jar" always
+        let server = spawn({
+            let (good, seen) = (good.clone(), seen.clone());
+            move |req| {
+                let n = {
+                    let mut seen = seen.lock().unwrap();
+                    let n = seen.entry(req.path.clone()).or_insert(0);
+                    *n += 1;
+                    *n
+                };
+                match req.path.as_str() {
+                    "/flaky.jar" if n <= 4 => Response::Cut { declared: good.len(), sent: good[..3].to_vec() },
+                    "/dead.jar" => Response::Cut { declared: good.len(), sent: good[..3].to_vec() },
+                    _ => Response::Ok(good.clone()),
+                }
+            }
+        })
+        .await;
+        let target = temp_target("final-pass");
+        let folder = target.parent().unwrap().to_path_buf();
+        let job = |name: &str| RetryJob {
+            key: name.to_string(),
+            urls: vec![server.url(&format!("/{}", name))],
+            dest: folder.join(name),
+        };
+        // First round: both fail
+        for name in ["flaky.jar", "dead.jar"] {
+            assert!(download_file_from(&[server.url(&format!("/{}", name))], &folder.join(name), false).await.is_err());
+        }
+
+        let recovered = retry_failed_downloads(vec![job("flaky.jar"), job("dead.jar")], 2, |_| true).await;
+
+        assert_eq!(recovered, ["flaky.jar".to_string()].into_iter().collect());
+        assert_eq!(std::fs::read(folder.join("flaky.jar")).unwrap(), good);
+        assert!(!folder.join("dead.jar").exists(), "a file that still fails must leave nothing behind");
+        cleanup(&target);
+    }
+
+    #[tokio::test]
+    async fn the_final_pass_discards_files_that_fail_verification() {
+        let server = spawn(|_| Response::Ok(b"wrong-content".to_vec())).await;
+        let target = temp_target("final-verify");
+        let folder = target.parent().unwrap().to_path_buf();
+        let job = RetryJob { key: "a.jar".into(), urls: vec![server.url("/a.jar")], dest: folder.join("a.jar") };
+
+        let recovered = retry_failed_downloads(vec![job], 1, |_| false).await;
+
+        assert!(recovered.is_empty());
+        assert!(!folder.join("a.jar").exists());
+        cleanup(&target);
     }
 
     #[tokio::test]
