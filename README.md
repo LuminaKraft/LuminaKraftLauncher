@@ -372,6 +372,14 @@ To contribute translations:
 - [Contributing Guidelines](CONTRIBUTING.md) - How to contribute to the project
 - [Code of Conduct](CODE_OF_CONDUCT.md) - Community guidelines
 
+## 🔏 Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Only releases built by the GitHub Actions workflow in this repository from tagged commits are signed.
+- Approver and committer: the LuminaKraft maintainers.
+- Privacy: the launcher only talks to the services described in this README (Supabase, CurseForge, Modrinth, Microsoft and Discord sign-in); it does not send data anywhere else.
+
 ## 🤝 Contributing
 
 We welcome contributions! Please see our [Contributing Guidelines](CONTRIBUTING.md) for details.

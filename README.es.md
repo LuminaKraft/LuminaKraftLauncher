@@ -312,6 +312,14 @@ Para contribuir con traducciones:
 - [Pautas de Contribución](CONTRIBUTING.md) - Cómo contribuir al proyecto
 - [Código de Conducta](CODE_OF_CONDUCT.md) - Pautas de la comunidad
 
+## 🔏 Política de firma de código
+
+Firma de código gratuita proporcionada por [SignPath.io](https://signpath.io), certificado de [SignPath Foundation](https://signpath.org).
+
+- Solo se firman las versiones compiladas por el workflow de GitHub Actions de este repositorio a partir de commits con tag.
+- Aprobación y commits: los mantenedores de LuminaKraft.
+- Privacidad: el launcher solo se comunica con los servicios descritos en este README (Supabase, CurseForge, Modrinth, inicio de sesión de Microsoft y Discord); no envía datos a ningún otro sitio.
+
 ## 🤝 Contribuciones
 
 ¡Damos la bienvenida a las contribuciones! Por favor revisa nuestras [Pautas de Contribución](CONTRIBUTING.md) para más detalles.
