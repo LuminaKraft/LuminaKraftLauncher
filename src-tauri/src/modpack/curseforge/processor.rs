@@ -147,8 +147,8 @@ where
         );
         
         println!("🔄 Legacy instance migration: performing disk-vs-manifest cleanup");
-        let removed = cleanup_disk_vs_manifest(instance_dir, &all_new_expected);
-        println!("🧹 Legacy migration: removed {} old files", removed);
+        let removed = crate::modpack::set_aside_unlisted_files(instance_dir, &all_new_expected);
+        println!("🧹 Legacy migration: set aside {} files in {}/", removed, crate::modpack::SET_ASIDE_DIR);
         
     } else if let Some(ref old_files) = old_installed_files {
         // Normal update: compare old integrity files vs new manifest
@@ -314,62 +314,6 @@ fn cleanup_directory_by_path(
 }
 
 
-
-/// Legacy migration cleanup: Remove ALL files from disk that are NOT in the new manifest
-/// This is aggressive - it will remove user-added mods too, but is only used once for migration
-fn cleanup_disk_vs_manifest(instance_dir: &Path, new_expected_files: &HashSet<String>) -> usize {
-    let mut removed = 0;
-    
-    // Clean mods directory
-    let mods_dir = instance_dir.join("mods");
-    if mods_dir.exists() {
-        if let Ok(entries) = fs::read_dir(&mods_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_file() {
-                    if let Some(ext) = path.extension() {
-                        if ext == "jar" {
-                            if let Some(filename) = path.file_name().and_then(|n| n.to_str()) {
-                                let relative_path = format!("mods/{}", filename);
-                                if !new_expected_files.contains(&relative_path)
-                                    && fs::remove_file(&path).is_ok() {
-                                        println!("🗑️ [Legacy] Removed: {}", relative_path);
-                                        removed += 1;
-                                    }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    
-    // Clean resourcepacks directory
-    let resourcepacks_dir = instance_dir.join("resourcepacks");
-    if resourcepacks_dir.exists() {
-        if let Ok(entries) = fs::read_dir(&resourcepacks_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_file() {
-                    if let Some(ext) = path.extension() {
-                        if ext == "zip" {
-                            if let Some(filename) = path.file_name().and_then(|n| n.to_str()) {
-                                let relative_path = format!("resourcepacks/{}", filename);
-                                if !new_expected_files.contains(&relative_path)
-                                    && fs::remove_file(&path).is_ok() {
-                                        println!("🗑️ [Legacy] Removed: {}", relative_path);
-                                        removed += 1;
-                                    }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    
-    removed
-}
 
 /// Normal update cleanup: Remove files that were in the OLD manifest but are NOT in the NEW manifest
 /// This preserves user-added files because they were never in old_installed_files

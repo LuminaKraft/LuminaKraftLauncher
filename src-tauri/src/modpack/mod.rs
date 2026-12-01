@@ -17,10 +17,73 @@ pub fn is_player_settings_file(relative: &std::path::Path) -> bool {
             .unwrap_or(false)
 }
 
+/// Folder inside the instance where an update leaves the files it would otherwise delete
+pub const SET_ASIDE_DIR: &str = "removed-by-update";
+
+/// Full update without a file list from the previous install (instances from 0.1.10 and
+/// earlier, or a Reinstall): every mod and resource pack the new manifest does not list
+/// is MOVED to `removed-by-update/<date>/` instead of deleted. Without that list the
+/// launcher cannot tell an old pack file from one the player added, and deleting them
+/// lost players' own mods. Moving them out of `mods/` still avoids duplicate-mod crashes.
+/// Returns how many files were set aside.
+pub fn set_aside_unlisted_files(
+    instance_dir: &std::path::Path,
+    new_expected_files: &std::collections::HashSet<String>,
+) -> usize {
+    let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
+    let stash = instance_dir.join(SET_ASIDE_DIR).join(stamp);
+    let mut moved = 0;
+    for (dir, ext) in [("mods", "jar"), ("resourcepacks", "zip")] {
+        let Ok(entries) = std::fs::read_dir(instance_dir.join(dir)) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let matches_ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case(ext))
+                .unwrap_or(false);
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+            if !path.is_file() || !matches_ext || new_expected_files.contains(&format!("{}/{}", dir, name)) {
+                continue;
+            }
+            let target_dir = stash.join(dir);
+            if std::fs::create_dir_all(&target_dir).is_ok()
+                && std::fs::rename(&path, target_dir.join(name)).is_ok()
+            {
+                println!("📦 Set aside (not in the new manifest): {}/{}", dir, name);
+                moved += 1;
+            }
+        }
+    }
+    moved
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_player_settings_file;
+    use super::{is_player_settings_file, set_aside_unlisted_files, SET_ASIDE_DIR};
+    use std::collections::HashSet;
     use std::path::Path;
+
+    #[test]
+    fn unlisted_mods_are_moved_aside_not_deleted() {
+        let dir = std::env::temp_dir().join(format!("lk-setaside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("mods")).unwrap();
+        std::fs::create_dir_all(dir.join("resourcepacks")).unwrap();
+        std::fs::write(dir.join("mods/pack.jar"), b"p").unwrap();
+        std::fs::write(dir.join("mods/players-own.jar"), b"o").unwrap();
+        std::fs::write(dir.join("resourcepacks/old.zip"), b"r").unwrap();
+        let expected: HashSet<String> = ["mods/pack.jar".to_string()].into_iter().collect();
+
+        assert_eq!(set_aside_unlisted_files(&dir, &expected), 2);
+
+        assert!(dir.join("mods/pack.jar").exists());
+        assert!(!dir.join("mods/players-own.jar").exists());
+        let stash = std::fs::read_dir(dir.join(SET_ASIDE_DIR)).unwrap().next().unwrap().unwrap().path();
+        assert!(stash.join("mods/players-own.jar").exists());
+        assert!(stash.join("resourcepacks/old.zip").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn only_top_level_player_settings_are_kept() {
