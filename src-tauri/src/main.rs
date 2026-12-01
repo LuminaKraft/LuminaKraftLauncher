@@ -1582,7 +1582,9 @@ async fn install_modpack_from_local_zip(
     app: tauri::AppHandle,
     zip_path: String,
     modpack: Modpack,
-    settings: UserSettings
+    settings: UserSettings,
+    // true = Reinstall of an imported modpack: reset the instance to the file's contents
+    force_clean_install: Option<bool>,
 ) -> Result<(), String> {
     // Verify the ZIP file exists at the provided path
     if !std::path::Path::new(&zip_path).exists() {
@@ -1593,7 +1595,7 @@ async fn install_modpack_from_local_zip(
     let mut local_modpack = modpack;
     local_modpack.url_modpack_zip = zip_path;
 
-    run_install(app, local_modpack, settings, false, ProgressEvent::WithRawMessage)
+    run_install(app, local_modpack, settings, force_clean_install.unwrap_or(false), ProgressEvent::WithRawMessage)
         .await
         .map(|_| ())
         .map_err(|e| format!("Failed to install modpack from local ZIP: {}", e))

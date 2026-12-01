@@ -2,10 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { canRunWithoutCatalog, importedModpackId, importedModpackName } from '../importedModpack';
 
 describe('canRunWithoutCatalog', () => {
-  it('lets an imported modpack (not in the catalog) launch, stop and repair', () => {
+  it('lets an imported modpack (not in the catalog) launch, stop, repair and reinstall', () => {
     expect(canRunWithoutCatalog('launch')).toBe(true);
     expect(canRunWithoutCatalog('stop')).toBe(true);
     expect(canRunWithoutCatalog('repair')).toBe(true);
+    expect(canRunWithoutCatalog('reinstall')).toBe(true);
   });
 
   it('still needs the catalog to download: install and update', () => {

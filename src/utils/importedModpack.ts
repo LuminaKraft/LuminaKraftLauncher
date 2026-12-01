@@ -18,10 +18,11 @@ export function importedModpackName(manifestName: unknown, filePath: string): st
 /**
  * Actions that only need the instance on disk, not the catalog entry. A modpack
  * imported from a file is never in the catalog, so only these work for it.
- * Repair reads Minecraft/loader versions from the instance metadata.
+ * Repair reads Minecraft/loader versions from the instance metadata; Reinstall asks
+ * the player for the modpack file again.
  */
 export function canRunWithoutCatalog(action: string): boolean {
-  return action === 'launch' || action === 'stop' || action === 'repair';
+  return action === 'launch' || action === 'stop' || action === 'repair' || action === 'reinstall';
 }
 
 /** Id safe for event names and folder names: letters, digits, `-` and `_` only */

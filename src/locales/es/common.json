@@ -935,7 +935,9 @@
       "confirmTitle": "¿Estás seguro de que quieres reinstalar esta instancia?",
       "confirmDescription": "Reinstalar restablecerá todo el contenido instalado o modificado a lo que proporciona el modpack, eliminando cualquier mod o contenido que hayas añadido encima de la instalación original. Esto puede arreglar comportamiento inesperado si se han hecho cambios a la instancia, pero si tus mundos ahora dependen de contenido adicional instalado, puede romper mundos existentes.",
       "confirm": "Reinstalar modpack",
-      "reinstalling": "Reinstalando..."
+      "reinstalling": "Reinstalando...",
+      "pickFileTitle": "Este modpack se importó desde un archivo: elige el mismo archivo (.mrpack o .zip) para reinstalarlo",
+      "wrongFile": "Ese archivo es de otro modpack. Elige el archivo con el que importaste este."
     },
     "stability": {
       "title": "Estabilidad y Protección del Modpack",

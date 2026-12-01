@@ -926,7 +926,9 @@
       "confirmTitle": "Are you sure you want to reinstall this instance?",
       "confirmDescription": "Reinstalling will reset all installed or modified content to what is provided by the modpack, removing any mods or content you have added on top of the original installation. This may fix unexpected behavior if changes have been made to the instance, but if your worlds now depend on additional installed content, it may break existing worlds.",
       "confirm": "Reinstall modpack",
-      "reinstalling": "Reinstalling..."
+      "reinstalling": "Reinstalling...",
+      "pickFileTitle": "This modpack was imported from a file: choose the same file (.mrpack or .zip) to reinstall it",
+      "wrongFile": "That file belongs to another modpack. Choose the file you imported this one from."
     },
     "stability": {
       "title": "Modpack Stability & Protection",

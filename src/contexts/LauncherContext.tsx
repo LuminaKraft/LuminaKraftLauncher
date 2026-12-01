@@ -1421,15 +1421,23 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         case 'reinstall':
           // Aggressive reinstall - resets instance to clean state (removes added mods)
           try {
-            const reinstallFailedModsResult = await launcherService.reinstallModpack(modpackId, onProgress);
-            if (reinstallFailedModsResult && reinstallFailedModsResult.length > 0) {
-              setFailedMods(reinstallFailedModsResult);
-              setFailedModsModpackId(modpackId);
+            if (!modpack) {
+              // Imported from a file: not in the catalog, so the player picks the file again.
+              // Closing the picker just leaves the instance as it was.
+              await launcherService.reinstallImportedModpack(modpackId, onProgress);
+            } else {
+              const reinstallFailedModsResult = await launcherService.reinstallModpack(modpackId, onProgress);
+              if (reinstallFailedModsResult && reinstallFailedModsResult.length > 0) {
+                setFailedMods(reinstallFailedModsResult);
+                setFailedModsModpackId(modpackId);
                 setShowFailedModsDialog(true);
+              }
             }
           } catch (error: any) {
             console.error('Reinstall failed:', error);
-            if (!presentActionError(modpackId, error)) {
+            if (String(error?.message ?? error).includes('IMPORT_FILE_MISMATCH')) {
+              toast.error(t('profileOptions.reinstall.wrongFile'));
+            } else if (!presentActionError(modpackId, error)) {
               toast.error(t('errors.reinstallFailed', { error: error.message || String(error) }));
             }
           } finally {

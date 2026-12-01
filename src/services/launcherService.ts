@@ -17,6 +17,7 @@ import type {
 
 
 import { readFile } from '@tauri-apps/plugin-fs';
+import { open } from '@tauri-apps/plugin-dialog';
 import { IntegrityError } from './IntegrityError';
 import toast from 'react-hot-toast';
 import { automaticRamMb, ramExceedsSystem } from '../utils/ram';
@@ -1240,6 +1241,23 @@ class LauncherService {
     }
   }
 
+  /**
+   * Reinstall of a modpack imported from a file. The launcher does not keep that file
+   * and it is not in the catalog, so the player picks it again. Returns false when the
+   * player closes the file picker. Throws IMPORT_FILE_MISMATCH for another modpack's file.
+   */
+  async reinstallImportedModpack(modpackId: string, onProgress?: (_progress: ProgressInfo) => void): Promise<boolean> {
+    const filePath = await open({
+      multiple: false,
+      filters: [{ name: 'Modpack', extensions: ['mrpack', 'zip'] }],
+      title: i18next.t('profileOptions.reinstall.pickFileTitle'),
+    });
+    if (typeof filePath !== 'string') return false;
+
+    await this.installModpackFromZip(filePath, onProgress, { expectedId: modpackId, forceCleanInstall: true });
+    return true;
+  }
+
 
 
   // Método para limpiar caché manualmente
@@ -1744,7 +1762,11 @@ class LauncherService {
    * Install a modpack from a local ZIP file
    * Extracts manifest, creates temporary modpack object, and installs
    */
-  async installModpackFromZip(filePath: string, onProgress?: (_progress: ProgressInfo) => void): Promise<void> {
+  async installModpackFromZip(
+    filePath: string,
+    onProgress?: (_progress: ProgressInfo) => void,
+    options: { expectedId?: string; forceCleanInstall?: boolean } = {}
+  ): Promise<void> {
     if (!isTauriContext()) {
       throw new Error('This feature requires running the app with Tauri (npm run tauri:dev instead of npm run dev).');
     }
@@ -1779,6 +1801,11 @@ class LauncherService {
       // Same id as LauncherContext uses for the UI state and the Cancel button
       const safeName = importedModpackId(manifest.name, filePath);
       const modpackName = importedModpackName(manifest.name, filePath);
+
+      // Reinstall: a file of another modpack would install into a different folder
+      if (options.expectedId && safeName !== options.expectedId) {
+        throw new Error(`IMPORT_FILE_MISMATCH: the file is "${modpackName}", not ${options.expectedId}`);
+      }
 
       // Parse modloader info based on manifest type
       let minecraftVersion = '1.20.1';
@@ -1862,7 +1889,8 @@ class LauncherService {
         await safeInvoke('install_modpack_from_local_zip', {
           zipPath: filePath,
           modpack: tempModpack,
-          settings: transformedSettings
+          settings: transformedSettings,
+          forceCleanInstall: options.forceCleanInstall ?? false,
         });
       } finally {
         if (unlistenProgress) {
