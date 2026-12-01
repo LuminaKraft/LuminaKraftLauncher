@@ -43,6 +43,8 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
   // Logs state
   const { logs, push: pushLog, clear: clearLogs } = useBatchedLogs(500, 250);
   const [activeTab, setActiveTab] = useState<'content' | 'logs' | 'screenshots' | 'versions'>('content');
+  // Logo URL that failed to load: show the letter fallback instead (reset when the logo changes)
+  const [failedLogo, setFailedLogo] = useState<string | null>(null);
 
   // Stats state
   const [stats, setStats] = useState({
@@ -289,7 +291,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
             {/* Logo */}
             <div className="flex-shrink-0">
               <div
-                className={`w-40 h-40 rounded-lg overflow-hidden flex items-center justify-center ${!modpack.logo || (modpack.logo && modpack.logo.length === 1)
+                className={`w-40 h-40 rounded-lg overflow-hidden flex items-center justify-center ${!modpack.logo || modpack.logo.length === 1 || failedLogo === modpack.logo
                   ? 'bg-gradient-to-br from-lumina-700 to-lumina-900'
                   : ''
                   }`}
@@ -302,17 +304,13 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
                   <div className="text-7xl font-bold text-white opacity-30">
                     {modpack.logo}
                   </div>
-                ) : modpack.logo ? (
+                ) : modpack.logo && failedLogo !== modpack.logo ? (
                   // Show logo image
                   <img
                     src={modpack.logo}
                     alt={displayName}
                     className="w-full h-full object-contain object-top"
-                    onError={(e) => {
-                      const target = e.target as HTMLImageElement;
-                      target.style.display = 'none';
-                      target.parentElement!.innerHTML = `<div class="text-7xl font-bold text-white opacity-30">${displayName.charAt(0).toUpperCase()}</div>`;
-                    }}
+                    onError={() => setFailedLogo(modpack.logo ?? null)}
                   />
                 ) : (
                   // Show first letter when no logo
