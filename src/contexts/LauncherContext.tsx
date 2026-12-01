@@ -47,7 +47,7 @@ import RateLimitDialog from '../components/RateLimitDialog';
 import { KnownErrorModal } from '../components/KnownErrorModal';
 import { updateService } from '../services/updateService';
 import { matchKnownError, initKnownErrors, type KnownError } from '../utils/knownErrors';
-import { showMenuPresence, showPlayingPresence, clearPresence } from '../services/discordPresence';
+import { showMenuPresence, showPlayingPresence, clearPresence, playingNameFor } from '../services/discordPresence';
 import { shouldRunPeriodicRefresh } from '../utils/periodicRefresh';
 import { listenJvmProfileFallback, turnOffInstanceJvmProfile } from '../utils/jvmProfile';
 import { createProgressThrottle } from '../utils/progressThrottle';
@@ -565,9 +565,9 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     if (state.userSettings.discordRichPresence === false) {
       clearPresence();
     } else if (playingCountRef.current === 0) {
-      showMenuPresence(t);
+      showMenuPresence();
     }
-  }, [state.userSettings.discordRichPresence, state.userSettings.language, t]);
+  }, [state.userSettings.discordRichPresence]);
 
   // ---------------------------------------------------------------------------
   // Listen for Microsoft token refresh events from backend
@@ -1252,7 +1252,9 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
               playingCountRef.current += 1;
               if (state.userSettings.discordRichPresence !== false) {
                 const playing = state.modpacksData?.modpacks.find(m => m.id === modpackId);
-                showPlayingPresence(t, playing?.name ?? modpackId, playing?.logo);
+                playingNameFor(modpackId, playing?.name, async () =>
+                  (await launcherService.getInstanceMetadata(modpackId))?.name
+                ).then((name) => showPlayingPresence(name, playing?.logo));
               }
 
               // Get the launcher out of the way while playing; Rust brings it back on exit
@@ -1292,7 +1294,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
               playingCountRef.current = Math.max(0, playingCountRef.current - 1);
               if (playingCountRef.current === 0 && state.userSettings.discordRichPresence !== false) {
-                showMenuPresence(t);
+                showMenuPresence();
               }
 
               // Catch up on the periodic refresh that was skipped while playing
