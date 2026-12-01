@@ -504,8 +504,11 @@ where
                                     zip_hash_calculated = Some(actual_sha256);
                                 }
                                 Err(e) => {
-                                    eprintln!("⚠️ Could not verify ZIP SHA256: {}", e);
-                                    // Continue anyway - don't block installation for verification failures
+                                    // The file was just written but can't be read back (antivirus
+                                    // lock, disk error): installing it unchecked could install a
+                                    // corrupted or swapped modpack
+                                    let _ = std::fs::remove_file(&temp_zip_path);
+                                    return Err(anyhow!("Could not verify the downloaded modpack (SHA256): {}", e));
                                 }
                             }
                         }
