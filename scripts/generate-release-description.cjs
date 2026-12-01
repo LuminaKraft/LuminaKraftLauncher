@@ -81,20 +81,21 @@ function generateReleaseDescription(version, isPrerelease = false) {
   // Download instructions
   descriptionParts.push('## 📥 Download Instructions');
   descriptionParts.push('');
+  // Only what tauri.conf.json bundles (nsis, dmg, appimage); the .app.tar.gz, .sig and
+  // latest.json files are for the auto-updater
   descriptionParts.push('### 🪟 **Windows**');
-  descriptionParts.push('- **NSIS Installer (*.exe)** - Recommended (universal installer with uninstall options)');
-  descriptionParts.push('- **MSI Installer (*.msi)** - Alternative for enterprise environments');
+  descriptionParts.push('- **Installer (*_x64-setup.exe)** - Download and run it');
   descriptionParts.push('');
   descriptionParts.push('### 🐧 **Linux**');
-  descriptionParts.push('- **AppImage (*.AppImage)** - Portable executable (recommended)');
-  descriptionParts.push('- **DEB Package (*.deb)** - Debian/Ubuntu/Mint');
-  descriptionParts.push('- **RPM Package (*.rpm)** - Red Hat/Fedora/openSUSE');
+  descriptionParts.push('- **AppImage (*.AppImage)** - Portable: make it executable (`chmod +x`) and run it');
   descriptionParts.push('');
   descriptionParts.push('### 🍎 **macOS**');
   descriptionParts.push('- **Apple Silicon DMG (*_aarch64.dmg)** - For M1/M2/M3/M4 Macs');
   descriptionParts.push('- **Intel Mac DMG (*_x64.dmg)** - For Intel Macs');
   descriptionParts.push('');
-  
+  descriptionParts.push('_Other files (`.app.tar.gz`, `.sig`, `latest.json`) are used by the automatic updater; you do not need them._');
+  descriptionParts.push('');
+
   // Links section
   descriptionParts.push('## 🔗 Links');
   descriptionParts.push('- 📖 **Full Changelog**: [CHANGELOG.md](https://github.com/LuminaKraft/LuminaKraftLauncher/blob/main/CHANGELOG.md)');
