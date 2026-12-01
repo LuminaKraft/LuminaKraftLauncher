@@ -96,6 +96,9 @@ where
         return Err(anyhow!("INSTALL_IN_PROGRESS: an install is already in progress for this modpack"));
     }
 
+    // Folder of a first install: a cancel removes it, so no empty instance is left behind
+    let new_instance_dir = filesystem::get_instance_dir(&modpack_id).ok().map(NewInstanceDir::before_install);
+
     let task = tokio::spawn(install_modpack_with_shared_storage(modpack, settings, emit_progress, force_clean_install));
     if let Ok(mut aborts) = install_aborts().lock() {
         aborts.insert(modpack_id.clone(), task.abort_handle());
@@ -109,9 +112,37 @@ where
         Ok(install_result) => install_result,
         Err(e) if e.is_cancelled() => {
             println!("🛑 Install of {} cancelled by the player", modpack_id);
+            if let Some(dir) = new_instance_dir {
+                dir.remove_after_cancel();
+            }
             Err(anyhow!("INSTALL_CANCELLED"))
         }
         Err(e) => Err(anyhow!("Install task failed: {}", e)),
+    }
+}
+
+/// Instance folder as it was before an install started. Only a folder that did not
+/// exist yet is removed after a cancel: an update or reinstall keeps the player's
+/// instance (worlds, settings) whatever happens.
+struct NewInstanceDir {
+    path: std::path::PathBuf,
+    existed: bool,
+}
+
+impl NewInstanceDir {
+    fn before_install(path: std::path::PathBuf) -> Self {
+        let existed = path.exists();
+        Self { path, existed }
+    }
+
+    fn remove_after_cancel(self) {
+        if self.existed || !self.path.exists() {
+            return;
+        }
+        match std::fs::remove_dir_all(&self.path) {
+            Ok(()) => println!("🧹 Removed the unfinished instance folder {}", self.path.display()),
+            Err(e) => eprintln!("⚠️ Could not remove the unfinished instance folder {}: {}", self.path.display(), e),
+        }
     }
 }
 
@@ -736,6 +767,36 @@ pub async fn launch_modpack_action(
     match launch_modpack_with_shared_storage_and_token_refresh(modpack, settings, app).await {
         Ok(_) => Ok(()),
         Err(e) => Err(format!("Failed to launch modpack: {}", e)),
+    }
+}
+
+#[cfg(test)]
+mod cancel_cleanup_tests {
+    use super::NewInstanceDir;
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("lk-cancel-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn cancelled_first_install_leaves_no_folder() {
+        let dir = temp("fresh");
+        let guard = NewInstanceDir::before_install(dir.clone());
+        std::fs::create_dir_all(dir.join("mods")).unwrap(); // what the install created
+        guard.remove_after_cancel();
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn cancelled_update_keeps_the_players_instance() {
+        let dir = temp("existing");
+        std::fs::create_dir_all(dir.join("saves").join("MyWorld")).unwrap();
+        let guard = NewInstanceDir::before_install(dir.clone());
+        guard.remove_after_cancel();
+        assert!(dir.join("saves").join("MyWorld").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
