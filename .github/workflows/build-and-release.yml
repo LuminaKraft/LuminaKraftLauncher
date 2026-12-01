@@ -147,11 +147,108 @@ jobs:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           args: ${{ matrix.args }}
 
+  # Windows code signing through SignPath Foundation (free for open source).
+  # Inert until the repository variable SIGNPATH_ORGANIZATION_ID exists (set it once
+  # SignPath approves the project): until then the installer stays unsigned.
+  # The installer is signed AFTER tauri-action built it, so the updater signature (.sig)
+  # and the latest.json entry are regenerated here; otherwise auto-update would reject it.
+  sign-windows:
+    if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    needs: [create-release, build-binaries]
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-22.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Download unsigned installer from the draft release
+        run: |
+          mkdir -p unsigned
+          gh api "repos/$REPO/releases/$RELEASE_ID/assets" --paginate > assets.json
+          read -r ID NAME < <(jq -r '.[] | select(.name | endswith("-setup.exe")) | "\(.id) \(.name)"' assets.json | head -n1)
+          if [ -z "$NAME" ]; then echo "❌ No *-setup.exe in the release"; exit 1; fi
+          echo "INSTALLER_NAME=$NAME" >> "$GITHUB_ENV"
+          gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$ID" > "unsigned/$NAME"
+          ls -l unsigned
+
+      - name: Upload unsigned installer (input for SignPath)
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installer
+          path: unsigned/*.exe
+
+      - name: Sign with SignPath
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: luminakraft-launcher
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Re-sign for the Tauri updater and replace the release assets
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          SIGNED=$(find signed -name '*.exe' | head -n1)
+          [ -n "$SIGNED" ] || { echo "❌ SignPath returned no .exe"; exit 1; }
+          cp "$SIGNED" "$INSTALLER_NAME"
+
+          npm install --no-audit
+          npx tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "$INSTALLER_NAME"
+          [ -s "$INSTALLER_NAME.sig" ] || { echo "❌ updater signature not generated"; exit 1; }
+
+          # latest.json: point the Windows entries at the new signature
+          LID=$(jq -r '.[] | select(.name == "latest.json") | .id' assets.json | head -n1)
+          gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$LID" > latest.json
+          INSTALLER_NAME="$INSTALLER_NAME" node -e "
+            const fs = require('fs');
+            const m = JSON.parse(fs.readFileSync('latest.json', 'utf8'));
+            const sig = fs.readFileSync(process.env.INSTALLER_NAME + '.sig', 'utf8').trim();
+            let n = 0;
+            for (const [k, v] of Object.entries(m.platforms || {})) {
+              if (k.startsWith('windows') && v.url && v.url.endsWith(process.env.INSTALLER_NAME)) { v.signature = sig; n++; }
+            }
+            if (!n) { console.error('no windows entry in latest.json matches the installer'); process.exit(1); }
+            fs.writeFileSync('latest.json', JSON.stringify(m, null, 2));
+          "
+
+          replace_asset() {
+            local file="$1" name old
+            name=$(basename "$file")
+            old=$(jq -r --arg n "$name" '.[] | select(.name == $n) | .id' assets.json | head -n1)
+            if [ -n "$old" ]; then gh api -X DELETE "repos/$REPO/releases/assets/$old"; fi
+            curl -sf -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+              --data-binary @"$file" "https://uploads.github.com/repos/$REPO/releases/$RELEASE_ID/assets?name=$name" > /dev/null
+            echo "✅ replaced $name"
+          }
+          replace_asset "$INSTALLER_NAME"
+          replace_asset "$INSTALLER_NAME.sig"
+          replace_asset latest.json
+
   publish-release:
     permissions:
       contents: write
     runs-on: ubuntu-22.04
-    needs: [create-release, build-binaries]
+    needs: [create-release, build-binaries, sign-windows]
+    # sign-windows is skipped until SignPath is configured: that must not block releases
+    if: ${{ !cancelled() && needs.build-binaries.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.sign-windows.result) }}
 
     steps:
       - uses: actions/checkout@v4
