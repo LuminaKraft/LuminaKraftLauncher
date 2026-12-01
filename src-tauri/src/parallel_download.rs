@@ -294,9 +294,7 @@ where
 
     // 1. Fetch version manifest
     println!("📥 Fetching version manifest...");
-    let manifest: VersionManifest = client.get(VERSION_MANIFEST_URL)
-        .send().await?
-        .json().await?;
+    let manifest: VersionManifest = get_json_with_retry(&client, VERSION_MANIFEST_URL).await?;
 
     let version_entry = manifest.versions.iter()
         .find(|v| v.id == version)
@@ -305,16 +303,12 @@ where
     // 2. Fetch version metadata
     println!("📥 Fetching version metadata for {}...", version);
     emit_progress("progress.fetchingVersionMeta".to_string(), 2.0, "fetching".to_string());
-    let version_meta: VersionMeta = client.get(&version_entry.url)
-        .send().await?
-        .json().await?;
+    let version_meta: VersionMeta = get_json_with_retry(&client, &version_entry.url).await?;
 
     // 3. Fetch asset index
     println!("📥 Fetching asset index...");
     emit_progress("progress.fetchingAssetIndex".to_string(), 4.0, "fetching".to_string());
-    let asset_index: AssetIndex = client.get(&version_meta.asset_index.url)
-        .send().await?
-        .json().await?;
+    let asset_index: AssetIndex = get_json_with_retry(&client, &version_meta.asset_index.url).await?;
 
     // Save asset index to disk
     let indexes_dir = game_dir.join("assets").join("indexes");
@@ -326,9 +320,7 @@ where
     // 4. Fetch Java manifest
     println!("📥 Fetching Java manifest...");
     emit_progress("progress.fetchingJavaManifest".to_string(), 6.0, "fetching".to_string());
-    let java_manifest: JavaManifest = client.get(JAVA_MANIFEST_URL)
-        .send().await?
-        .json().await?;
+    let java_manifest: JavaManifest = get_json_with_retry(&client, JAVA_MANIFEST_URL).await?;
 
     let java_version = version_meta.java_version.as_ref()
         .map(|j| j.component.clone())
@@ -534,6 +526,41 @@ where
 // HELPER FUNCTIONS
 // ============================================================================
 
+/// Attempts for each metadata document (version manifest, asset index...)
+const JSON_ATTEMPTS: u32 = 3;
+
+/// GET a JSON document, asking again when the network or the server hiccups (cut connection,
+/// timeout, 429/5xx, body cut short). A 404 or a malformed document is not retried.
+/// Without this, one flaky request among the first four aborted the whole install.
+async fn get_json_with_retry<T: serde::de::DeserializeOwned>(client: &Client, url: &str) -> Result<T> {
+    let mut attempt: u32 = 0;
+    loop {
+        attempt += 1;
+        let outcome: Result<T> = async {
+            let response = client.get(url).send().await
+                .map_err(|e| anyhow!("Download failed for {}: {}", url, crate::utils::net::error_chain(&e)))?;
+            let status = response.status();
+            if !status.is_success() {
+                return Err(anyhow!("HTTP {} for {}", status, url));
+            }
+            let bytes = response.bytes().await
+                .map_err(|e| anyhow!("Failed to read bytes from {}: {}", url, crate::utils::net::error_chain(&e)))?;
+            serde_json::from_slice(&bytes).map_err(|e| anyhow!("Invalid JSON from {}: {}", url, e))
+        }
+        .await;
+
+        match outcome {
+            Ok(value) => return Ok(value),
+            Err(e) if attempt < JSON_ATTEMPTS && crate::utils::net::is_network_error_message(&e.to_string()) => {
+                let wait = crate::utils::downloader::jittered_backoff(attempt - 1);
+                println!("⚠️ {} (attempt {}/{}), retrying in {:?}...", e, attempt, JSON_ATTEMPTS, wait);
+                tokio::time::sleep(wait).await;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// Download one file into memory and check its SHA1 (when known)
 async fn fetch_verified(client: &Client, file: &DownloadFile) -> Result<Vec<u8>> {
     let response = client.get(&file.url)
@@ -609,9 +636,7 @@ async fn get_java_file_manifest(
     let gamecore = java_entry.first()
         .ok_or_else(|| anyhow!("Empty Java gamecore list"))?;
 
-    let file_manifest: JavaFileManifest = client.get(&gamecore.manifest.url)
-        .send().await?
-        .json().await?;
+    let file_manifest: JavaFileManifest = get_json_with_retry(client, &gamecore.manifest.url).await?;
 
     Ok(file_manifest)
 }
@@ -759,4 +784,74 @@ async fn filter_existing_files(files: Vec<DownloadFile>) -> Vec<DownloadFile> {
     }
 
     to_download
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::utils::test_server::{spawn, Response};
+
+    fn json_doc() -> Vec<u8> {
+        br#"{"versions":[{"id":"1.20.1","url":"https://example.com/1.20.1.json"}]}"#.to_vec()
+    }
+
+    #[tokio::test]
+    async fn metadata_survives_two_failed_requests() {
+        let server = spawn(|req| {
+            if req.index < 2 {
+                Response::Status { code: 503, retry_after: None }
+            } else {
+                Response::Ok(json_doc())
+            }
+        })
+        .await;
+
+        let manifest: VersionManifest = get_json_with_retry(&Client::new(), &server.url("/manifest.json")).await.unwrap();
+
+        assert_eq!(manifest.versions[0].id, "1.20.1");
+        assert_eq!(server.requests(), 3);
+    }
+
+    #[tokio::test]
+    async fn metadata_survives_a_cut_connection() {
+        let doc = json_doc();
+        let server = spawn({
+            let doc = doc.clone();
+            move |req| {
+                if req.index == 0 {
+                    Response::Cut { declared: doc.len(), sent: doc[..10].to_vec() }
+                } else {
+                    Response::Ok(doc.clone())
+                }
+            }
+        })
+        .await;
+
+        let manifest: VersionManifest = get_json_with_retry(&Client::new(), &server.url("/manifest.json")).await.unwrap();
+
+        assert_eq!(manifest.versions.len(), 1);
+        assert_eq!(server.requests(), 2);
+    }
+
+    #[tokio::test]
+    async fn metadata_gives_up_after_the_attempt_limit() {
+        let server = spawn(|_| Response::Status { code: 503, retry_after: None }).await;
+
+        let err = get_json_with_retry::<VersionManifest>(&Client::new(), &server.url("/m.json")).await.unwrap_err().to_string();
+
+        assert_eq!(server.requests(), JSON_ATTEMPTS as usize);
+        assert!(err.contains("HTTP 503"), "{}", err);
+    }
+
+    #[tokio::test]
+    async fn a_missing_or_malformed_document_is_not_retried() {
+        let missing = spawn(|_| Response::Status { code: 404, retry_after: None }).await;
+        assert!(get_json_with_retry::<VersionManifest>(&Client::new(), &missing.url("/m.json")).await.is_err());
+        assert_eq!(missing.requests(), 1);
+
+        let garbage = spawn(|_| Response::Ok(b"<html>not json</html>".to_vec())).await;
+        let err = get_json_with_retry::<VersionManifest>(&Client::new(), &garbage.url("/m.json")).await.unwrap_err().to_string();
+        assert!(err.contains("Invalid JSON"), "{}", err);
+        assert_eq!(garbage.requests(), 1);
+    }
 }

@@ -19,6 +19,8 @@ pub struct Request {
     pub path: String,
     /// Raw `Range` header value, e.g. `bytes=80-`
     pub range: Option<String>,
+    /// Request body (POST), as sent
+    pub body: Vec<u8>,
 }
 
 impl Request {
@@ -143,20 +145,32 @@ async fn serve_connection(mut stream: TcpStream, handler: Arc<Handler>, stats: A
             }
         };
         let head = String::from_utf8_lossy(&buf[..end]).to_string();
-        buf.drain(..end + 4);
+        let header = |name: &str| -> Option<String> {
+            head.lines()
+                .skip(1)
+                .find(|l| l.to_ascii_lowercase().starts_with(&format!("{}:", name)))
+                .and_then(|l| l.split_once(':').map(|(_, v)| v.trim().to_string()))
+        };
+        let path = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("/").to_string();
+        let range = header("range");
+        let content_length: usize = header("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
 
-        let mut lines = head.lines();
-        let path = lines.next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("/").to_string();
-        let range = lines
-            .find(|l| l.to_ascii_lowercase().starts_with("range:"))
-            .and_then(|l| l.split_once(':').map(|(_, v)| v.trim().to_string()));
+        // Take the whole request (head + body) out of the buffer so the next one starts clean
+        while buf.len() < end + 4 + content_length {
+            match stream.read(&mut chunk).await {
+                Ok(0) | Err(_) => return,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            }
+        }
+        let body = buf[end + 4..end + 4 + content_length].to_vec();
+        buf.drain(..end + 4 + content_length);
 
         let index = stats.requests.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut ranges) = stats.ranges.lock() {
             ranges.push(range.clone());
         }
 
-        let response = handler(&Request { index, path, range });
+        let response = handler(&Request { index, path, range, body });
         if !write_response(&mut stream, response).await {
             return;
         }
@@ -286,6 +300,17 @@ mod tests {
         assert_eq!(server.stats.rejected.load(Ordering::SeqCst), 1);
         assert_eq!(server.stats.max_open.load(Ordering::SeqCst), 1);
         drop(first);
+    }
+
+    #[tokio::test]
+    async fn post_bodies_are_read_and_do_not_break_the_next_request() {
+        let server = spawn(|req| Response::Ok(req.body.clone())).await;
+        let client = Client::new();
+        for payload in ["{\"a\":1}", "second body"] {
+            let echoed = client.post(server.url("/p")).body(payload).send().await.unwrap().text().await.unwrap();
+            assert_eq!(echoed, payload);
+        }
+        assert_eq!(server.stats.connections.load(Ordering::SeqCst), 1, "both POSTs on one keep-alive connection");
     }
 
     #[tokio::test]
