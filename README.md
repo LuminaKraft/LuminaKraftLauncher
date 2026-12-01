@@ -256,7 +256,7 @@ npm run tauri build
 >
 > Known limits of local mode: the CurseForge proxy URL is hardcoded to production in
 > `src-tauri/src/modpack/curseforge/downloader.rs`, and login goes through luminakraft.com (production),
-> so installing CurseForge modpacks and signing in are not fully local yet.
+> so installing CurseForge modpacks and signing in are not fully local yet (CurseForge imports fail with 401 "Invalid JWT"; use a Modrinth `.mrpack` to test installs locally). Making the proxy URL configurable is tracked in `CLAUDE.md`.
 
 ### Local Development Build (Optional)
 
