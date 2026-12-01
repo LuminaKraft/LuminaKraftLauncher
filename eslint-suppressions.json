@@ -123,10 +123,5 @@
     "no-restricted-syntax": {
       "count": 1
     }
-  },
-  "src/components/UsernameRequiredDialog.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
   }
 }
