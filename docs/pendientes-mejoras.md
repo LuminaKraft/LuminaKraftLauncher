@@ -45,3 +45,33 @@ Las dos están en el código. Esperan algo de fuera para poder probarlas.
 
 - **Esconder en la bandeja al jugar** (`src-tauri/src/tray.rs`, ajuste `hideToTrayOnLaunch`, apagado por defecto). Falta: probar que la ventana vuelve sola al cerrar Minecraft. Hace falta `.env.local` (lo pasa el compañero) para poder lanzar el juego en desarrollo.
 - **Discord Rich Presence** (`src-tauri/src/discord_presence.rs`, ajuste `discordRichPresence`, encendido por defecto). Falta: crear una aplicación en el Developer Portal de Discord llamada "LuminaKraft" y pegar su Application ID en `DISCORD_APP_ID`. Hasta entonces no hace nada.
+
+## Mejoras 1-13 de 2026-11-30 (rama `chore/mejoras-1-13`)
+
+**Hecho (bloque A, 4 commits):** 4 (validar id en `read_instance_log` y `get_instance_file_paths`), 3 (animaciones y límites de descarga al backend), 2 (plurales `_one`/`_other`) y 13 (clippy: de 47 a 2 errores; los 2 que quedan están en `integrity.rs`, falta tu OK para tocarlo).
+
+**Hecho (bloque B, 3 commits en `chore/mejoras-bloque-b` del clon oficial):** 1 (compartir y copiar el `launcher.log` censurado desde Ajustes → Soporte), 7 (progreso limitado a 250 ms) y 6 (evento `minecraft-log-batch-<id>`; se quitó el evento por línea). Sin probar con el juego abierto.
+
+**Hecho (bloque C, 3 commits en `chore/mejoras-bloque-c`):** 5 (la RAM personalizada o global se conserva al actualizar o reparar; el caso vacío usa `recommended` también en Rust), 10 (botón "Volver a Desactivado", solo para ese modpack) y 9 (Temurin por modpack: campo `javaDistribution` y comando `update_instance_java_settings`). Sin probar con un modpack real.
+
+**Hecho (bloque D, 4 commits en `chore/mejoras-bloque-d`):** 12 (`tauri-build.js` sin `npx` y paquetes npm de Tauri fijados a las versiones de Rust; `npm run tauri:build` genera el instalador y solo falla al firmar sin `TAURI_SIGNING_PRIVATE_KEY`), 8 (copias de `saves/` antes de actualizar o reinstalar, activado por defecto, 3 últimas, restaurar desde las opciones del modpack) y 11 (opción A documentada en `mejora-5-verificar-mods.md`, sin código). Sin probar con un modpack real.
+
+**Pendiente (revisado el 2026-12-01):**
+- ~~Los 2 errores de clippy en `integrity.rs`~~: hecho (`&PathBuf` → `&Path`). `cargo clippy -- -D warnings` ya pasa. Con `--all-targets` quedan 2 avisos antiguos en código de tests (`integrity.rs:384` tests antes de `format_issues`, `log_batch.rs:65` tipo complejo).
+- Probar todo con un modpack que se pueda instalar en la base local. Con el proxy local de CurseForge (commit `896a9cc` de `main`) también sirven los de CurseForge, pero hace falta tu propia key en `supabase/functions/.env` del backend y `supabase functions serve`. Sin key: usar un `.mrpack`.
+- Nada está subido: las ramas están apiladas (`trabajo-local` → `chore/mejoras-bloque-b` → `-c` → `-d`). `main` ya está mezclado en `-d`.
+
+## Estado real a 2026-12-01
+
+Varias cosas que este documento daba por pendientes ya están en el código:
+
+- **Descargas (2):** reanudar con `Range`, espera creciente (2 s, 4 s, 8 s…) y espejos de reserva en `src-tauri/src/utils/downloader.rs` (`mirrors_for`, `backoff`), con tests.
+- **Crash (4):** regla de "menos de 60 s" (`SHORT_SESSION_SECS`) y análisis de `latest.log` y del crash report en `src-tauri/src/minecraft.rs` (`diagnose_crash`).
+- **Diseño `docs/design/java-jvm-logs-perf.md`:** implementado (Temurin, perfiles de JVM, log censurado, menos CPU), aunque su cabecera aún dice "sin implementar".
+
+Lo único que falta de verdad:
+
+- Probar con un modpack real (instalar, actualizar, copias de `saves/`, RAM, Temurin).
+- **Bandeja al jugar:** probar con el juego abierto (necesita `.env.local`).
+- **Discord Rich Presence:** crear la app en el Developer Portal y pegar el Application ID en `DISCORD_APP_ID` (`src-tauri/src/discord_presence.rs:14`).
+- **Diseño visual (`docs/design/diseno-visual.md`):** fases 0 y 1 hechas; quedan las fases 2 a 5.
