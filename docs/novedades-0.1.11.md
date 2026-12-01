@@ -72,7 +72,5 @@ Leyenda: ✅ probado en la app · 🧪 solo con tests · ⏳ sin probar (necesit
 
 ## 6. Conocido y pendiente
 
-- "IPC custom protocol failed…" en la release: probablemente falta `ipc: http://ipc.localhost` en `connect-src` de la CSP (`tauri.conf.json`).
-- El workflow que regenera `TROUBLESHOOTING*.md` falla siempre: el bot no tiene permiso para subir a `main`.
-- La descripción automática de las versiones en GitHub no saca las novedades del CHANGELOG (el lector de `generate-release-description.cjs` busca otro formato).
+- Arreglados para la beta 2: `ipc:` en la CSP, permisos del workflow de `TROUBLESHOOTING*.md` y la descripción de la release desde el CHANGELOG. Lista completa en `docs/fallos-0.1.12.md`.
 - Pruebas con producción: `docs/pruebas-produccion.md`.

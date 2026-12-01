@@ -7,6 +7,19 @@ frontend y diseño general. Los repetidos entre revisores están juntos.
 **Verificado** = comprobado leyendo el código en la sesión principal. El resto lo
 comprobó el revisor con `archivo:línea`, pero hay que confirmarlo antes de arreglarlo.
 
+## Estado (2026-12-01, rama `fix/0.1.11-beta2`, para la beta 2)
+
+| Estado | Números |
+|---|---|
+| ✅ Arreglado | 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 22, 23 |
+| 🟨 Parcial | **11**: el lock se toma antes del `spawn`, una actualización cancelada o fallida marca la instancia (`.lk-update-incomplete`) y pide Reparar antes de jugar; la extracción en curso sigue sin poder abortarse (se reintenta el borrado). **21**: el `Origin` validado se devuelve (`www.` funciona); el nonce de un solo uso necesita cambios en luminakraft.com |
+| ⏸️ Sin tocar (decidido) | **10**: el canal de prereleases depende de `main/latest.json` |
+| ❓ Pendiente de decidir | **20** (integridad sin `integrity` o con `category` cambiada) |
+
+Menores: todos hechos (✅ abajo) salvo el orden de las líneas de consola, que viene de la
+librería `event-emitter-rs` de Lyceris (un hilo por línea); ahora hay un solo listener en
+vez de dos.
+
 ## 🔴 Urgente: puede afectar ya a quien pruebe la beta
 
 | # | Fallo | Dónde | Escenario | Arreglo | |
@@ -42,23 +55,23 @@ comprobó el revisor con `archivo:línea`, pero hay que confirmarlo antes de arr
 
 ## 🟡 Menor
 
-- `Range`: un 206 que no empieza donde debe se acepta como archivo completo (`utils/downloader.rs:113-133`).
-- Si `hash_file` falla, el ZIP se instala sin comprobar su SHA256 (`launcher.rs:436-439`).
-- `manual_mods.rs:117` copia siempre a `mods/`, aunque sea un resourcepack o un shader.
-- `saves.before-restore-*` se acumulan sin límite (`world_backup.rs:172`).
-- "Copiar log" recorta antes de censurar: un token cortado puede escaparse (`share_log.rs:405`).
-- El diálogo de crash enseña la ruta con el usuario de Windows (`LauncherContext.tsx:1288-1289`).
-- `launcher.log` crece sin límite durante la partida (`log_file.rs:29`).
-- Un hilo por línea de consola y líneas desordenadas (event-emitter, `minecraft.rs:136,430`).
-- Borrar un modpack usa el estado `installing` y enseña un Cancelar inútil (`LauncherContext.tsx:1708`).
-- Las betas se comparan como texto: `beta.10` < `beta.9` (`updateService.ts:319`); la "beta sin `--prerelease`" de `release.js:239-241` nunca se instala sola (`updateService.ts:117,329`).
-- Nadie escucha `update-waiting-for-idle` (`updateService.ts:37`).
-- Listener de logs que puede quedarse vivo (`ModpackDetailsRefactored.tsx:109-138`).
-- CSP sin `ipc: http://ipc.localhost` (`tauri.conf.json:27`).
-- `generate-troubleshooting.yml` sin `permissions: contents: write`: falla siempre.
-- `build-and-release.yml:43-58` borra y recrea el tag sin `target_commitish`.
-- `Cargo.lock` no se actualiza con la versión (`release.js`).
-- La descripción de la release no saca las novedades del CHANGELOG (`generate-release-description.cjs`).
+- ✅ `Range`: un 206 que no empieza donde debe se acepta como archivo completo (`utils/downloader.rs:113-133`).
+- ✅ Si `hash_file` falla, el ZIP se instala sin comprobar su SHA256 (`launcher.rs:436-439`).
+- ✅ `manual_mods.rs:117` copia siempre a `mods/`, aunque sea un resourcepack o un shader.
+- ✅ `saves.before-restore-*` se acumulan sin límite (`world_backup.rs:172`).
+- ✅ "Copiar log" recorta antes de censurar: un token cortado puede escaparse (`share_log.rs:405`).
+- ✅ El diálogo de crash enseña la ruta con el usuario de Windows (`LauncherContext.tsx:1288-1289`).
+- ✅ `launcher.log` crece sin límite durante la partida (`log_file.rs:29`).
+- 🟨 Un hilo por línea de consola y líneas desordenadas (event-emitter, `minecraft.rs:136,430`). — un solo listener; el orden depende de la librería.
+- ✅ Borrar un modpack usa el estado `installing` y enseña un Cancelar inútil (`LauncherContext.tsx:1708`).
+- ✅ Las betas se comparan como texto: `beta.10` < `beta.9` (`updateService.ts:319`); la "beta sin `--prerelease`" de `release.js:239-241` nunca se instala sola (`updateService.ts:117,329`).
+- ✅ Nadie escucha `update-waiting-for-idle` (`updateService.ts:37`).
+- ✅ Listener de logs que puede quedarse vivo (`ModpackDetailsRefactored.tsx:109-138`).
+- ✅ CSP sin `ipc: http://ipc.localhost` (`tauri.conf.json:27`).
+- ✅ `generate-troubleshooting.yml` sin `permissions: contents: write`: falla siempre.
+- ✅ `build-and-release.yml:43-58` borra y recrea el tag sin `target_commitish`.
+- ✅ `Cargo.lock` no se actualiza con la versión (`release.js`).
+- ✅ La descripción de la release no saca las novedades del CHANGELOG (`generate-release-description.cjs`).
 
 ## Lo que los revisores vieron bien
 

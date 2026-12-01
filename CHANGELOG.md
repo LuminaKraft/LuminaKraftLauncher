@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Automatic RAM on first run**
   - Default memory is now half of the PC's RAM (between 2 and 8 GB), with a warning if the chosen amount does not fit.
 - **Choose where the launcher stores its data**
-  - New option in Settings. Data is copied first and the change applies on restart; the old folder is kept. Avoids problems with accents or special characters in the user path.
+  - New option in Settings. Data is copied to an empty folder first and the launcher restarts to use it; the old folder is kept. Avoids problems with accents or special characters in the user path.
 - **Manual upload for mods that fail to download**
   - Files are verified against CurseForge's hash before being accepted.
 - **Log file**
@@ -68,6 +68,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A damaged ZIP is explained in its own window instead of a generic error.
 - **Cancelling a first install** removes its folder, goes back to the list and is no longer logged as an error.
 - **The game console and install progress use much less CPU** (updates are sent in batches).
+- **Fixed after the first beta**
+  - Mods you added yourself are set aside in `removed-by-update/<date>/` instead of deleted on the first update of a modpack installed with 0.1.10.
+  - Shader packs no longer block launching official and partner CurseForge modpacks.
+  - Settings changed after starting the launcher (language, RAM, Discord…) are no longer reverted when the Microsoft token is refreshed, and the token refreshes on its own again.
+  - Play time is no longer counted twice after a failed launch.
+  - Prerelease auto-updates point to the real files and signatures on every platform.
+  - Modpack files and ids that would write or delete outside the launcher folders are refused.
+  - A malformed online list of known errors can no longer break the error dialogs.
+  - Cancelling holds the install lock until the cleanup is done; a cancelled or failed update now asks you to repair before playing instead of starting with mods from two versions.
+  - The launcher no longer restarts for an update while you play, import or change versions, and tells you the update is waiting.
+  - Version changes are blocked while the game is open; importing the same ZIP twice no longer loses the first import.
+  - The crash dialog no longer blames an old `latest.log`, and hides your Windows user name.
+  - Pressing Stop while the game is starting really stops it; the launcher window no longer stays hidden if the game closes at once.
+  - A full disk is reported as such (not as a network error) and retries no longer run for hours.
+  - Discord shows the right status when the setting changes mid-game or Discord opens late.
+  - Changing the data folder copies only into an empty folder, restarts the launcher right away and blocks installs and launches meanwhile; a missing folder (unplugged drive) falls back to the default one with a warning.
+  - World backups: one at a time, Cancel stops them, unchanged worlds don't create new copies (so repairs can't push out the good one) and old `saves.before-restore-*` copies are limited to three.
+  - Logging in from `www.luminakraft.com` works; saving Microsoft tokens twice at once can no longer corrupt them.
+  - Manually added resource and shader packs go to their own folders; a download that can't be verified is no longer installed.
+  - `launcher.log` no longer grows without limit while playing; copied logs are redacted before being cut.
+  - Deleting a modpack shows "Removing…" without a useless Cancel button; beta versions compare correctly (beta.10 after beta.9).
 
 ### 🔒 **Security & Robustness**
 - Microsoft tokens are stored in the system credential store: Credential Manager on Windows, Keychain on macOS and the Secret Service (GNOME Keyring, KWallet…) on Linux. Existing tokens are migrated automatically; Linux desktops without a secret service keep the previous behaviour.
