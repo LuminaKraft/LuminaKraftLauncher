@@ -2,6 +2,75 @@
 
 > **Note:** The launcher now automatically detects these errors and shows solutions directly in the app.
 
+## The Game Crashed
+
+**Error patterns:** `^game_crashed$`
+
+**Solution:**
+
+Minecraft closed unexpectedly. This is usually caused by not enough RAM, an outdated graphics driver, or a mod conflict.
+
+1. Try again: sometimes it is a one-off
+2. Check the RAM assigned to the modpack in its settings
+3. Update your graphics drivers
+4. If it keeps happening, open the instance folder and send the latest file in 'crash-reports' to support
+
+---
+
+## Update Required
+
+**Error patterns:** `modpack_outdated`
+
+**Solution:**
+
+A new version of this modpack has been published. You need to update it before playing so your mods match the server.
+
+Close this window and press 'Update'.
+
+---
+
+## Update Not Finished
+
+**Error patterns:** `update_incomplete`
+
+**Solution:**
+
+The last update of this modpack was cancelled or failed half way, so it has mods from two versions. It won't start like that.
+
+Open the modpack options and press 'Reinstall modpack' ('Repair' only fixes Minecraft, not the mods). Your worlds are kept.
+
+---
+
+## Microsoft Session Expired
+
+**Error patterns:** `microsoft_session_expired`
+
+**Solution:**
+
+Your Microsoft session could not be renewed, so the game was not started (you would be kicked from the server).
+
+1. Go to Settings and sign out of your Microsoft account
+2. Sign in again with Microsoft
+3. Press Play again
+
+If it keeps happening, check your internet connection.
+
+---
+
+## Cannot Reach CurseForge
+
+**Error patterns:** `curseforge api`
+
+**Solution:**
+
+The mod list could not be downloaded from CurseForge, so nothing was installed or changed.
+
+1. Check your internet connection
+2. Wait a minute and click 'Retry'
+3. If it keeps failing, CurseForge may be down: try again later
+
+---
+
 ## Corrupted Download
 
 **Error patterns:** `could not find eocd`, `invalid zip archive`, `zip.*corrupt`
@@ -118,6 +187,157 @@ The downloaded file doesn't match the expected hash.
 1. Click 'Retry' to download again
 2. Make sure you have a stable internet connection
 3. If the problem persists, your connection may be unstable
+
+---
+
+## Not Enough Memory
+
+**Error patterns:** `^crash_cause:out_of_memory$`
+
+**Solution:**
+
+Minecraft ran out of RAM.
+
+1. Close the browser and other heavy programs
+2. In the modpack options, raise the RAM (or use the recommended value)
+3. If your PC has 8 GB or less, give Minecraft 4-5 GB, not more
+
+---
+
+## Wrong Java Version
+
+**Error patterns:** `^crash_cause:wrong_java$`
+
+**Solution:**
+
+A mod needs a newer Java than the one being used.
+
+1. In the modpack options, remove any custom Java path so the launcher uses its own
+2. Press Repair and try again
+
+---
+
+## Duplicate Mods
+
+**Error patterns:** `^crash_cause:duplicate_mods$`
+
+**Solution:**
+
+The same mod is installed twice (usually an extra copy added by hand).
+
+1. Open the instance folder → mods
+2. Delete the extra copy you added, or press Repair
+
+---
+
+## A Mod Is Missing
+
+**Error patterns:** `^crash_cause:missing_dependency$`
+
+**Solution:**
+
+A mod needs another mod (or a different Forge version) that is not installed.
+
+1. Press Repair so the modpack files are checked again
+2. If you added mods by hand, remove them
+3. If it keeps happening, report it on Discord: the modpack may need an update
+
+---
+
+## Mod Conflict
+
+**Error patterns:** `^crash_cause:mod_conflict$`
+
+**Solution:**
+
+Two mods are not compatible with each other.
+
+1. If you added mods by hand, remove them and try again
+2. Otherwise press Repair
+3. If it keeps happening, report it on Discord with the crash report
+
+---
+
+## Graphics Driver Problem
+
+**Error patterns:** `^crash_cause:graphics_driver$`
+
+**Solution:**
+
+Your graphics card driver could not start Minecraft.
+
+1. Update your graphics driver (NVIDIA, AMD or Intel website)
+2. On laptops, make the launcher use the dedicated GPU
+3. Restart the PC and try again
+
+---
+
+## Damaged Mod File
+
+**Error patterns:** `^crash_cause:corrupt_file$`
+
+**Solution:**
+
+A mod file is damaged (an interrupted download or the antivirus).
+
+1. Press Repair
+2. If your antivirus quarantined files, restore them and add an exception for the launcher folder
+
+---
+
+## Not Enough Disk Space
+
+**Error patterns:** `^preflight:disk_space$`
+
+**Solution:**
+
+There is not enough free space to install the modpack ({{detail}}).
+
+1. Free up space (Downloads folder, Recycle Bin, old games)
+2. Or move the launcher folder to another disk in Settings → Launcher folder
+
+---
+
+## Java Was Removed
+
+**Error patterns:** `^preflight:java_damaged$`
+
+**Solution:**
+
+The Java that the launcher downloaded is incomplete: an antivirus probably quarantined it.
+
+1. Restore java.exe from your antivirus quarantine, or add an exception for the launcher folder
+2. Then press Retry: the launcher will download what is missing
+
+---
+
+## No Internet Connection
+
+**Error patterns:** `^preflight:network_offline$`
+
+**Solution:**
+
+The launcher cannot reach the internet, so the download was not started.
+
+1. Check your Wi-Fi or cable
+2. If you use a VPN or proxy, try without it
+3. Click Retry
+
+---
+
+## Download Server Blocked
+
+**Error patterns:** `^preflight:network_blocked$`
+
+**Solution:**
+
+Your network does not let the launcher reach: {{detail}}.
+
+This usually happens on school/work networks or with an antivirus web shield.
+
+1. Try another network (e.g. your phone hotspot)
+2. Allow those addresses in your antivirus or firewall
+3. Click Retry
 
 ---
 

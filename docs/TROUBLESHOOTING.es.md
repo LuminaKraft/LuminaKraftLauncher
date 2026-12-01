@@ -2,7 +2,76 @@
 
 > **Nota:** El launcher ahora detecta automáticamente estos errores y muestra las soluciones directamente en la app.
 
-## Descarga Corrupta
+## El juego se ha cerrado
+
+**Error patterns:** `^game_crashed$`
+
+**Solución:**
+
+Minecraft se ha cerrado de forma inesperada. Suele deberse a poca RAM, a drivers gráficos desactualizados o a un conflicto entre mods.
+
+1. Vuelve a intentarlo: a veces es algo puntual
+2. Revisa la RAM asignada al modpack en sus ajustes
+3. Actualiza los drivers de la tarjeta gráfica
+4. Si se repite, abre la carpeta de la instancia y envía a soporte el último archivo de 'crash-reports'
+
+---
+
+## Actualización necesaria
+
+**Error patterns:** `modpack_outdated`
+
+**Solución:**
+
+Se ha publicado una nueva versión de este modpack. Tienes que actualizarlo antes de jugar para que tus mods coincidan con los del servidor.
+
+Cierra esta ventana y pulsa 'Actualizar'.
+
+---
+
+## Actualización sin terminar
+
+**Error patterns:** `update_incomplete`
+
+**Solución:**
+
+La última actualización de este modpack se canceló o falló a medias, así que tiene mods de dos versiones. Así no se puede abrir.
+
+Abre las opciones del modpack y pulsa «Reinstalar modpack» («Reparar» solo arregla Minecraft, no los mods). Tus mundos se conservan.
+
+---
+
+## Sesión de Microsoft caducada
+
+**Error patterns:** `microsoft_session_expired`
+
+**Solución:**
+
+No se pudo renovar tu sesión de Microsoft, así que no se ha abierto el juego (el servidor te expulsaría).
+
+1. Ve a Ajustes y cierra sesión en tu cuenta de Microsoft
+2. Vuelve a iniciar sesión con Microsoft
+3. Pulsa Jugar de nuevo
+
+Si sigue pasando, revisa tu conexión a internet.
+
+---
+
+## No se puede conectar con CurseForge
+
+**Error patterns:** `curseforge api`
+
+**Solución:**
+
+No se pudo descargar la lista de mods de CurseForge, así que no se ha instalado ni cambiado nada.
+
+1. Revisa tu conexión a internet
+2. Espera un minuto y haz clic en 'Reintentar'
+3. Si sigue fallando, CurseForge puede estar caído: inténtalo más tarde
+
+---
+
+## Descarga corrupta
 
 **Error patterns:** `could not find eocd`, `invalid zip archive`, `zip.*corrupt`
 
@@ -16,7 +85,7 @@ El archivo descargado está corrupto o incompleto.
 
 ---
 
-## Archivo en Uso
+## Archivo en uso
 
 **Error patterns:** `os error 32`, `being used by another process`, `utilizado por otro proceso`
 
@@ -31,7 +100,7 @@ Un archivo está siendo utilizado por otro proceso.
 
 ---
 
-## Error de Conexión
+## Error de conexión
 
 **Error patterns:** `error decoding response`, `failed to read chunk`
 
@@ -46,7 +115,7 @@ Hubo un error de red durante la descarga.
 
 ---
 
-## No se Puede Conectar con Mojang
+## No se puede conectar con Mojang
 
 **Error patterns:** `piston-meta.mojang.com`, `error sending request.*mojang`, `launchermeta.mojang.com`
 
@@ -61,7 +130,7 @@ No se pudo conectar con los servidores de Mojang.
 
 ---
 
-## Antivirus Bloqueando Archivos
+## Antivirus bloqueando archivos
 
 **Error patterns:** `NoClassDefFoundError.*GsonBuilder`, `com/google/gson/GsonBuilder`
 
@@ -77,7 +146,7 @@ Esto forzará la re-descarga de todas las librerías necesarias.
 
 ---
 
-## Instalación de Forge Fallida
+## Instalación de Forge fallida
 
 **Error patterns:** `FileNotFoundException.*forge-installer-extracts`, `forge-installer.*not found`
 
@@ -107,7 +176,7 @@ Ocurrió un error de Java, normalmente por memoria insuficiente o interferencia 
 
 ---
 
-## Verificación de Descarga Fallida
+## Verificación de descarga fallida
 
 **Error patterns:** `sha256.*no coincide`, `sha256.*mismatch`, `descarga corrupta`, `download corrupt`
 
@@ -118,6 +187,157 @@ El archivo descargado no coincide con el hash esperado.
 1. Haz clic en 'Reintentar' para volver a descargar
 2. Asegúrate de tener una conexión a internet estable
 3. Si el problema persiste, tu conexión puede ser inestable
+
+---
+
+## Memoria insuficiente
+
+**Error patterns:** `^crash_cause:out_of_memory$`
+
+**Solución:**
+
+Minecraft se ha quedado sin RAM.
+
+1. Cierra el navegador y otros programas pesados
+2. En las opciones del modpack, sube la RAM (o usa el valor recomendado)
+3. Si tu PC tiene 8 GB o menos, da a Minecraft 4-5 GB, no más
+
+---
+
+## Versión de Java incorrecta
+
+**Error patterns:** `^crash_cause:wrong_java$`
+
+**Solución:**
+
+Un mod necesita un Java más nuevo que el que se está usando.
+
+1. En las opciones del modpack, quita la ruta de Java personalizada para que el launcher use el suyo
+2. Pulsa Reparar y vuelve a intentarlo
+
+---
+
+## Mods duplicados
+
+**Error patterns:** `^crash_cause:duplicate_mods$`
+
+**Solución:**
+
+Hay un mod instalado dos veces (normalmente una copia añadida a mano).
+
+1. Abre la carpeta de la instancia → mods
+2. Borra la copia que añadiste, o pulsa Reparar
+
+---
+
+## Falta un mod
+
+**Error patterns:** `^crash_cause:missing_dependency$`
+
+**Solución:**
+
+Un mod necesita otro mod (o otra versión de Forge) que no está instalado.
+
+1. Pulsa Reparar para volver a comprobar los archivos del modpack
+2. Si añadiste mods a mano, quítalos
+3. Si se repite, avisa en Discord: puede que el modpack necesite una actualización
+
+---
+
+## Conflicto entre mods
+
+**Error patterns:** `^crash_cause:mod_conflict$`
+
+**Solución:**
+
+Dos mods no son compatibles entre sí.
+
+1. Si añadiste mods a mano, quítalos y vuelve a intentarlo
+2. Si no, pulsa Reparar
+3. Si se repite, avísanos en Discord con el crash report
+
+---
+
+## Problema con el driver gráfico
+
+**Error patterns:** `^crash_cause:graphics_driver$`
+
+**Solución:**
+
+El driver de tu tarjeta gráfica no pudo arrancar Minecraft.
+
+1. Actualiza el driver gráfico (web de NVIDIA, AMD o Intel)
+2. En portátiles, haz que el launcher use la gráfica dedicada
+3. Reinicia el PC y vuelve a intentarlo
+
+---
+
+## Archivo de mod dañado
+
+**Error patterns:** `^crash_cause:corrupt_file$`
+
+**Solución:**
+
+Un archivo de mod está dañado (una descarga cortada o el antivirus).
+
+1. Pulsa Reparar
+2. Si el antivirus puso archivos en cuarentena, restáuralos y añade una excepción para la carpeta del launcher
+
+---
+
+## Espacio en disco insuficiente
+
+**Error patterns:** `^preflight:disk_space$`
+
+**Solución:**
+
+No hay espacio libre suficiente para instalar el modpack ({{detail}}).
+
+1. Libera espacio (carpeta Descargas, Papelera, juegos antiguos)
+2. O mueve la carpeta del launcher a otro disco en Ajustes → Carpeta del launcher
+
+---
+
+## Java ha sido eliminado
+
+**Error patterns:** `^preflight:java_damaged$`
+
+**Solución:**
+
+El Java que descargó el launcher está incompleto: probablemente el antivirus lo puso en cuarentena.
+
+1. Restaura java.exe desde la cuarentena del antivirus, o añade una excepción para la carpeta del launcher
+2. Después pulsa Reintentar: el launcher descargará lo que falte
+
+---
+
+## Sin conexión a internet
+
+**Error patterns:** `^preflight:network_offline$`
+
+**Solución:**
+
+El launcher no puede conectarse a internet, así que no se ha empezado la descarga.
+
+1. Revisa el Wi-Fi o el cable
+2. Si usas una VPN o un proxy, prueba sin él
+3. Haz clic en Reintentar
+
+---
+
+## Servidor de descarga bloqueado
+
+**Error patterns:** `^preflight:network_blocked$`
+
+**Solución:**
+
+Tu red no deja al launcher conectarse a: {{detail}}.
+
+Suele pasar en redes de institutos o trabajos, o con el escudo web del antivirus.
+
+1. Prueba otra red (por ejemplo, los datos del móvil)
+2. Permite esas direcciones en el antivirus o el firewall
+3. Haz clic en Reintentar
 
 ---
 
