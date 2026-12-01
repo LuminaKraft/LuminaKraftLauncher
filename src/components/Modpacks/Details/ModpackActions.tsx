@@ -94,7 +94,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
       return {
         icon: Download,
         label: t('modpacks.install'),
-        bgColor: 'bg-lumina-500 hover:bg-lumina-600',
+        bgColor: 'bg-primary hover:bg-primary-hover',
         textColor: 'text-white',
         action: async () => {
           // Save full modpack data to localStorage so MyModpacksPage can use it during installation
@@ -134,7 +134,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
         return {
           icon: Download,
           label: t('modpacks.install'),
-          bgColor: 'bg-lumina-500 hover:bg-lumina-600',
+          bgColor: 'bg-primary hover:bg-primary-hover',
           textColor: 'text-white',
           action: () => installModpack(modpack.id)
         };
@@ -167,7 +167,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
           'reinstalling': t('modpacks.reinstalling')
         };
         const bgColors: Record<string, string> = {
-          'installing': 'bg-lumina-500/50 cursor-not-allowed',
+          'installing': 'bg-primary/50 cursor-not-allowed',
           'updating': 'bg-orange-600/50 cursor-not-allowed',
           'repairing': 'bg-orange-600/50 cursor-not-allowed',
           'reinstalling': 'bg-red-600/50 cursor-not-allowed'
@@ -175,7 +175,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
         return {
           icon: Loader2,
           label: labels[state.status] || t('modpacks.installing'),
-          bgColor: bgColors[state.status] || 'bg-lumina-500/50 cursor-not-allowed',
+          bgColor: bgColors[state.status] || 'bg-primary/50 cursor-not-allowed',
           textColor: 'text-white/70',
           spinning: true,
           disabled: true
@@ -213,7 +213,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
           return {
             icon: Download,
             label: t('modpacks.retryInstall'),
-            bgColor: 'bg-lumina-500 hover:bg-lumina-600',
+            bgColor: 'bg-primary hover:bg-primary-hover',
             textColor: 'text-white',
             action: () => installModpack(modpack.id)
           };
@@ -233,7 +233,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
           return {
             icon: Globe,
             label: `${t('modpacks.connect')} ${modpack.ip}`,
-            bgColor: 'bg-blue-600 hover:bg-blue-700',
+            bgColor: 'bg-primary hover:bg-primary-hover',
             textColor: 'text-white',
             action: () => copyToClipboard(modpack.ip!),
             disabled: false
@@ -256,7 +256,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
         return {
           icon: Download,
           label: t('modpacks.install'),
-          bgColor: 'bg-lumina-500 hover:bg-lumina-600',
+          bgColor: 'bg-primary hover:bg-primary-hover',
           textColor: 'text-white',
           action: () => installModpack(modpack.id)
         };
@@ -386,7 +386,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
             {/* Profile Options Button (Full Width) */}
             <button
               onClick={() => setShowProfileOptions(true)}
-              className={`w-full flex items-center justify-center space-x-2 px-3 py-2.5 rounded-lg bg-lumina-600 hover:bg-lumina-700 text-white transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02]')
+              className={`w-full flex items-center justify-center space-x-2 px-3 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-fg transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02]')
                 } group`}
               style={getAnimationStyle({})}
             >
