@@ -586,6 +586,12 @@ where
                             network_waits += 1;
                             if network_waits < MAX_NETWORK_WAITS {
                                 println!("⚠️ Network error for {} (wait {}/{}), retrying...", file_name, network_waits, MAX_NETWORK_WAITS);
+                                let done = completed_count.load(Ordering::Relaxed);
+                                emit(
+                                    "progress.waitingForNetwork".to_string(),
+                                    start_percentage + (done as f32 / total_mods as f32) * progress_range,
+                                    "waiting_for_network".to_string(),
+                                );
                                 tokio::time::sleep(NETWORK_WAIT).await;
                                 continue;
                             }
@@ -975,5 +981,62 @@ mod blocking_tests {
         assert!(!verify_file_hash_async(&path.with_file_name("nope.jar"), &wrong).await);
         assert!(!verify_file_hash_async(&path, &[]).await);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+}
+
+#[cfg(test)]
+mod waiting_message_tests {
+    use super::*;
+    use crate::utils::test_server::{spawn, Response};
+    use sha1::{Digest, Sha1};
+    use std::sync::{Arc, Mutex as StdMutex};
+
+    #[tokio::test]
+    async fn the_player_sees_waiting_for_network_while_mods_download() {
+        let content = b"mod-bytes-1234567890".to_vec();
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        // The first round of 4 attempts is cut; the connection is back for the second round
+        let server = spawn({
+            let (content, hits) = (content.clone(), hits.clone());
+            move |_| {
+                if hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 4 {
+                    Response::Cut { declared: content.len(), sent: content[..4].to_vec() }
+                } else {
+                    Response::Ok(content.clone())
+                }
+            }
+        })
+        .await;
+        let manifest: CurseForgeManifest = serde_json::from_value(serde_json::json!({
+            "minecraft": { "version": "1.20.1", "modLoaders": [{ "id": "forge-47.0.0", "primary": true }] },
+            "manifestType": "minecraftModpack", "manifestVersion": 1,
+            "name": "Test", "version": "1.0", "overrides": "overrides",
+            "files": [{ "projectID": 1001, "fileID": 1, "required": true }]
+        }))
+        .unwrap();
+        let info: ModFileInfo = serde_json::from_value(serde_json::json!({
+            "id": 1, "fileName": "a.jar", "downloadUrl": server.url("/a.jar"),
+            "hashes": [{ "value": format!("{:x}", Sha1::digest(&content)), "algo": 1 }], "modId": 1001
+        }))
+        .unwrap();
+        let instance = std::env::temp_dir().join(format!("lk-cf-waiting-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&instance);
+        let events: Arc<StdMutex<Vec<(String, f32, String)>>> = Arc::default();
+        let sink = events.clone();
+
+        let failed = download_mods_with_failed_tracking(
+            &manifest, &instance, move |m, p, s| sink.lock().unwrap().push((m, p, s)), 10.0, 90.0, None, "key",
+            &std::collections::HashSet::new(), Some(vec![info]), Some(2),
+        )
+        .await
+        .unwrap();
+
+        assert!(failed.is_empty(), "{:?}", failed);
+        let events = events.lock().unwrap();
+        // The mod recovered by itself, so the end-of-install pass (which reports at 90 %) never ran
+        let waiting: Vec<_> = events.iter().filter(|(m, _, _)| m == "progress.waitingForNetwork").collect();
+        assert!(!waiting.is_empty(), "no waiting-for-network message during the mod download");
+        assert!(waiting.iter().all(|(_, p, s)| *p < 90.0 && s == "waiting_for_network"), "{:?}", waiting);
+        let _ = std::fs::remove_dir_all(&instance);
     }
 }
