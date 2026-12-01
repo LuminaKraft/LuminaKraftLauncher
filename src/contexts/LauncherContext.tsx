@@ -852,6 +852,23 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   };
 
   const installModpackVersion = async (id: string, versionData: any): Promise<boolean> => {
+    // Same guard as the other actions: never while the game is open (Windows locks the
+    // jars) or while another action on this modpack runs
+    const status = state.modpackStates[id]?.status;
+    if (busyModpacksRef.current.has(id) || backgroundInstallsRef.current.has(id)
+      || status === 'running' || status === 'launching' || status === 'stopping') {
+      console.warn(`⏳ Ignoring version change for ${id}: the modpack is busy (${status})`);
+      return false;
+    }
+    busyModpacksRef.current.add(id);
+    try {
+      return await changeModpackVersion(id, versionData);
+    } finally {
+      busyModpacksRef.current.delete(id);
+    }
+  };
+
+  const changeModpackVersion = async (id: string, versionData: any): Promise<boolean> => {
     const progressThrottle = createProgressThrottle<ProgressInfo>((progress) => {
       dispatch({
         type: 'UPDATE_MODPACK_PROGRESS',
@@ -898,13 +915,21 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       return true;
     } catch (error) {
       progressThrottle.cancel();
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('INSTALL_CANCELLED') || message.includes('INSTALL_IN_PROGRESS')) {
+        // Cancelled by the player, or another install of it is running: not an error state
+        if (message.includes('INSTALL_CANCELLED')) toast(t('modpacks.installCancelled'));
+        const current = await launcherService.getModpackStatus(id).catch(() => 'not_installed' as const);
+        dispatch({ type: 'SET_MODPACK_STATE', payload: { id, state: createModpackState(current) } });
+        return false;
+      }
       console.error('Error installing modpack version:', error);
       dispatch({
         type: 'SET_MODPACK_STATE',
         payload: {
           id,
           state: createModpackState('error', {
-            error: error instanceof Error ? error.message : 'Error installing version'
+            error: message || 'Error installing version'
           })
         }
       });
@@ -919,9 +944,11 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   // Installs keep running after the action returns (they run in the background)
   const backgroundInstallsRef = useRef<Set<string>>(new Set());
 
-  // Don't let a launcher auto-update restart the app in the middle of an install
+  // Don't let a launcher auto-update restart the app in the middle of an install, an
+  // import, a version change or a game (closing it loses the playtime and crash tracking)
   useEffect(() => {
-    updateService.setBusyChecker(() => busyModpacksRef.current.size > 0 || backgroundInstallsRef.current.size > 0);
+    updateService.setBusyChecker(() =>
+      busyModpacksRef.current.size > 0 || backgroundInstallsRef.current.size > 0 || playingCountRef.current > 0);
     return () => updateService.setBusyChecker(() => false);
   }, []);
 
@@ -1867,6 +1894,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   );
 
   const installModpackFromZip = async (filePath: string) => {
+    let claimedImportId: string | null = null;
     try {
       // Read the ZIP file from the provided path
       // const {
@@ -1898,6 +1926,12 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
       // Same id as the service gives the backend install, so Cancel can find it
       const safeName = importedModpackId(manifest.name, filePath);
+      // The same ZIP picked twice: the second import must not reset the first one's card
+      if (busyModpacksRef.current.has(safeName) || backgroundInstallsRef.current.has(safeName)) {
+        throw new Error('INSTALL_IN_PROGRESS: this modpack is already being imported');
+      }
+      busyModpacksRef.current.add(safeName);
+      claimedImportId = safeName;
       const modpackName = importedModpackName(manifest.name, filePath);
 
       // Parse modloader info based on manifest type
@@ -1987,6 +2021,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       try {
         await launcherService.installModpackFromZip(filePath, onProgress);
       } catch (installError) {
+        // Another install of this modpack is running: its card is not ours to reset
+        if (String(installError instanceof Error ? installError.message : installError).includes('INSTALL_IN_PROGRESS')) {
+          throw installError;
+        }
         // Failed or cancelled: leave "installing", or the card stays stuck with a
         // Cancel button that has nothing left to stop
         try {
@@ -2028,6 +2066,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         console.error('Error installing modpack from ZIP:', error);
       }
       throw error;
+    } finally {
+      if (claimedImportId) busyModpacksRef.current.delete(claimedImportId);
     }
   };
 
