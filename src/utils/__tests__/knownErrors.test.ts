@@ -133,3 +133,10 @@ describe('known-errors.json in the repo', () => {
     expect(invalid).toEqual([]);
   });
 });
+
+describe('disk write errors', () => {
+  it('are explained as a disk problem, not a network one', () => {
+    const e = matchKnownError('DISK_WRITE_ERROR: could not save C:/x/mods/a.jar: There is not enough space on the disk. (os error 112)');
+    expect(e?.id).toBe('preflight_disk_write');
+  });
+});

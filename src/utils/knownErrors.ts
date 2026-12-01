@@ -50,6 +50,15 @@ const IMPORT_ZIP_CORRUPT: KnownError = {
 // Local fallback errors (in case remote fails)
 const LOCAL_FALLBACK: KnownError[] = [
     {
+        // A download could not be written: disk full, antivirus or permissions (not the network)
+        id: 'preflight_disk_write',
+        patterns: ['disk_write_error'],
+        canRetry: true,
+        isAutoRetryable: false,
+        en: { title: "Could Not Save a File", solution: "A downloaded file could not be saved to disk. This is not a connection problem.\n\n1. Check there is free space on the disk\n2. Add an exclusion for the launcher folder in your antivirus\n3. Try again" },
+        es: { title: "No se pudo guardar un archivo", solution: "Un archivo descargado no se pudo guardar en el disco. No es un problema de conexión.\n\n1. Comprueba que queda espacio libre en el disco\n2. Añade una exclusión para la carpeta del launcher en tu antivirus\n3. Vuelve a intentarlo" }
+    },
+    {
         id: 'preflight_disk_space',
         patterns: ['^preflight:disk_space$'],
         canRetry: true,
