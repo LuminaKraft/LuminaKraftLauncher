@@ -130,12 +130,14 @@ where
             // made one unreachable mod take ~11 minutes (hours for a big pack offline)
             const MAX_NETWORK_WAITS: u32 = 2;
             let mut network_waits: u32 = 0;
+            // One clock for everything done for this file (retries, waits, re-downloads)
+            let activity = crate::utils::downloader::Activity::new();
             loop {
                 // All the URLs the pack lists for this file, so a dead one falls back to the next
                 let mut urls = file.downloads.clone();
                 urls.retain(|u| !u.is_empty());
                 if urls.is_empty() { urls.push(download_url.clone()); }
-                match crate::utils::downloader::download_file_from(&urls, &dest_path, false).await {
+                match crate::utils::downloader::download_file_budgeted(&urls, &dest_path, &activity).await {
                     Ok(()) => {
                         if verify_file_hash(&dest_path, &file.hashes.sha1) {
                             let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;

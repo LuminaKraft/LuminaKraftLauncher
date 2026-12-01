@@ -4,7 +4,7 @@ use std::fs;
 use std::sync::RwLock;
 use reqwest::Client;
 use lyceris::util::hash::calculate_sha1;
-use crate::utils::downloader::download_file;
+use crate::utils::downloader::{download_file_budgeted, mirrors_for, Activity};
 use super::types::{CurseForgeManifest, ModFileInfo, ApiResponse, GetModFilesRequest, EdgeFunctionRequest, FileHash};
 
 
@@ -505,8 +505,11 @@ where
             const MAX_NETWORK_WAITS: u32 = 2;
             let mut hash_retries: u32 = 0;
             let mut network_waits: u32 = 0;
+            // One clock for everything done for this mod (retries, waits, re-downloads): a mod
+            // that receives nothing for IDLE_BUDGET is failed instead of stalling the install
+            let activity = Activity::new();
             loop {
-                match download_file(&download_url, &mod_path).await {
+                match download_file_budgeted(&mirrors_for(&download_url), &mod_path, &activity).await {
                     Ok(()) => {
                         if verify_file_hash(&mod_path, &file_info.hashes) {
                             if is_resourcepack && is_shader_pack(&mod_path) {

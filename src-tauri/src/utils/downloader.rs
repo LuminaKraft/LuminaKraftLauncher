@@ -48,6 +48,53 @@ pub(crate) fn jittered_backoff(attempt: u32) -> Duration {
     backoff_with(attempt, random_unit())
 }
 
+/// Time a file may go without receiving a single byte (counting retries, mirrors and waits)
+/// before it is given up as failed. Not a cap on total time: a big mod that keeps arriving
+/// never trips it.
+#[cfg(not(test))]
+pub const IDLE_BUDGET: Duration = Duration::from_secs(90);
+#[cfg(test)]
+pub const IDLE_BUDGET: Duration = Duration::from_millis(300);
+
+#[cfg(not(test))]
+const IDLE_POLL: Duration = Duration::from_secs(1);
+#[cfg(test)]
+const IDLE_POLL: Duration = Duration::from_millis(20);
+
+/// Start of the error text when the budget runs out. Deliberately not one of the words that
+/// `net::is_network_error_message` looks for: waiting for the network again would defeat it.
+pub const IDLE_BUDGET_MESSAGE: &str = "Inactivity budget exhausted";
+
+/// Last time a download made progress. Cloning shares the same clock.
+#[derive(Clone)]
+pub struct Activity {
+    started: std::time::Instant,
+    last_ms: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl Activity {
+    pub fn new() -> Self {
+        Self { started: std::time::Instant::now(), last_ms: Default::default() }
+    }
+
+    /// Bytes arrived. Only data counts: a request that fails or hangs must not reset the clock
+    pub fn touch(&self) {
+        self.last_ms.store(self.started.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Time since the last `touch`
+    pub fn idle(&self) -> Duration {
+        let last = self.last_ms.load(std::sync::atomic::Ordering::Relaxed);
+        self.started.elapsed().saturating_sub(Duration::from_millis(last))
+    }
+}
+
+impl Default for Activity {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// `<file>.part`: where a download is written until it is complete
 pub fn part_path_for(output_path: &Path) -> PathBuf {
     let mut name = output_path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
@@ -100,7 +147,7 @@ fn client() -> Result<Client> {
 }
 
 /// Stream a response body into `path` (appending when resuming), returning the bytes written
-async fn write_stream_to(response: reqwest::Response, path: &Path, append: bool) -> Result<u64> {
+async fn write_stream_to(response: reqwest::Response, path: &Path, append: bool, activity: Option<&Activity>) -> Result<u64> {
     let mut file = if append {
         tokio::fs::OpenOptions::new().append(true).open(path).await?
     } else {
@@ -112,6 +159,9 @@ async fn write_stream_to(response: reqwest::Response, path: &Path, append: bool)
         let chunk = chunk.map_err(|e| anyhow!("Failed to read chunk: {}", super::net::error_chain(&e)))?;
         file.write_all(&chunk).await?;
         written += chunk.len() as u64;
+        if let Some(activity) = activity {
+            activity.touch();
+        }
     }
     file.flush().await?;
     Ok(written)
@@ -163,7 +213,7 @@ fn is_transient_status(status: StatusCode) -> bool {
 }
 
 /// Download one URL into `part`, resuming what is already there, with growing waits
-async fn download_from(client: &Client, url: &str, output: &Path, part: &Path) -> Result<(), Failure> {
+async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, activity: Option<&Activity>) -> Result<(), Failure> {
     let mut attempt = 0;
     loop {
         let existing = tokio::fs::metadata(part).await.map(|m| m.len()).unwrap_or(0);
@@ -207,7 +257,7 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path) -
                     response.content_length()
                 };
 
-                match write_stream_to(response, part, resuming).await {
+                match write_stream_to(response, part, resuming, activity).await {
                     Ok(written) => {
                         let total = start + written;
                         match expected_total {
@@ -255,11 +305,42 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path) -
 /// With `keep_partial` the .part survives a final failure so a later call can resume it
 /// (used for the big modpack ZIP, whose caller retries and cleans it up).
 pub async fn download_file_from(urls: &[String], output_path: &Path, keep_partial: bool) -> Result<()> {
-    download_file_from_client(&client()?, urls, output_path, keep_partial).await
+    download_file_from_client(&client()?, urls, output_path, keep_partial, None).await
+}
+
+/// Like `download_file_from`, but gives up (deleting the `.part`) when `activity` shows no
+/// bytes for `IDLE_BUDGET`. Use one `Activity` for everything done for a single file (retries,
+/// hash re-downloads, waits) so the whole thing is bounded, not each round on its own.
+pub async fn download_file_budgeted(urls: &[String], output_path: &Path, activity: &Activity) -> Result<()> {
+    let client = client()?;
+    let download = download_file_from_client(&client, urls, output_path, false, Some(activity));
+    tokio::pin!(download);
+    loop {
+        tokio::select! {
+            result = &mut download => return result,
+            _ = tokio::time::sleep(IDLE_POLL) => {
+                if activity.idle() >= IDLE_BUDGET {
+                    let _ = tokio::fs::remove_file(part_path_for(output_path)).await;
+                    return Err(anyhow!(
+                        "{}: no data received for {} s while downloading {}",
+                        IDLE_BUDGET_MESSAGE,
+                        IDLE_BUDGET.as_secs(),
+                        output_path.display()
+                    ));
+                }
+            }
+        }
+    }
 }
 
 /// `download_file_from` with the caller's client (shared, so connections are reused)
-async fn download_file_from_client(client: &Client, urls: &[String], output_path: &Path, keep_partial: bool) -> Result<()> {
+async fn download_file_from_client(
+    client: &Client,
+    urls: &[String],
+    output_path: &Path,
+    keep_partial: bool,
+    activity: Option<&Activity>,
+) -> Result<()> {
     let urls: Vec<&String> = urls.iter().filter(|u| !u.is_empty()).collect();
     if urls.is_empty() {
         return Err(anyhow!("Empty download URL"));
@@ -276,7 +357,7 @@ async fn download_file_from_client(client: &Client, urls: &[String], output_path
             // A different server may not have the same partial bytes
             let _ = tokio::fs::remove_file(&part).await;
         }
-        match download_from(client, url, output_path, &part).await {
+        match download_from(client, url, output_path, &part, activity).await {
             Ok(()) => return Ok(()),
             // Another mirror won't fix a full disk
             Err(Failure::Disk(reason)) => {
@@ -509,12 +590,55 @@ mod tests {
 
         for i in 0..6 {
             let url = vec![server.url(&format!("/mod-{}.jar", i))];
-            download_file_from_client(&client, &url, &folder.join(format!("mod-{}.jar", i)), false).await.unwrap();
+            download_file_from_client(&client, &url, &folder.join(format!("mod-{}.jar", i)), false, None).await.unwrap();
         }
 
         assert_eq!(server.requests(), 6);
         assert_eq!(server.stats.connections.load(Ordering::SeqCst), 1, "six files, one connection (it used to be six)");
         cleanup(&target);
+    }
+
+    #[tokio::test]
+    async fn a_server_that_never_answers_trips_the_inactivity_budget() {
+        let server = spawn(|_| Response::Hang).await;
+        let target = temp_target("hang");
+        let activity = Activity::new();
+        let started = std::time::Instant::now();
+
+        let err = download_file_budgeted(&[server.url("/f.jar")], &target, &activity).await.unwrap_err().to_string();
+
+        assert!(started.elapsed() < Duration::from_secs(5), "must not wait for the 30 s read timeout");
+        assert!(err.starts_with(IDLE_BUDGET_MESSAGE), "{}", err);
+        assert!(!crate::utils::net::is_network_error_message(&err), "must not send the caller back to wait for the network: {}", err);
+        assert!(!target.exists() && !part_path_for(&target).exists());
+        cleanup(&target);
+    }
+
+    #[tokio::test]
+    async fn a_slow_download_that_keeps_arriving_is_not_cut_off() {
+        // 200 bytes at 10 bytes / 50 ms = 1 s in total, well over the 300 ms budget
+        let body: Vec<u8> = (0..200u8).collect();
+        let server = spawn({
+            let body = body.clone();
+            move |_| Response::Slow { body: body.clone(), chunk: 10, delay: Duration::from_millis(50) }
+        })
+        .await;
+        let target = temp_target("slow");
+        let activity = Activity::new();
+
+        download_file_budgeted(&[server.url("/big.jar")], &target, &activity).await.unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        cleanup(&target);
+    }
+
+    #[test]
+    fn activity_reports_the_time_since_the_last_touch() {
+        let activity = Activity::new();
+        std::thread::sleep(Duration::from_millis(60));
+        assert!(activity.idle() >= Duration::from_millis(50));
+        activity.touch();
+        assert!(activity.idle() < Duration::from_millis(40));
     }
 
     #[tokio::test]
