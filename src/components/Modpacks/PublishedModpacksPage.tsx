@@ -367,7 +367,7 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
                     await loadData();
                   } catch (error) {
                     console.error('Failed to sync Discord roles:', error);
-                    toast.error('Failed to refresh status');
+                    toast.error(t('errors.failedRefreshStatus'));
                   } finally {
                     setIsLinkingDiscord(false);
                   }

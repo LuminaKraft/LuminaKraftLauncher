@@ -604,7 +604,8 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
               }}
               disabled={isLoading}
               className={`btn-secondary px-3 py-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02]')} group`}
-              title="Profile Options"
+              title={t('profileOptions.title')}
+              aria-label={t('profileOptions.title')}
             >
               <Settings className={`w-4 h-4 transition-transform duration-75 ${getAnimationClass('', 'group-hover:rotate-90')}`} />
             </button>

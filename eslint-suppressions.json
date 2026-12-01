@@ -61,7 +61,7 @@
   },
   "src/components/Modpacks/ModpackCard.tsx": {
     "no-restricted-syntax": {
-      "count": 3
+      "count": 2
     }
   },
   "src/components/Modpacks/MyModpacksPage.tsx": {
