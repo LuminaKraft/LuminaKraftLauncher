@@ -237,92 +237,42 @@ pub async fn download_file_resumable(url: &str, output_path: &Path) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Read, Write as _};
-    use std::net::TcpListener;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
-    /// Tiny HTTP server: request N gets `responses[min(N, last)]`.
+    use crate::utils::test_server::{spawn, Response};
+
+    /// Request N gets `responses[min(N, last)]`.
     /// Each response is (declared Content-Length, body actually sent before closing).
-    fn serve(responses: Vec<(usize, Vec<u8>)>) -> (String, Arc<AtomicUsize>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/file.jar", listener.local_addr().unwrap());
-        let hits = Arc::new(AtomicUsize::new(0));
-        let hits_srv = hits.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                let mut buf = [0u8; 2048];
-                let _ = stream.read(&mut buf);
-                let n = hits_srv.fetch_add(1, Ordering::SeqCst);
-                let (len, body) = &responses[n.min(responses.len() - 1)];
-                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", len);
-                let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(body);
-                let _ = stream.flush();
-                // dropping the stream closes the connection, truncating short bodies
+    async fn serve(responses: Vec<(usize, Vec<u8>)>) -> (String, Arc<AtomicUsize>) {
+        let server = spawn(move |req| {
+            let (len, body) = &responses[req.index.min(responses.len() - 1)];
+            if body.len() == *len {
+                Response::Ok(body.clone())
+            } else {
+                Response::Cut { declared: *len, sent: body.clone() }
             }
-        });
-        (url, hits)
+        })
+        .await;
+        (server.url("/file.jar"), server.stats.requests.clone())
     }
 
     /// Server that honours Range: the first request is cut after `cut` bytes, later
     /// requests send the rest with 206. Records the Range header of each request.
-    fn serve_resumable(body: Vec<u8>, cut: usize) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/pack.zip", listener.local_addr().unwrap());
-        let ranges = Arc::new(Mutex::new(Vec::new()));
-        let ranges_srv = ranges.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                let mut buf = [0u8; 4096];
-                let n = stream.read(&mut buf).unwrap_or(0);
-                let request = String::from_utf8_lossy(&buf[..n]).to_string();
-                let range = request.lines()
-                    .find(|l| l.to_lowercase().starts_with("range:"))
-                    .map(|l| l.split_once(':').unwrap().1.trim().to_string());
-                ranges_srv.lock().unwrap().push(range.clone());
-                let start = range.as_deref()
-                    .and_then(|r| r.strip_prefix("bytes="))
-                    .and_then(|r| r.trim_end_matches('-').parse::<usize>().ok());
-                match start {
-                    Some(start) => {
-                        let rest = &body[start..];
-                        let head = format!(
-                            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nConnection: close\r\n\r\n",
-                            rest.len(), start, body.len() - 1, body.len());
-                        let _ = stream.write_all(head.as_bytes());
-                        let _ = stream.write_all(rest);
-                    }
-                    None => {
-                        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-                        let _ = stream.write_all(head.as_bytes());
-                        let _ = stream.write_all(&body[..cut]);
-                    }
-                }
-                let _ = stream.flush();
-            }
-        });
-        (url, ranges)
+    async fn serve_resumable(body: Vec<u8>, cut: usize) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
+        let server = spawn(move |req| match req.range_start() {
+            Some(start) => Response::Partial { body: body.clone(), start },
+            None => Response::Cut { declared: body.len(), sent: body[..cut].to_vec() },
+        })
+        .await;
+        (server.url("/pack.zip"), server.stats.ranges.clone())
     }
 
     /// Server that always answers with an HTTP status and no body
-    fn serve_status(status: &'static str) -> (String, Arc<AtomicUsize>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/missing.jar", listener.local_addr().unwrap());
-        let hits = Arc::new(AtomicUsize::new(0));
-        let hits_srv = hits.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                let mut buf = [0u8; 2048];
-                let _ = stream.read(&mut buf);
-                hits_srv.fetch_add(1, Ordering::SeqCst);
-                let _ = stream.write_all(format!("HTTP/1.1 {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", status).as_bytes());
-            }
-        });
-        (url, hits)
+    async fn serve_status(status: &'static str) -> (String, Arc<AtomicUsize>) {
+        let code: u16 = status.split_whitespace().next().unwrap().parse().unwrap();
+        let server = spawn(move |_| Response::Status { code, retry_after: None }).await;
+        (server.url("/missing.jar"), server.stats.requests.clone())
     }
 
     fn temp_target(name: &str) -> PathBuf {
@@ -338,7 +288,7 @@ mod tests {
     #[tokio::test]
     async fn complete_download_lands_at_final_path_without_part_file() {
         let body = b"PK-fake-jar-content".to_vec();
-        let (url, _) = serve(vec![(body.len(), body.clone())]);
+        let (url, _) = serve(vec![(body.len(), body.clone())]).await;
         let target = temp_target("ok");
 
         download_file(&url, &target).await.unwrap();
@@ -352,7 +302,7 @@ mod tests {
     async fn interrupted_download_is_retried_and_then_succeeds() {
         let body = b"0123456789abcdef".to_vec();
         // first attempt is cut after 5 bytes, second is complete (server ignores Range)
-        let (url, hits) = serve(vec![(body.len(), body[..5].to_vec()), (body.len(), body.clone())]);
+        let (url, hits) = serve(vec![(body.len(), body[..5].to_vec()), (body.len(), body.clone())]).await;
         let target = temp_target("retry");
 
         download_file(&url, &target).await.unwrap();
@@ -365,7 +315,7 @@ mod tests {
     #[tokio::test]
     async fn interrupted_download_resumes_from_where_it_stopped() {
         let body: Vec<u8> = (0..200u8).collect();
-        let (url, ranges) = serve_resumable(body.clone(), 80);
+        let (url, ranges) = serve_resumable(body.clone(), 80).await;
         let target = temp_target("resume");
 
         download_file(&url, &target).await.unwrap();
@@ -378,7 +328,7 @@ mod tests {
 
     #[tokio::test]
     async fn always_truncated_download_fails_and_leaves_no_partial_jar() {
-        let (url, hits) = serve(vec![(100, b"short".to_vec())]);
+        let (url, hits) = serve(vec![(100, b"short".to_vec())]).await;
         let target = temp_target("fail");
 
         let err = download_file(&url, &target).await.unwrap_err().to_string();
@@ -392,7 +342,7 @@ mod tests {
 
     #[tokio::test]
     async fn resumable_download_keeps_the_partial_file_for_the_next_call() {
-        let (url, _) = serve(vec![(100, b"short".to_vec())]);
+        let (url, _) = serve(vec![(100, b"short".to_vec())]).await;
         let target = temp_target("keep");
 
         assert!(download_file_resumable(&url, &target).await.is_err());
@@ -403,7 +353,7 @@ mod tests {
 
     #[tokio::test]
     async fn http_errors_are_not_reported_as_network_errors() {
-        let (url, hits) = serve_status("404 Not Found");
+        let (url, hits) = serve_status("404 Not Found").await;
         let target = temp_target("404");
 
         let err = download_file(&url, &target).await.unwrap_err().to_string();
@@ -416,9 +366,9 @@ mod tests {
 
     #[tokio::test]
     async fn falls_back_to_the_next_mirror() {
-        let (bad, _) = serve_status("503 Service Unavailable");
+        let (bad, _) = serve_status("503 Service Unavailable").await;
         let body = b"from-mirror".to_vec();
-        let (good, _) = serve(vec![(body.len(), body.clone())]);
+        let (good, _) = serve(vec![(body.len(), body.clone())]).await;
         let target = temp_target("mirror");
 
         download_file_from(&[bad, good], &target, false).await.unwrap();
