@@ -62,7 +62,10 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    fn collector() -> (Arc<Mutex<Vec<Vec<String>>>>, impl Fn(Vec<String>)) {
+    /// Every batch the batcher emitted, in order
+    type Batches = Arc<Mutex<Vec<Vec<String>>>>;
+
+    fn collector() -> (Batches, impl Fn(Vec<String>)) {
         let batches = Arc::new(Mutex::new(Vec::new()));
         let sink = batches.clone();
         (batches, move |b: Vec<String>| sink.lock().unwrap().push(b))

@@ -57,7 +57,7 @@ Las dos están en el código. Esperan algo de fuera para poder probarlas.
 **Hecho (bloque D, 4 commits en `chore/mejoras-bloque-d`):** 12 (`tauri-build.js` sin `npx` y paquetes npm de Tauri fijados a las versiones de Rust; `npm run tauri:build` genera el instalador y solo falla al firmar sin `TAURI_SIGNING_PRIVATE_KEY`), 8 (copias de `saves/` antes de actualizar o reinstalar, activado por defecto, 3 últimas, restaurar desde las opciones del modpack) y 11 (opción A documentada en `mejora-5-verificar-mods.md`, sin código). Sin probar con un modpack real.
 
 **Pendiente (revisado el 2026-12-01):**
-- ~~Los 2 errores de clippy en `integrity.rs`~~: hecho (`&PathBuf` → `&Path`). `cargo clippy -- -D warnings` ya pasa. Con `--all-targets` quedan 2 avisos antiguos en código de tests (`integrity.rs:384` tests antes de `format_issues`, `log_batch.rs:65` tipo complejo).
+- ~~Los 2 errores de clippy en `integrity.rs`~~: hecho (`&PathBuf` → `&Path`). `cargo clippy -- -D warnings` ya pasa. Los 2 avisos antiguos de `--all-targets` en código de tests (`integrity.rs`, `log_batch.rs`) también están arreglados: `cargo clippy --all-targets -- -D warnings` pasa.
 - Probar todo con un modpack que se pueda instalar en la base local. Con el proxy local de CurseForge (commit `896a9cc` de `main`) también sirven los de CurseForge, pero hace falta tu propia key en `supabase/functions/.env` del backend y `supabase functions serve`. Sin key: usar un `.mrpack`.
 - Nada está subido: las ramas están apiladas (`trabajo-local` → `chore/mejoras-bloque-b` → `-c` → `-d`). `main` ya está mezclado en `-d`.
 

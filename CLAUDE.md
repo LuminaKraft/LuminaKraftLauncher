@@ -18,7 +18,7 @@ Tauri 2 + React 19 desktop launcher for Minecraft modpacks. Manages installation
 - `.env.local` (git-ignored) overrides the defaults; don't create it unless told to.
 - **Database/schema/RLS/edge-function work belongs to the Backend repo**, never to this one. Its CLAUDE.md describes the migration flow; production deploy is automatic on push to `main` there.
 - CurseForge proxy follows `VITE_SUPABASE_URL`: the frontend sends `supabaseUrl` with the settings and `curseforge::downloader::set_proxy_base_url` (Rust) uses it, falling back to production when absent. So in local mode CurseForge imports go to YOUR local `curseforge-proxy`: run `supabase functions serve` in the Backend repo with your OWN `CURSEFORGE_API_KEY` in `supabase/functions/.env` (create it yourself, free, at console.curseforge.com; never commit or share it). Without that key the local proxy cannot fetch mods. Modrinth `.mrpack` imports need no proxy. Never set `verify_jwt = false` on the production proxy to work around auth errors.
-- Still production-only: sign-in goes through luminakraft.com. `cargo clippy -- -D warnings` passes clean; `--all-targets` still reports 2 old lints in test code (`integrity.rs`, `log_batch.rs`): do not mix a lint cleanup into unrelated commits unless asked.
+- Still production-only: sign-in goes through luminakraft.com. `cargo clippy --all-targets -- -D warnings` passes clean: keep it that way, and do not mix a lint cleanup into unrelated commits unless asked.
 - Pushing to `main` here does **not** deploy anything by itself; releases only happen through `npm run release:*` + tags (see Release Process).
 
 ## Commands

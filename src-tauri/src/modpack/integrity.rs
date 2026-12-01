@@ -380,6 +380,33 @@ pub fn verify_integrity(
     }
 }
 
+/// Format integrity issues for display
+pub fn format_issues(issues: &[IntegrityIssue]) -> Vec<String> {
+    issues.iter().map(|issue| {
+        match issue {
+            IntegrityIssue::ModifiedFile { path, expected, actual } => {
+                format!("Modified file: {} (expected: {}..., actual: {}...)", 
+                    path,
+                    &expected[..12.min(expected.len())],
+                    &actual[..12.min(actual.len())]
+                )
+            }
+            IntegrityIssue::UnauthorizedFile { path } => {
+                format!("Unauthorized file: {}", path)
+            }
+            IntegrityIssue::MissingFile { path } => {
+                format!("Missing file: {}", path)
+            }
+            IntegrityIssue::InvalidSignature => {
+                "Invalid integrity signature (possible tampering)".to_string()
+            }
+            IntegrityIssue::ReadError { message } => {
+                format!("Could not read some modpack files (an antivirus may be scanning them): {}", message)
+            }
+        }
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -499,31 +526,4 @@ mod tests {
         assert!(formatted[2].contains("mods/baz.jar"));
         assert!(formatted[3].to_lowercase().contains("integridad") || formatted[3].to_lowercase().contains("integrity"));
     }
-}
-
-/// Format integrity issues for display
-pub fn format_issues(issues: &[IntegrityIssue]) -> Vec<String> {
-    issues.iter().map(|issue| {
-        match issue {
-            IntegrityIssue::ModifiedFile { path, expected, actual } => {
-                format!("Modified file: {} (expected: {}..., actual: {}...)", 
-                    path,
-                    &expected[..12.min(expected.len())],
-                    &actual[..12.min(actual.len())]
-                )
-            }
-            IntegrityIssue::UnauthorizedFile { path } => {
-                format!("Unauthorized file: {}", path)
-            }
-            IntegrityIssue::MissingFile { path } => {
-                format!("Missing file: {}", path)
-            }
-            IntegrityIssue::InvalidSignature => {
-                "Invalid integrity signature (possible tampering)".to_string()
-            }
-            IntegrityIssue::ReadError { message } => {
-                format!("Could not read some modpack files (an antivirus may be scanning them): {}", message)
-            }
-        }
-    }).collect()
 }
