@@ -17,6 +17,12 @@ describe('matchKnownError', () => {
     expect(e?.canRetry).toBe(false);
   });
 
+  it('asks to repair after an update that did not finish', () => {
+    const e = matchKnownError('Error: UPDATE_INCOMPLETE: the last update of this modpack did not finish');
+    expect(e?.id).toBe('update_incomplete');
+    expect(e?.es.solution).toContain('Reparar');
+  });
+
   it('matches CurseForge API batch failures', () => {
     const e = matchKnownError('Failed to connect to CurseForge API after 3 attempts: timeout');
     expect(e?.id).toBe('curseforge_api');

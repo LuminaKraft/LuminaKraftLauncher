@@ -171,6 +171,14 @@ const LOCAL_FALLBACK: KnownError[] = [
         es: { title: 'Actualización Necesaria', solution: 'Se ha publicado una nueva versión de este modpack. Tienes que actualizarlo antes de jugar para que tus mods coincidan con los del servidor.\n\nCierra esta ventana y pulsa Actualizar.' }
     },
     {
+        id: 'update_incomplete',
+        patterns: ['update_incomplete'],
+        canRetry: false,
+        isAutoRetryable: false,
+        en: { title: 'Update Not Finished', solution: "The last update of this modpack was cancelled or failed half way, so it has mods from two versions. It won't start like that.\n\nOpen the modpack options and press Repair. Your worlds are kept." },
+        es: { title: 'Actualización sin terminar', solution: 'La última actualización de este modpack se canceló o falló a medias, así que tiene mods de dos versiones. Así no se puede abrir.\n\nAbre las opciones del modpack y pulsa Reparar. Tus mundos se conservan.' }
+    },
+    {
         id: 'microsoft_session_expired',
         patterns: ['microsoft_session_expired'],
         canRetry: false,

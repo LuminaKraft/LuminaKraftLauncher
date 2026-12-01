@@ -413,6 +413,11 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
     // Use filesystem helper to get the correct instance directory
     let instance_dir = filesystem::get_instance_dir(&modpack.id)?;
 
+    // A cancelled or failed update left mods of two versions: repair first
+    if crate::launcher::update_incomplete(&instance_dir) {
+        return Err(anyhow!("UPDATE_INCOMPLETE: the last update of this modpack did not finish"));
+    }
+
     // Ensure instance directory exists
     std::fs::create_dir_all(&instance_dir)?;
     

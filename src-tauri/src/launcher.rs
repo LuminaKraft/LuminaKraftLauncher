@@ -110,6 +110,15 @@ where
 
     // Folder of a first install: a cancel removes it, so no empty instance is left behind
     let new_instance_dir = filesystem::get_instance_dir(&modpack_id).ok().map(NewInstanceDir::before_install);
+    // Marked until the install finishes: a cancelled or failed update leaves mods of two
+    // versions, and the game must not start (or fail the integrity check) like that
+    let incomplete_marker = new_instance_dir.as_ref().map(|dir| dir.path.join(UPDATE_INCOMPLETE_MARKER));
+    if let Some(marker) = &incomplete_marker {
+        if let Some(parent) = marker.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(marker, b"");
+    }
 
     let task = tokio::spawn(async move {
         before_install.await;
@@ -121,6 +130,12 @@ where
     let result = task.await;
     if let Ok(mut aborts) = install_aborts().lock() {
         aborts.remove(&modpack_id);
+    }
+
+    if matches!(result, Ok(Ok(_))) {
+        if let Some(marker) = &incomplete_marker {
+            let _ = std::fs::remove_file(marker);
+        }
     }
 
     match result {
@@ -137,6 +152,14 @@ where
         }
         Err(e) => Err(anyhow!("Install task failed: {}", e)),
     }
+}
+
+/// File in the instance folder while an install or update has not finished
+pub(crate) const UPDATE_INCOMPLETE_MARKER: &str = ".lk-update-incomplete";
+
+/// True when the last install/update of this instance was cancelled or failed half way
+pub(crate) fn update_incomplete(instance_dir: &std::path::Path) -> bool {
+    instance_dir.join(UPDATE_INCOMPLETE_MARKER).exists()
 }
 
 /// Instance folder as it was before an install started. Only a folder that did not
