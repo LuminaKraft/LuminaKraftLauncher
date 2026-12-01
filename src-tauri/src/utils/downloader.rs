@@ -279,7 +279,8 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, a
                     Ok(written) => {
                         let total = start + written;
                         match expected_total {
-                            Some(expected) if total == expected && total > 0 => {
+                            // An empty file is a valid answer (some packages ship empty files)
+                            Some(expected) if total == expected => {
                                 tokio::fs::rename(part, output).await.map_err(|e| Failure::Disk(e.to_string()))?;
                                 return Ok(());
                             }

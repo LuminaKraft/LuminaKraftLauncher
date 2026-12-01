@@ -12,8 +12,7 @@ use anyhow::{Result, anyhow};
 use futures::{stream, StreamExt};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use tokio::fs::{self, File};
-use tokio::io::AsyncWriteExt;
+use tokio::fs;
 use tokio::sync::Semaphore;
 
 // ============================================================================
@@ -24,15 +23,12 @@ use tokio::sync::Semaphore;
 pub struct DownloadConfig {
     /// Maximum number of concurrent downloads (default: 10, same as Modrinth)
     pub max_concurrent_downloads: usize,
-    /// Maximum number of concurrent file writes (default: 10)
-    pub max_concurrent_writes: usize,
 }
 
 impl Default for DownloadConfig {
     fn default() -> Self {
         Self {
             max_concurrent_downloads: 10,
-            max_concurrent_writes: 10,
         }
     }
 }
@@ -286,8 +282,7 @@ where
         .read_timeout(std::time::Duration::from_secs(30))
         .build()?;
 
-    let download_semaphore = Arc::new(Semaphore::new(config.max_concurrent_downloads));
-    let write_semaphore = Arc::new(Semaphore::new(config.max_concurrent_writes));
+    let download_semaphore = Arc::new(Semaphore::new(config.max_concurrent_downloads.max(1)));
 
     // Emit initial progress
     emit_progress("progress.fetchingVersionManifest".to_string(), 0.0, "fetching".to_string());
@@ -378,36 +373,28 @@ where
     let (assets_result, libraries_result, java_result, client_result) = tokio::join!(
         download_files_parallel(
             asset_files,
-            &client,
             download_semaphore.clone(),
-            write_semaphore.clone(),
             progress.clone(),
             emit_progress.clone(),
             "Assets".to_string(),
         ),
         download_files_parallel(
             library_files,
-            &client,
             download_semaphore.clone(),
-            write_semaphore.clone(),
             progress.clone(),
             emit_progress.clone(),
             "Libraries".to_string(),
         ),
         download_files_parallel(
             java_files,
-            &client,
             download_semaphore.clone(),
-            write_semaphore.clone(),
             progress.clone(),
             emit_progress.clone(),
             "Java Runtime".to_string(),
         ),
         download_files_parallel(
             client_file,
-            &client,
             download_semaphore.clone(),
-            write_semaphore.clone(),
             progress.clone(),
             emit_progress.clone(),
             "Client".to_string(),
@@ -429,12 +416,15 @@ where
     Ok(version_meta)
 }
 
-/// Download files in parallel with semaphore-controlled concurrency
+/// Download files in parallel with semaphore-controlled concurrency.
+///
+/// Each file goes through the shared downloader: written to `<name>.part`, resumed with
+/// `Range` after a cut, renamed only when complete, and given up after `IDLE_BUDGET` without
+/// data. (It used to be held whole in memory and written straight to its final path, so a cut
+/// left a truncated library or asset behind.)
 async fn download_files_parallel<F>(
     files: Vec<DownloadFile>,
-    client: &Client,
     download_semaphore: Arc<Semaphore>,
-    write_semaphore: Arc<Semaphore>,
     progress: Arc<ProgressTracker>,
     emit_progress: F,
     category: String,
@@ -449,49 +439,31 @@ where
     progress.set_category(&category);
     println!("📥 Downloading {} {} files...", files.len(), category);
 
+    // Set when the disk (not the network) failed: retrying or trying the rest cannot help
+    let disk_failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
     let results: Vec<Result<()>> = stream::iter(files)
         .map(|file| {
-            let client = client.clone();
             let download_sem = download_semaphore.clone();
-            let write_sem = write_semaphore.clone();
             let progress = progress.clone();
             let emit = emit_progress.clone();
             let cat = category.clone();
+            let disk_failed = disk_failed.clone();
 
             async move {
                 // Acquire download permit
                 let _download_permit = download_sem.acquire().await
                     .map_err(|e| anyhow!("Semaphore error: {}", e))?;
 
-                // Download file, retrying this file alone so one flaky request doesn't
-                // restart the whole Minecraft install
-                const MAX_FILE_ATTEMPTS: u32 = 3;
-                let mut attempt: u32 = 0;
-                let bytes = loop {
-                    attempt += 1;
-                    match fetch_verified(&client, &file).await {
-                        Ok(bytes) => break bytes,
-                        Err(e) if attempt < MAX_FILE_ATTEMPTS => {
-                            println!("⚠️ {} (attempt {}/{}), retrying...", e, attempt, MAX_FILE_ATTEMPTS);
-                            // 2 s, 4 s, 8 s... (capped, ±25 %): gives a struggling server time to
-                            // recover without every failed download retrying at the same instant
-                            tokio::time::sleep(crate::utils::downloader::jittered_backoff(attempt - 1)).await;
-                        }
-                        Err(e) => return Err(e),
+                if disk_failed.load(Ordering::SeqCst) {
+                    return Err(anyhow!("Skipped {}: an earlier file could not be written to disk", file.path.display()));
+                }
+
+                if let Err(e) = download_and_verify(&file).await {
+                    if e.to_string().contains("DISK_WRITE_ERROR") {
+                        disk_failed.store(true, Ordering::SeqCst);
                     }
-                };
-
-                // Acquire write permit and write file
-                {
-                    let _write_permit = write_sem.acquire().await
-                        .map_err(|e| anyhow!("Write semaphore error: {}", e))?;
-
-                    if let Some(parent) = file.path.parent() {
-                        fs::create_dir_all(parent).await?;
-                    }
-
-                    let mut f = File::create(&file.path).await?;
-                    f.write_all(&bytes).await?;
+                    return Err(e);
                 }
 
                 // Update progress
@@ -514,12 +486,51 @@ where
         .collect()
         .await;
 
-    // Check for errors
+    // Check for errors: report the first real cause, not a "skipped" echo of it
+    let mut skipped = None;
     for result in results {
-        result?;
+        match result {
+            Err(e) if e.to_string().starts_with("Skipped ") => skipped = skipped.or(Some(e)),
+            Err(e) => return Err(e),
+            Ok(()) => {}
+        }
     }
+    skipped.map_or(Ok(()), Err)
+}
 
-    Ok(())
+/// Rounds of download + SHA1 check before a file is declared corrupt
+const HASH_ROUNDS: u32 = 2;
+
+/// Download one file to its final path and check its SHA1 (when known). The downloader already
+/// retries cuts and server hiccups; this adds the check of the content, which it knows nothing
+/// about, and one fresh download when it does not match.
+async fn download_and_verify(file: &DownloadFile) -> Result<()> {
+    let urls = [file.url.clone()];
+    let mut round: u32 = 0;
+    loop {
+        round += 1;
+        // The clock starts here, once the file has its turn, not while it waited in the queue
+        let activity = crate::utils::downloader::Activity::new();
+        crate::utils::downloader::download_file_budgeted(&urls, &file.path, &activity).await?;
+
+        let Some(expected) = file.sha1.clone() else { return Ok(()) };
+        let path = file.path.clone();
+        let actual = tokio::task::spawn_blocking(move || lyceris::util::hash::calculate_sha1(&path))
+            .await
+            .map_err(|e| anyhow!("Hash task failed: {}", e))?
+            .map_err(|e| anyhow!("Could not read {} to check it: {}", file.path.display(), e))?;
+        if actual.eq_ignore_ascii_case(&expected) {
+            return Ok(());
+        }
+
+        // Never leave a corrupt file where the game will load it
+        let _ = tokio::fs::remove_file(&file.path).await;
+        if round >= HASH_ROUNDS {
+            return Err(anyhow!("SHA1 mismatch for {}: expected {}, got {}", file.path.display(), expected, actual));
+        }
+        println!("⚠️ SHA1 mismatch for {} (attempt {}/{}), downloading again...", file.path.display(), round, HASH_ROUNDS);
+        tokio::time::sleep(crate::utils::downloader::HASH_RETRY_WAIT).await;
+    }
 }
 
 // ============================================================================
@@ -559,35 +570,6 @@ async fn get_json_with_retry<T: serde::de::DeserializeOwned>(client: &Client, ur
             Err(e) => return Err(e),
         }
     }
-}
-
-/// Download one file into memory and check its SHA1 (when known)
-async fn fetch_verified(client: &Client, file: &DownloadFile) -> Result<Vec<u8>> {
-    let response = client.get(&file.url)
-        .send()
-        .await
-        .map_err(|e| anyhow!("Download failed for {}: {}", file.url, crate::utils::net::error_chain(&e)))?;
-
-    if !response.status().is_success() {
-        return Err(anyhow!("HTTP {} for {}", response.status(), file.url));
-    }
-
-    let bytes = response.bytes()
-        .await
-        .map_err(|e| anyhow!("Failed to read bytes from {}: {}", file.url, crate::utils::net::error_chain(&e)))?
-        .to_vec();
-
-    if let Some(expected_sha1) = &file.sha1 {
-        let actual_sha1 = calculate_sha1(&bytes);
-        if &actual_sha1 != expected_sha1 {
-            return Err(anyhow!(
-                "SHA1 mismatch for {}: expected {}, got {}",
-                file.path.display(), expected_sha1, actual_sha1
-            ));
-        }
-    }
-
-    Ok(bytes)
 }
 
 /// Calculate SHA1 hash of bytes
@@ -790,6 +772,117 @@ async fn filter_existing_files(files: Vec<DownloadFile>) -> Vec<DownloadFile> {
 mod tests {
     use super::*;
     use crate::utils::test_server::{spawn, Response};
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lk-parallel-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn file(url: String, path: PathBuf, content: &[u8]) -> DownloadFile {
+        DownloadFile { url, path, sha1: Some(calculate_sha1(content)), file_type: FileType::Library }
+    }
+
+    async fn run(files: Vec<DownloadFile>, concurrency: usize) -> Result<()> {
+        let progress = Arc::new(ProgressTracker::new());
+        progress.set_total(files.len() as u64);
+        download_files_parallel(files, Arc::new(Semaphore::new(concurrency)), progress, |_, _, _| {}, "Test".to_string()).await
+    }
+
+    #[tokio::test]
+    async fn a_cut_file_is_resumed_with_range_and_lands_complete() {
+        let body: Vec<u8> = (0..200u8).collect();
+        let server = spawn({
+            let body = body.clone();
+            move |req| match req.range_start() {
+                Some(start) => Response::Partial { body: body.clone(), start },
+                None => Response::Cut { declared: body.len(), sent: body[..80].to_vec() },
+            }
+        })
+        .await;
+        let dir = temp_dir("resume");
+        let target = dir.join("libraries").join("a.jar");
+
+        run(vec![file(server.url("/a.jar"), target.clone(), &body)], 2).await.unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        assert!(!crate::utils::downloader::part_path_for(&target).exists());
+        assert_eq!(server.stats.ranges.lock().unwrap().clone(), vec![None, Some("bytes=80-".to_string())]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_leftover_part_file_is_continued_not_restarted() {
+        let body: Vec<u8> = (0..200u8).collect();
+        let server = spawn({
+            let body = body.clone();
+            move |req| match req.range_start() {
+                Some(start) => Response::Partial { body: body.clone(), start },
+                None => Response::Ok(body.clone()),
+            }
+        })
+        .await;
+        let dir = temp_dir("stale-part");
+        let target = dir.join("a.jar");
+        std::fs::write(crate::utils::downloader::part_path_for(&target), &body[..50]).unwrap();
+
+        run(vec![file(server.url("/a.jar"), target.clone(), &body)], 1).await.unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        assert_eq!(server.stats.ranges.lock().unwrap().clone(), vec![Some("bytes=50-".to_string())]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_file_with_the_wrong_hash_never_stays_where_the_game_loads_it() {
+        let server = spawn(|_| Response::Ok(b"corrupt-bytes".to_vec())).await;
+        let dir = temp_dir("bad-hash");
+        let target = dir.join("a.jar");
+
+        let err = run(vec![file(server.url("/a.jar"), target.clone(), b"the-real-content")], 1).await.unwrap_err().to_string();
+
+        assert!(err.contains("SHA1 mismatch"), "{}", err);
+        assert!(!crate::utils::net::is_network_error_message(&err), "a bad hash is not a network problem: {}", err);
+        assert!(!target.exists(), "the corrupt file must be deleted");
+        assert!(!crate::utils::downloader::part_path_for(&target).exists());
+        assert_eq!(server.requests(), HASH_ROUNDS as usize, "one fresh download, then give up");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn an_empty_file_is_a_valid_download() {
+        let server = spawn(|_| Response::Ok(Vec::new())).await;
+        let dir = temp_dir("empty");
+        let target = dir.join("empty.txt");
+
+        run(vec![file(server.url("/empty.txt"), target.clone(), b"")], 1).await.unwrap();
+
+        assert!(target.exists());
+        assert_eq!(std::fs::metadata(&target).unwrap().len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_disk_error_stops_the_rest_instead_of_trying_thousands_of_files() {
+        let server = spawn(|_| Response::Ok(b"data".to_vec())).await;
+        let dir = temp_dir("disk-error");
+        // A non-empty folder where the first file must go: renaming onto it fails, like a
+        // locked file or a full disk would
+        let blocked = dir.join("blocked.jar");
+        std::fs::create_dir_all(blocked.join("inside")).unwrap();
+        let files = vec![
+            file(server.url("/1"), blocked, b"data"),
+            file(server.url("/2"), dir.join("b.jar"), b"data"),
+            file(server.url("/3"), dir.join("c.jar"), b"data"),
+        ];
+
+        let err = run(files, 1).await.unwrap_err().to_string();
+
+        assert!(err.contains("DISK_WRITE_ERROR"), "the real cause must be reported: {}", err);
+        assert_eq!(server.requests(), 1, "the other files must not even be requested");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn json_doc() -> Vec<u8> {
         br#"{"versions":[{"id":"1.20.1","url":"https://example.com/1.20.1.json"}]}"#.to_vec()
