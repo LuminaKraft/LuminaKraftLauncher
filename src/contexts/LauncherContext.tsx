@@ -53,7 +53,7 @@ import { listenJvmProfileFallback, turnOffInstanceJvmProfile } from '../utils/jv
 import { createProgressThrottle } from '../utils/progressThrottle';
 import { listenWorldBackupFailed } from '../utils/worldBackups';
 import { listenJavaRuntimeFailed } from '../utils/javaRuntime';
-import { importedModpackId, importedModpackName } from '../utils/importedModpack';
+import { canRunWithoutCatalog, importedModpackId, importedModpackName } from '../utils/importedModpack';
 
 interface LauncherContextType {
   modpacksData: ModpacksData | null;
@@ -962,9 +962,9 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       id: string
     }) => m.id === modpackId);
 
-    // For launch and stop actions, we don't need the modpack data from server
-    // These actions work with locally installed modpacks
-    if (!modpack && action !== 'launch' && action !== 'stop') {
+    // Some actions work from the installed instance alone (e.g. a modpack imported
+    // from a file, which is never in the catalog)
+    if (!modpack && !canRunWithoutCatalog(action)) {
       throw new Error('MODPACK_DATA_MISSING: modpack not found in the catalog');
     }
 

@@ -1,5 +1,18 @@
 import { describe, it, expect } from 'vitest';
-import { importedModpackId, importedModpackName } from '../importedModpack';
+import { canRunWithoutCatalog, importedModpackId, importedModpackName } from '../importedModpack';
+
+describe('canRunWithoutCatalog', () => {
+  it('lets an imported modpack (not in the catalog) launch, stop and repair', () => {
+    expect(canRunWithoutCatalog('launch')).toBe(true);
+    expect(canRunWithoutCatalog('stop')).toBe(true);
+    expect(canRunWithoutCatalog('repair')).toBe(true);
+  });
+
+  it('still needs the catalog to download: install and update', () => {
+    expect(canRunWithoutCatalog('install')).toBe(false);
+    expect(canRunWithoutCatalog('update')).toBe(false);
+  });
+});
 
 describe('importedModpackName', () => {
   it('uses the manifest name when there is one', () => {

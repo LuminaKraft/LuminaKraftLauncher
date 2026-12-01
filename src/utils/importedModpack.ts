@@ -15,6 +15,15 @@ export function importedModpackName(manifestName: unknown, filePath: string): st
   return fileName.replace(/\.(zip|mrpack)$/i, '') || 'modpack';
 }
 
+/**
+ * Actions that only need the instance on disk, not the catalog entry. A modpack
+ * imported from a file is never in the catalog, so only these work for it.
+ * Repair reads Minecraft/loader versions from the instance metadata.
+ */
+export function canRunWithoutCatalog(action: string): boolean {
+  return action === 'launch' || action === 'stop' || action === 'repair';
+}
+
 /** Id safe for event names and folder names: letters, digits, `-` and `_` only */
 export function importedModpackId(manifestName: unknown, filePath: string): string {
   return importedModpackName(manifestName, filePath)
