@@ -72,6 +72,17 @@ describe('matchImportError', () => {
     expect(e?.canRetry).toBe(false);
   });
 
+  it('recognises every JSZip message seen for broken or non-ZIP files', () => {
+    for (const message of [
+      "Corrupted zip: can't find end of central directory",
+      'End of data reached (data length = 0, asked index = 4). Corrupted zip ?',
+      "Can't find end of central directory : is this a zip file ? If it is, see https://stuk.github.io/jszip/documentation/howto/read_zip.html",
+      'Corrupted zip: missing 55960 bytes.',
+    ]) {
+      expect(matchImportError(message)?.id).toBe('import_zip_corrupt');
+    }
+  });
+
   it('falls back to the general list for other errors', () => {
     expect(matchImportError('game_crashed')?.id).toBe('game_crashed');
     expect(matchImportError('')).toBeNull();

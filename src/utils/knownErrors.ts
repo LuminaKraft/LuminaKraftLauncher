@@ -39,7 +39,8 @@ const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 // Kept out of LOCAL_FALLBACK so an install (download) error never gets this text.
 const IMPORT_ZIP_CORRUPT: KnownError = {
     id: 'import_zip_corrupt',
-    patterns: ['end of data reached', 'corrupted zip', 'could not find eocd', 'invalid zip archive'],
+    // Texts from JSZip (validation) and the Rust zip crate (install), checked against real broken files
+    patterns: ['end of data reached', 'corrupted zip', "can't find end of central directory", 'could not find eocd', 'invalid zip archive'],
     canRetry: false,
     isAutoRetryable: false,
     en: { title: "Damaged ZIP", solution: "The selected ZIP is damaged or incomplete. Download it again or pick another file." },
