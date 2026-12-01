@@ -521,6 +521,12 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
             }
         }
 
+        // Stop pressed while verifying files or Java: don't start the game at all (it
+        // would open with no way to stop it from the launcher)
+        if take_stop_request(&modpack.id) {
+            return Err(anyhow!("LAUNCH_CANCELLED: stopped before the game started"));
+        }
+
         // Launch Minecraft
         let child = launch(&config, Some(&emitter)).await?;
 
@@ -555,6 +561,12 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
             if guard.contains_key(&modpack.id) {
                 return Err(anyhow!("Modpack {} is already running", modpack.id));
             }
+        }
+
+        // Stop pressed while verifying files or Java: don't start the game at all (it
+        // would open with no way to stop it from the launcher)
+        if take_stop_request(&modpack.id) {
+            return Err(anyhow!("LAUNCH_CANCELLED: stopped before the game started"));
         }
 
         // Launch Minecraft
@@ -917,6 +929,16 @@ mod launch_tweak_tests {
 static STOP_REQUESTED: Lazy<std::sync::Mutex<std::collections::HashSet<String>>> =
     Lazy::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));
 
+/// True (and forgets it) when Stop was pressed for this modpack
+fn take_stop_request(modpack_id: &str) -> bool {
+    STOP_REQUESTED.lock().map(|mut set| set.remove(modpack_id)).unwrap_or(false)
+}
+
+/// Whether the game of this modpack is still running (the exit watcher removes it first)
+pub fn is_game_running(modpack_id: &str) -> bool {
+    RUNNING_PROCS.lock().map(|m| m.contains_key(modpack_id)).unwrap_or(false)
+}
+
 /// Wait for the game to exit and tell the UI whether it crashed, so the player sees
 /// an explanation instead of the launcher silently going back to "Play"
 fn watch_game_exit(
@@ -960,7 +982,7 @@ fn watch_game_exit(
         let diagnosis = if stopped_by_user || (exited_cleanly && !short_session) {
             None
         } else {
-            diagnose_crash(&instance_dir, crash_report.as_deref())
+            diagnose_crash(&instance_dir, crash_report.as_deref(), Some(launched_at))
         };
         // Non-zero exit = crash. A "clean" exit in the first 60 s (the loading screen) only
         // counts when the log shows why, so closing the game quickly isn't called a crash.
@@ -1020,15 +1042,27 @@ fn match_crash_line(line: &str) -> Option<&'static str> {
     })
 }
 
-/// Look for a known cause in the crash report, then in the end of logs/latest.log
-pub fn diagnose_crash(instance_dir: &std::path::Path, crash_report: Option<&str>) -> Option<CrashDiagnosis> {
+/// Look for a known cause in the crash report, then in the end of logs/latest.log.
+/// A latest.log older than this launch (`since`) belongs to an earlier session: when the
+/// JVM fails before Minecraft starts, the game never rewrites it, and reading it gave the
+/// previous session's cause (e.g. "mod conflict" for a launch that ran out of memory).
+pub fn diagnose_crash(
+    instance_dir: &std::path::Path,
+    crash_report: Option<&str>,
+    since: Option<std::time::SystemTime>,
+) -> Option<CrashDiagnosis> {
     let mut texts = Vec::new();
     if let Some(report) = crash_report {
         if let Ok(text) = std::fs::read_to_string(report) {
             texts.push(text);
         }
     }
-    if let Ok(bytes) = std::fs::read(instance_dir.join("logs").join("latest.log")) {
+    let latest_log = instance_dir.join("logs").join("latest.log");
+    let log_is_current = match (since, std::fs::metadata(&latest_log).and_then(|m| m.modified())) {
+        (Some(since), Ok(modified)) => modified + std::time::Duration::from_secs(2) >= since,
+        _ => true,
+    };
+    if let Some(bytes) = log_is_current.then(|| std::fs::read(&latest_log).ok()).flatten() {
         // Only the end matters, and latest.log can be large
         let start = bytes.len().saturating_sub(256 * 1024);
         texts.push(String::from_utf8_lossy(&bytes[start..]).into_owned());
@@ -1087,9 +1121,19 @@ mod crash_tests {
         let dir = std::env::temp_dir().join(format!("lk-crash-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("logs")).unwrap();
         std::fs::write(dir.join("logs/latest.log"), "[main/INFO]: hi\n[main/FATAL]: java.lang.OutOfMemoryError: Java heap space\n").unwrap();
-        let d = diagnose_crash(&dir, None).unwrap();
+        let d = diagnose_crash(&dir, None, None).unwrap();
         assert_eq!(d.cause, "out_of_memory");
         assert!(d.line.contains("OutOfMemoryError"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ignores_a_latest_log_from_an_earlier_session() {
+        let dir = std::env::temp_dir().join(format!("lk-crash-old-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(dir.join("logs/latest.log"), "Mixin apply failed x.mixins.json\n").unwrap();
+        let launched_later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        assert_eq!(diagnose_crash(&dir, None, Some(launched_later)), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

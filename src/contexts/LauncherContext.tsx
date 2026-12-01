@@ -960,6 +960,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
    */
   const presentActionError = (modpackId: string, err: unknown): boolean => {
     const message = err instanceof Error ? err.message : String(err);
+    if (message.includes('LAUNCH_CANCELLED')) {
+      // Stop pressed before the game started: nothing went wrong
+      return true;
+    }
     if (message.includes('INSTALL_CANCELLED')) {
       // The player pressed Cancel: not an error
       toast(t('modpacks.installCancelled'));

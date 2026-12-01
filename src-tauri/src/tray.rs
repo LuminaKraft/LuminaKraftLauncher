@@ -55,7 +55,16 @@ pub async fn hide_to_tray_for_game(app: AppHandle, modpack_id: String, show_labe
     tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
     tray.set_visible(true).map_err(|e| e.to_string())?;
 
-    HIDDEN_FOR.lock().unwrap().get_or_insert_with(HashSet::new).insert(modpack_id);
+    HIDDEN_FOR.lock().unwrap().get_or_insert_with(HashSet::new).insert(modpack_id.clone());
+    // The game may already have exited (Java rejected its arguments in a fraction of a
+    // second) before this command arrived: then on_game_exited has run and nothing would
+    // bring the window back. Checked after registering, so an exit from now on is seen.
+    if !crate::minecraft::is_game_running(&modpack_id) {
+        if let Some(set) = HIDDEN_FOR.lock().unwrap().as_mut() {
+            set.remove(&modpack_id);
+        }
+        return Ok(());
+    }
 
     if let Some(window) = app.get_webview_window("main") {
         window.hide().map_err(|e| e.to_string())?;
