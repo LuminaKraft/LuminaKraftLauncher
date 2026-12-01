@@ -43,6 +43,16 @@ pub fn is_network_error_message(message: &str) -> bool {
         "failed to read chunk",
         "broken pipe",
         "unexpected eof",
+        // The server is overloaded or restarting: try again later, like a cut connection.
+        // Exact statuses on purpose: "http 4xx" (404, 403...) are answers, not hiccups, and
+        // "rate limit exceeded (429)" (CurseForge's "create an account" notice) is not matched.
+        "http 408",
+        "http 425",
+        "http 429",
+        "http 500",
+        "http 502",
+        "http 503",
+        "http 504",
     ];
     let lower = message.to_lowercase();
     NEEDLES.iter().any(|needle| lower.contains(needle))
@@ -62,7 +72,21 @@ mod tests {
     }
 
     #[test]
+    fn overloaded_servers_count_as_temporary() {
+        assert!(is_network_error_message("HTTP 503 Service Unavailable for https://piston-meta.mojang.com/x.json"));
+        assert!(is_network_error_message("Failed to download the file after 4 attempts: HTTP 502 Bad Gateway"));
+        assert!(is_network_error_message("CurseForge API error: HTTP 504 - Gateway Timeout"));
+        assert!(is_network_error_message("HTTP 429 Too Many Requests for https://resources.download.minecraft.net/ab/abc"));
+        assert!(is_network_error_message("HTTP 500 Internal Server Error for https://x/y"));
+    }
+
+    #[test]
     fn does_not_treat_real_failures_as_network_blips() {
+        assert!(!is_network_error_message("HTTP 403 Forbidden for https://example.com/a.jar"));
+        assert!(!is_network_error_message("Failed to download the file after 1 attempts: HTTP 404 Not Found"));
+        assert!(!is_network_error_message("HTTP 401 Unauthorized"));
+        assert!(!is_network_error_message("DISK_WRITE_ERROR: could not save mods/a.jar: access denied"));
+        assert!(!is_network_error_message("Rate limit exceeded (429). Create a LuminaKraft account to increase your download limits."));
         assert!(!is_network_error_message("SHA1 mismatch for mods/a.jar"));
         assert!(!is_network_error_message("HTTP 404 Not Found for https://example.com/a.jar"));
         assert!(!is_network_error_message("No space left on device (os error 28)"));
