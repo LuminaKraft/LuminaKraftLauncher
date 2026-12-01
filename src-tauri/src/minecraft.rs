@@ -249,9 +249,6 @@ where
     if let Some(max_downloads) = settings.max_concurrent_downloads {
         config.max_concurrent_downloads = max_downloads as usize;
     }
-    if let Some(max_writes) = settings.max_concurrent_writes {
-        config.max_concurrent_writes = max_writes as usize;
-    }
     
     println!("🚀 Installing Minecraft {} with parallel downloads (Modrinth-style)...", modpack.minecraft_version);
     

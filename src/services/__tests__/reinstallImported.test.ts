@@ -3,15 +3,13 @@
  * player picks the file again and it must be the same modpack.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import JSZip from 'jszip';
 
 const invokeMock = vi.fn();
 const openMock = vi.fn();
-const readFileMock = vi.fn();
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
-vi.mock('@tauri-apps/plugin-fs', () => ({ readFile: (...args: unknown[]) => readFileMock(...args) }));
+vi.mock('@tauri-apps/plugin-fs', () => ({ readFile: vi.fn() }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: (...args: unknown[]) => openMock(...args) }));
 vi.mock('../supabaseClient', () => ({
   supabase: {
@@ -24,15 +22,23 @@ vi.mock('../authService', () => ({
   default: { getInstance: () => ({ getSupabaseAccessToken: () => Promise.resolve(null) }) },
 }));
 
-async function mrpack(name: string): Promise<Uint8Array> {
-  const zip = new JSZip();
-  zip.file('modrinth.index.json', JSON.stringify({
-    name,
-    versionId: '5.4.1',
-    dependencies: { minecraft: '1.20.1', 'fabric-loader': '0.14.23' },
-    files: [],
-  }));
-  return zip.generateAsync({ type: 'uint8array' });
+/** What the backend's `read_modpack_manifest` answers for a .mrpack with this name */
+function mrpackManifest(name: string) {
+  return {
+    isModrinth: true,
+    manifest: JSON.stringify({
+      name,
+      versionId: '5.4.1',
+      dependencies: { minecraft: '1.20.1', 'fabric-loader': '0.14.23' },
+      files: [],
+    }),
+  };
+}
+
+/** invoke() answers the manifest request and leaves every other command undefined */
+function answerManifestWith(name: string) {
+  invokeMock.mockImplementation((command: string) =>
+    Promise.resolve(command === 'read_modpack_manifest' ? mrpackManifest(name) : undefined));
 }
 
 async function service() {
@@ -47,7 +53,6 @@ beforeEach(() => {
   vi.resetModules();
   invokeMock.mockReset().mockResolvedValue(undefined);
   openMock.mockReset();
-  readFileMock.mockReset();
 });
 
 describe('getModpackStatus for an imported modpack', () => {
@@ -81,7 +86,7 @@ describe('reinstallImportedModpack', () => {
 
   it('refuses the file of another modpack without installing anything', async () => {
     openMock.mockResolvedValue('C:\\packs\\other.mrpack');
-    readFileMock.mockResolvedValue(await mrpack('Other Pack'));
+    answerManifestWith('Other Pack');
     const svc = await service();
     await expect(svc.reinstallImportedModpack('Fabulously_Optimized')).rejects.toThrow('IMPORT_FILE_MISMATCH');
     expect(invokeMock).not.toHaveBeenCalledWith('install_modpack_from_local_zip', expect.anything());
@@ -89,7 +94,7 @@ describe('reinstallImportedModpack', () => {
 
   it('reinstalls from the same file, resetting the instance', async () => {
     openMock.mockResolvedValue('C:\\packs\\fo.mrpack');
-    readFileMock.mockResolvedValue(await mrpack('Fabulously Optimized'));
+    answerManifestWith('Fabulously Optimized');
     const svc = await service();
     await expect(svc.reinstallImportedModpack('Fabulously_Optimized')).resolves.toBe(true);
     expect(invokeMock).toHaveBeenCalledWith('install_modpack_from_local_zip', expect.objectContaining({

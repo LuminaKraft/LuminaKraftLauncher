@@ -784,7 +784,7 @@ async fn verify_instance_integrity(
     override_allow_custom_resourcepacks: Option<bool>,
     override_category: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    use modpack::integrity::{verify_integrity, format_issues};
+    use modpack::integrity::format_issues;
     
     println!("🔐 Verifying integrity for instance: {}", modpack_id);
     
@@ -899,13 +899,15 @@ async fn verify_instance_integrity(
                     "migrated": false
                 }));
             }
-            let result = verify_integrity(
-                &instance_dir,
-                integrity_data,
+            // Hashing every mod must not run on (and block) an async runtime thread
+            let result = modpack::integrity::verify_integrity_off_thread(
+                instance_dir.clone(),
+                integrity_data.clone(),
                 effective_allow_mods,
                 effective_allow_resourcepacks,
-                &metadata.custom_protected_paths,
-            );
+                metadata.custom_protected_paths.clone(),
+            )
+            .await;
             
             if !result.is_valid {
                 all_issues.extend(format_issues(&result.issues));
@@ -1001,36 +1003,13 @@ async fn check_instance_needs_update(modpack: Modpack) -> Result<bool, String> {
     }
 }
 
+/// Manifest of a modpack file picked by the player, read without loading the whole file
 #[tauri::command]
-async fn check_curseforge_modpack(modpack_url: String) -> Result<bool, String> {
-    use std::fs;
-    
-    let app_data_dir = paths::launcher_root().map_err(|e| e.to_string())?;
-
-
-    
-    let temp_dir = app_data_dir
-        .join("temp");
-    
-    if !temp_dir.exists() {
-        fs::create_dir_all(&temp_dir)
-            .map_err(|e| format!("Failed to create temp directory: {}", e))?;
-    }
-    
-    let temp_file = temp_dir.join("temp_check_curseforge.zip");
-    
-    match utils::downloader::download_file(&modpack_url, &temp_file).await {
-        Ok(_) => {
-            let is_curseforge = lyceris::util::extract::read_file_from_jar(&temp_file, "manifest.json").is_ok();
-            
-            if temp_file.exists() {
-                let _ = fs::remove_file(&temp_file);
-            }
-            
-            Ok(is_curseforge)
-        },
-        Err(e) => Err(format!("Failed to download modpack: {}", e)),
-    }
+async fn read_modpack_manifest(file_path: String) -> Result<modpack::ManifestText, String> {
+    tokio::task::spawn_blocking(move || modpack::read_manifest_text(std::path::Path::new(&file_path)))
+        .await
+        .map_err(|e| format!("Manifest task failed: {}", e))?
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1427,6 +1406,22 @@ fn handle_progress_message(
         return (preserved_general, detail_msg);
     }
     
+    // Modpack ZIP in progress: "<done bytes>|<total bytes or 0>|<bytes per second>"
+    if let Some(rest) = message.strip_prefix("progress.downloadingModpackBytes|") {
+        let numbers: Vec<u64> = rest.split('|').filter_map(|part| part.parse().ok()).collect();
+        if let [done, total, speed] = numbers[..] {
+            let general_msg = "progress.downloadingModpackFiles".to_string();
+            let detail_msg = utils::downloader::format_transfer(done, (total > 0).then_some(total), speed);
+            if let Ok(mut last) = last_general_message.lock() {
+                *last = general_msg.clone();
+            }
+            if let Ok(mut last) = last_detail_message.lock() {
+                *last = detail_msg.clone();
+            }
+            return (general_msg, detail_msg);
+        }
+    }
+
     // Handle modpack downloads
     if message.starts_with("downloading_modpack:") {
         let parts: Vec<&str> = message.split(':').collect();
@@ -1790,7 +1785,7 @@ fn main() {
             get_system_memory,
             validate_modpack_config,
             check_instance_needs_update,
-            check_curseforge_modpack,
+            read_modpack_manifest,
             open_url,
             focus_window,
             create_microsoft_auth_link,
@@ -1900,6 +1895,29 @@ fn log_panics_with_time() {
 #[cfg(test)]
 mod tests {
     use super::validate_modpack_id;
+
+    #[test]
+    fn modpack_download_progress_shows_megabytes_and_speed_without_translation() {
+        use std::sync::{Arc, Mutex};
+        let detail = Arc::new(Mutex::new(String::new()));
+        let general = Arc::new(Mutex::new("progress.installing".to_string()));
+        let mb = 1024 * 1024u64;
+
+        let (general_msg, detail_msg) = super::handle_progress_message(
+            &format!("progress.downloadingModpackBytes|{}|{}|{}", 12 * mb, 48 * mb, 2 * mb),
+            "downloading_modpack",
+            &detail,
+            &general,
+        );
+
+        assert_eq!(general_msg, "progress.downloadingModpackFiles");
+        assert_eq!(detail_msg, "12.0 / 48.0 MB · 2.0 MB/s");
+        assert_eq!(*detail.lock().unwrap(), detail_msg, "later steps without a detail keep showing it");
+
+        // A garbled message must not panic or invent numbers
+        let (g, _) = super::handle_progress_message("progress.downloadingModpackBytes|abc", "x", &detail, &general);
+        assert_ne!(g, "progress.downloadingModpackFiles");
+    }
 
     #[test]
     fn exit_log_tells_a_closed_window_from_an_app_exit() {

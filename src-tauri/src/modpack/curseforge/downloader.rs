@@ -4,7 +4,7 @@ use std::fs;
 use std::sync::RwLock;
 use reqwest::Client;
 use lyceris::util::hash::calculate_sha1;
-use crate::utils::downloader::download_file;
+use crate::utils::downloader::{download_file_budgeted, mirrors_for, retry_failed_downloads, Activity, RetryJob, HASH_RETRY_WAIT, NETWORK_WAIT, IDLE_BUDGET_MESSAGE};
 use super::types::{CurseForgeManifest, ModFileInfo, ApiResponse, GetModFilesRequest, EdgeFunctionRequest, FileHash};
 
 
@@ -57,8 +57,29 @@ mod proxy_url_tests {
     }
 }
 
+/// Mod info already received, by batch number. Kept across calls so that retrying after a
+/// network failure only asks for the batches that are still missing.
+pub type BatchCache = std::collections::BTreeMap<usize, Vec<ModFileInfo>>;
+
 /// Fetch mod file information in batches from CurseForge API
 pub async fn fetch_mod_files_batch<P>(file_ids: &[i64], auth_token: Option<&str>, anon_key: &str, on_progress: P) -> Result<Vec<ModFileInfo>> 
+where P: Fn(usize, usize) + Send + Sync
+{
+    let mut cache = BatchCache::new();
+    fetch_mod_files_batch_cached(&proxy_base_url(), file_ids, auth_token, anon_key, &mut cache, on_progress).await
+}
+
+/// Same as `fetch_mod_files_batch`, but batches already in `cache` are not requested again and
+/// every batch that succeeds is stored there, even if a later one fails. Without this, each
+/// "waiting for the network" round started over from batch 1.
+async fn fetch_mod_files_batch_cached<P>(
+    proxy_url: &str,
+    file_ids: &[i64],
+    auth_token: Option<&str>,
+    anon_key: &str,
+    cache: &mut BatchCache,
+    on_progress: P,
+) -> Result<Vec<ModFileInfo>>
 where P: Fn(usize, usize) + Send + Sync
 {
     let client = Client::builder()
@@ -71,16 +92,20 @@ where P: Fn(usize, usize) + Send + Sync
         .build()?;
     
     // Use Supabase Edge Function for CurseForge proxy
-    let proxy_base_url = proxy_base_url();
-    let proxy_base_url = proxy_base_url.as_str();
+    let proxy_base_url = proxy_url;
     const BATCH_SIZE: usize = 50;
-    let mut all_file_infos = Vec::new();
     let mut last_error = None;
     
     let total_batches = file_ids.len().div_ceil(BATCH_SIZE);
     
     for (batch_idx, chunk) in file_ids.chunks(BATCH_SIZE).enumerate() {
         let current_batch = batch_idx + 1;
+
+        // Received on an earlier round
+        if cache.contains_key(&batch_idx) {
+            on_progress(current_batch, total_batches);
+            continue;
+        }
         
         // Wrap request in Edge Function format
         let edge_request = EdgeFunctionRequest {
@@ -190,7 +215,7 @@ where P: Fn(usize, usize) + Send + Sync
                 Ok(response_text) => {
                     match serde_json::from_str::<ApiResponse<Vec<ModFileInfo>>>(&response_text) {
                         Ok(api_response) => {
-                            all_file_infos.extend(api_response.data);
+                            cache.insert(batch_idx, api_response.data);
                         },
                         Err(e) => {
                             last_error = Some(anyhow::anyhow!("Failed to parse CurseForge API response: {}", e));
@@ -211,6 +236,8 @@ where P: Fn(usize, usize) + Send + Sync
         }
     }
     
+    let all_file_infos: Vec<ModFileInfo> = cache.values().flatten().cloned().collect();
+
     // Check if we got any successful responses
     if all_file_infos.is_empty() && !file_ids.is_empty() {
         // No file info retrieved and we expected some - this is an error
@@ -279,6 +306,15 @@ pub fn verify_file_hash(file_path: &PathBuf, expected_hashes: &[FileHash]) -> bo
     false
 }
 
+/// A mod to try again at the end of the install
+struct RetryCandidate {
+    file_id: i64,
+    job: RetryJob,
+    hashes: Vec<FileHash>,
+    is_resourcepack: bool,
+    shader_path: PathBuf,
+}
+
 /// Download mods with progress tracking and failed mod detection
 /// Progress ranges from start_percentage to end_percentage proportionally
 /// override_filenames: Set of filenames present in the modpack's overrides folder
@@ -322,8 +358,10 @@ where
     } else {
         // Bounded wait for the network when fetching mod info (~100s)
         let mut network_waits: u32 = 0;
+        let mut cache = BatchCache::new();
+        let proxy_url = proxy_base_url();
         loop {
-            match fetch_mod_files_batch(&file_ids, auth_token, anon_key, |current, total| {
+            match fetch_mod_files_batch_cached(&proxy_url, &file_ids, auth_token, anon_key, &mut cache, |current, total| {
                 let percent = start_percentage + (current as f32 / total as f32) * 5.0;
                 emit_progress(
                     format!("progress.fetchingModInfoBatch|{}|{}", current, total),
@@ -360,6 +398,8 @@ where
     };
     
     let failed_mods = Arc::new(Mutex::new(Vec::new()));
+    // Mods that failed for network reasons: they get one more try at the end
+    let retry_candidates: Arc<Mutex<Vec<RetryCandidate>>> = Arc::new(Mutex::new(Vec::new()));
     let mut file_id_to_project: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
     
     for manifest_file in &manifest.files {
@@ -382,6 +422,7 @@ where
         let mods_dir = mods_dir.clone();
         let instance_dir = instance_dir.to_path_buf();
         let failed_mods = failed_mods.clone();
+        let retry_candidates = retry_candidates.clone();
         let completed_count = completed_count.clone();
         let override_filenames = override_filenames.clone();
         let file_id_to_project = file_id_to_project.clone();
@@ -476,8 +517,11 @@ where
             const MAX_NETWORK_WAITS: u32 = 2;
             let mut hash_retries: u32 = 0;
             let mut network_waits: u32 = 0;
+            // One clock for everything done for this mod (retries, waits, re-downloads): a mod
+            // that receives nothing for IDLE_BUDGET is failed instead of stalling the install
+            let activity = Activity::new();
             loop {
-                match download_file(&download_url, &mod_path).await {
+                match download_file_budgeted(&mirrors_for(&download_url), &mod_path, &activity).await {
                     Ok(()) => {
                         if verify_file_hash(&mod_path, &file_info.hashes) {
                             if is_resourcepack && is_shader_pack(&mod_path) {
@@ -511,7 +555,7 @@ where
                                 break;
                             }
                             println!("⚠️ Hash mismatch for {} (attempt {}/{}), retrying...", file_name, hash_retries, MAX_HASH_RETRIES);
-                            tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
+                            tokio::time::sleep(HASH_RETRY_WAIT).await;
                             continue;
                         }
                     },
@@ -522,7 +566,7 @@ where
                             network_waits += 1;
                             if network_waits < MAX_NETWORK_WAITS {
                                 println!("⚠️ Network error for {} (wait {}/{}), retrying...", file_name, network_waits, MAX_NETWORK_WAITS);
-                                tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
+                                tokio::time::sleep(NETWORK_WAIT).await;
                                 continue;
                             }
                         }
@@ -536,6 +580,15 @@ where
                             "url": download_url,
                             "error": error_msg
                         }));
+                        if crate::utils::net::is_network_error_message(&error_msg) || error_msg.starts_with(IDLE_BUDGET_MESSAGE) {
+                            retry_candidates.lock().await.push(RetryCandidate {
+                                file_id: file_info.id,
+                                job: RetryJob { key: file_info.id.to_string(), urls: mirrors_for(&download_url), dest: mod_path.clone() },
+                                hashes: file_info.hashes.clone(),
+                                is_resourcepack,
+                                shader_path: shader_path.clone(),
+                            });
+                        }
                         
                         let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
                         let mod_progress = start_percentage + (completed as f32 / total_mods as f32) * progress_range;
@@ -555,6 +608,38 @@ where
         .collect()
         .await;
     
+    // One last try for the mods lost to the network: by now the connection has usually come back
+    let candidates = std::mem::take(&mut *retry_candidates.lock().await);
+    if !candidates.is_empty() {
+        println!("🔁 Retrying {} mod(s) that failed because of the network...", candidates.len());
+        emit_progress("progress.waitingForNetwork".to_string(), end_percentage, "waiting_for_network".to_string());
+        let hashes: std::collections::HashMap<String, Vec<FileHash>> =
+            candidates.iter().map(|c| (c.job.key.clone(), c.hashes.clone())).collect();
+        let extras: std::collections::HashMap<String, (i64, bool, PathBuf, PathBuf)> = candidates
+            .iter()
+            .map(|c| (c.job.key.clone(), (c.file_id, c.is_resourcepack, c.shader_path.clone(), c.job.dest.clone())))
+            .collect();
+        let jobs: Vec<RetryJob> = candidates.into_iter().map(|c| c.job).collect();
+        let recovered = retry_failed_downloads(jobs, max_concurrent, |job| {
+            hashes.get(&job.key).is_some_and(|expected| verify_file_hash(&job.dest, expected))
+        })
+        .await;
+        if !recovered.is_empty() {
+            println!("✅ {} mod(s) recovered on the final pass", recovered.len());
+            let mut failed = failed_mods.lock().await;
+            for key in &recovered {
+                if let Some((file_id, is_resourcepack, shader_path, downloaded)) = extras.get(key) {
+                    failed.retain(|f| f["fileId"].as_i64() != Some(*file_id));
+                    if *is_resourcepack && is_shader_pack(downloaded) {
+                        if let Err(e) = move_to_shaderpacks(downloaded, shader_path) {
+                            println!("⚠️ Could not move shader pack {}: {}", downloaded.display(), e);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Extract the failed mods from Arc<Mutex>
     let result = match Arc::try_unwrap(failed_mods) {
         Ok(mutex) => mutex.into_inner(),
@@ -595,8 +680,10 @@ where
     
     // Bounded wait for the network when fetching filenames (~100s)
     let mut network_waits: u32 = 0;
+    let mut cache = BatchCache::new();
+    let proxy_url = proxy_base_url();
     let all_file_infos = loop {
-        match fetch_mod_files_batch(&file_ids, auth_token, anon_key, |current, total| {
+        match fetch_mod_files_batch_cached(&proxy_url, &file_ids, auth_token, anon_key, &mut cache, |current, total| {
             let percent = start_percentage + (current as f32 / total as f32) * 5.0;
             emit_progress(
                 format!("progress.fetchingModInfoBatch|{}|{}", current, total),
@@ -650,6 +737,158 @@ where
     ).await?;
     
     Ok((failed_mods, expected_filenames))
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+    use crate::utils::test_server::{spawn, Response};
+
+    /// A proxy answer with one mod per requested file id
+    fn answer_for(body: &[u8]) -> Response {
+        let json: serde_json::Value = serde_json::from_slice(body).unwrap();
+        let ids = json["body"]["fileIds"].as_array().unwrap();
+        let data: Vec<serde_json::Value> = ids
+            .iter()
+            .map(|id| serde_json::json!({ "id": id, "fileName": format!("mod-{}.jar", id) }))
+            .collect();
+        Response::Ok(serde_json::to_vec(&serde_json::json!({ "data": data })).unwrap())
+    }
+
+    fn first_id(body: &[u8]) -> i64 {
+        let json: serde_json::Value = serde_json::from_slice(body).unwrap();
+        json["body"]["fileIds"][0].as_i64().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_retry_only_asks_for_the_batches_that_are_missing() {
+        // 120 mods = batches of 50, 50 and 20. The second batch is refused the first time
+        // (401 is not retried inside the call, so it fails the round quickly).
+        let ids: Vec<i64> = (1..=120).collect();
+        let server = spawn(|req| {
+            if first_id(&req.body) == 51 && req.index == 1 {
+                Response::Status { code: 401, retry_after: None }
+            } else {
+                answer_for(&req.body)
+            }
+        })
+        .await;
+        let mut cache = BatchCache::new();
+        let url = server.url("/proxy");
+
+        let first = fetch_mod_files_batch_cached(&url, &ids, None, "key", &mut cache, |_, _| {}).await;
+        assert!(first.is_err(), "a failed batch must still fail the round");
+        assert_eq!(server.requests(), 3, "round one asks for all three batches");
+
+        let second = fetch_mod_files_batch_cached(&url, &ids, None, "key", &mut cache, |_, _| {}).await.unwrap();
+
+        assert_eq!(server.requests(), 4, "round two asks only for the missing batch (it used to ask for all three again)");
+        assert_eq!(second.len(), 120);
+        let order: Vec<i64> = second.iter().map(|m| m.id).collect();
+        assert_eq!(order, ids, "mods stay in manifest order");
+    }
+}
+
+#[cfg(test)]
+mod final_pass_tests {
+    use super::*;
+    use crate::utils::test_server::{spawn, Response};
+    use sha1::{Digest, Sha1};
+    use std::sync::Mutex as StdMutex;
+
+    fn sha1_hex(bytes: &[u8]) -> String {
+        format!("{:x}", Sha1::digest(bytes))
+    }
+
+    fn info(id: i64, name: &str, url: &str, content: &[u8]) -> ModFileInfo {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "fileName": name,
+            "downloadUrl": url,
+            "hashes": [{ "value": sha1_hex(content), "algo": 1 }],
+            "modId": id + 1000
+        }))
+        .unwrap()
+    }
+
+    fn manifest(ids: &[i64]) -> CurseForgeManifest {
+        serde_json::from_value(serde_json::json!({
+            "minecraft": { "version": "1.20.1", "modLoaders": [{ "id": "forge-47.0.0", "primary": true }] },
+            "manifestType": "minecraftModpack",
+            "manifestVersion": 1,
+            "name": "Test", "version": "1.0", "overrides": "overrides",
+            "files": ids.iter().map(|id| serde_json::json!({ "projectID": id + 1000, "fileID": id, "required": true })).collect::<Vec<_>>()
+        }))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn mods_lost_to_a_network_cut_are_recovered_without_the_player_doing_anything() {
+        let content = b"mod-bytes-1234567890".to_vec();
+        let hits = std::sync::Arc::new(StdMutex::new(std::collections::HashMap::<String, usize>::new()));
+        // The Wi-Fi drops for the first 8 requests of /flaky.jar (both rounds of the first pass),
+        // then comes back; /ok.jar is fine all along
+        let server = spawn({
+            let (content, hits) = (content.clone(), hits.clone());
+            move |req| {
+                let n = {
+                    let mut hits = hits.lock().unwrap();
+                    let n = hits.entry(req.path.clone()).or_insert(0);
+                    *n += 1;
+                    *n
+                };
+                if req.path == "/flaky.jar" && n <= 8 {
+                    Response::Cut { declared: content.len(), sent: content[..4].to_vec() }
+                } else {
+                    Response::Ok(content.clone())
+                }
+            }
+        })
+        .await;
+        let instance = std::env::temp_dir().join(format!("lk-final-pass-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&instance);
+        let infos = vec![
+            info(1, "ok.jar", &server.url("/ok.jar"), &content),
+            info(2, "flaky.jar", &server.url("/flaky.jar"), &content),
+        ];
+
+        let failed = download_mods_with_failed_tracking(
+            &manifest(&[1, 2]), &instance, |_, _, _| {}, 0.0, 100.0, None, "key",
+            &std::collections::HashSet::new(), Some(infos), Some(2),
+        )
+        .await
+        .unwrap();
+
+        assert!(failed.is_empty(), "the final pass should have recovered it: {:?}", failed);
+        assert_eq!(std::fs::read(instance.join("mods").join("flaky.jar")).unwrap(), content);
+        assert!(!instance.join("mods").join("flaky.jar.part").exists());
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn a_mod_that_never_comes_back_is_still_reported_as_failed() {
+        let content = b"mod-bytes-1234567890".to_vec();
+        let server = spawn({
+            let content = content.clone();
+            move |_| Response::Cut { declared: content.len(), sent: content[..4].to_vec() }
+        })
+        .await;
+        let instance = std::env::temp_dir().join(format!("lk-final-pass-dead-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&instance);
+        let infos = vec![info(7, "dead.jar", &server.url("/dead.jar"), &content)];
+
+        let failed = download_mods_with_failed_tracking(
+            &manifest(&[7]), &instance, |_, _, _| {}, 0.0, 100.0, None, "key",
+            &std::collections::HashSet::new(), Some(infos), Some(2),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0]["fileId"], 7);
+        assert!(!instance.join("mods").join("dead.jar").exists());
+        let _ = std::fs::remove_dir_all(&instance);
+    }
 }
 
 #[cfg(test)]

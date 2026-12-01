@@ -212,6 +212,17 @@ pub fn cancel_install(modpack_id: &str) -> bool {
         .is_some()
 }
 
+/// Where the modpack ZIP is read from. A downloaded one lives in `temp/`; a file the player
+/// picked is used right where it is (copying a multi-GB pack first was pure waste). Only the
+/// `temp/` path is ever deleted: `TempFileGuard` and `cleanup_temp_file` never see the player's file.
+fn zip_source(url_modpack_zip: &str, temp_zip_path: &std::path::Path) -> std::path::PathBuf {
+    if url_modpack_zip.starts_with("http://") || url_modpack_zip.starts_with("https://") {
+        temp_zip_path.to_path_buf()
+    } else {
+        std::path::PathBuf::from(url_modpack_zip)
+    }
+}
+
 /// Install a modpack (always uses meta storage like Modrinth)
 /// Removes a temporary file when dropped
 struct TempFileGuard(std::path::PathBuf);
@@ -360,8 +371,10 @@ where
         emit_progress("progress.downloadingMinecraft".to_string(), 20.0, "downloading_minecraft".to_string());
         
         // Bounded retry loop for Minecraft installation (libraries/assets).
-        // Max 20 attempts (~100s with 5s sleep) prevents indefinite hang on degraded networks.
-        const MAX_NETWORK_RETRIES: u32 = 20;
+        // Every round already retries each file (with waits, resuming cuts) and gives the files
+        // lost to the network a final pass, so a few rounds are enough: more only repeated the
+        // manifests and the scan of every existing file on each lap.
+        const MAX_NETWORK_RETRIES: u32 = 4;
         let mut attempt: u32 = 0;
         loop {
             match minecraft::install_minecraft_with_lyceris_progress(&modpack, &settings, meta_dirs.meta_dir.clone(), {
@@ -432,10 +445,14 @@ where
         let is_local_file = !modpack.url_modpack_zip.starts_with("http://") &&
                            !modpack.url_modpack_zip.starts_with("https://");
 
+        // What the processors below read: the player's own file, or the download in temp/
+        let zip_source = zip_source(&modpack.url_modpack_zip, &temp_zip_path);
+
         if is_local_file {
-            // It's a local file, just copy it
-            emit_progress("progress.copyingModpack".to_string(), 75.0, "copying_modpack".to_string());
-            std::fs::copy(&modpack.url_modpack_zip, &temp_zip_path)?;
+            // Used in place: just make sure it is there before the long work starts
+            if !zip_source.is_file() {
+                return Err(anyhow!("Modpack file not found: {}", zip_source.display()));
+            }
         } else {
             // It's a remote URL, download it with retry logic
             let max_download_retries = 3;
@@ -457,16 +474,34 @@ where
                      // No, let's simple logic:
                      emit_progress(
                         format!("progress.retryingDownload|{}/{}", failed_attempts + 1, max_download_retries),
-                        75.0,
+                        72.0,
                         "retrying_download".to_string()
                     );
                 } else {
-                    emit_progress("progress.downloadingModpackFiles".to_string(), 75.0, "downloading_modpack".to_string());
+                    emit_progress("progress.downloadingModpackFiles".to_string(), 72.0, "downloading_modpack".to_string());
                 }
                 
                 // Attempt download
-                // Resumable: a cut connection continues the ZIP instead of starting over
-                match crate::utils::downloader::download_file_resumable(&modpack.url_modpack_zip, &temp_zip_path).await {
+                // Resumable: a cut connection continues the ZIP instead of starting over.
+                // The bar moves with the bytes (72-78 %: 70 is "installing", 78 "verifying").
+                let report = {
+                    let meter = crate::utils::downloader::TransferProgress::new();
+                    let emit_progress = emit_progress.clone();
+                    move |done: u64, total: Option<u64>| {
+                        if let Some(shot) = meter.sample(done, total) {
+                            let percentage = match shot.total {
+                                Some(total) if total > 0 => 72.0 + 6.0 * (shot.done.min(total) as f32 / total as f32),
+                                _ => 75.0,
+                            };
+                            emit_progress(
+                                format!("progress.downloadingModpackBytes|{}|{}|{}", shot.done, shot.total.unwrap_or(0), shot.bytes_per_s),
+                                percentage,
+                                "downloading_modpack".to_string(),
+                            );
+                        }
+                    }
+                };
+                match crate::utils::downloader::download_file_resumable_with_progress(&modpack.url_modpack_zip, &temp_zip_path, &report).await {
                     Ok(()) => {
                         // Verify ZIP SHA256 if expected hash is provided
                         if let Some(expected_sha256) = &modpack.file_sha256 {
@@ -553,7 +588,7 @@ where
                 println!("🔐 Using already verified ZIP hash: {}...", &hash[0..8.min(hash.len())]);
                 Some(hash)
             } else {
-                let zip_path = temp_zip_path.clone();
+                let zip_path = zip_source.clone();
                 let hash_result = tokio::task::spawn_blocking(move || {
                     crate::modpack::integrity::hash_file(&zip_path)
                 }).await?;
@@ -574,16 +609,16 @@ where
         };
 
         // Check if it's a CurseForge modpack (manifest.json) or Modrinth modpack (modrinth.index.json)
-        let is_modrinth_modpack = lyceris::util::extract::read_file_from_jar(&temp_zip_path, "modrinth.index.json").is_ok();
+        let is_modrinth_modpack = lyceris::util::extract::read_file_from_jar(&zip_source, "modrinth.index.json").is_ok();
         
-        let is_curseforge_modpack = lyceris::util::extract::read_file_from_jar(&temp_zip_path, "manifest.json").is_ok();
+        let is_curseforge_modpack = lyceris::util::extract::read_file_from_jar(&zip_source, "manifest.json").is_ok();
 
         let result_failed_mods = if is_modrinth_modpack {
             // Process as Modrinth modpack (.mrpack)
             emit_progress("progress.processingModrinth".to_string(), 70.0, "processing_modrinth".to_string());
             
             let (_mr_modloader, _mr_loader_version, _mr_mc_version, recommended_ram, failed_mods, managed_files) = modrinth::process_modrinth_modpack_with_failed_tracking(
-                &temp_zip_path,
+                &zip_source,
                 &instance_dirs.instance_dir,
                 {
                     let emit_progress = emit_progress.clone();
@@ -618,7 +653,7 @@ where
             };
 
             let (_cf_modloader, _cf_version, recommended_ram, failed_mods, managed_files) = curseforge::process_curseforge_modpack_with_failed_tracking(
-                &temp_zip_path,
+                &zip_source,
                 &instance_dirs.instance_dir,
                 {
                     let emit_progress = emit_progress.clone();
@@ -645,7 +680,7 @@ where
         } else {
             // Regular ZIP modpack (no manifest)
             emit_progress("progress.extractingModpack".to_string(), 85.0, "extracting_modpack".to_string());
-            extract_zip(&temp_zip_path, &instance_dirs.instance_dir)?;
+            extract_zip(&zip_source, &instance_dirs.instance_dir)?;
             Vec::new()
         };
         
@@ -879,5 +914,42 @@ mod disk_tests {
     fn reads_free_space_of_the_temp_disk() {
         let free = super::free_disk_bytes(&std::env::temp_dir().join("lk-not-created-yet"));
         assert!(free.is_some_and(|f| f > 0), "free space: {:?}", free);
+    }
+}
+
+#[cfg(test)]
+mod zip_source_tests {
+    use super::{zip_source, TempFileGuard};
+    use std::path::Path;
+
+    #[test]
+    fn a_downloaded_pack_is_read_from_temp_and_a_picked_file_from_where_it_is() {
+        let temp = Path::new("/app/temp/pack.zip");
+        assert_eq!(zip_source("https://cdn.example.com/pack.zip", temp), temp);
+        assert_eq!(zip_source("http://cdn.example.com/pack.zip", temp), temp);
+        assert_eq!(zip_source(r"C:\Users\me\Downloads\pack.mrpack", temp), Path::new(r"C:\Users\me\Downloads\pack.mrpack"));
+        assert_eq!(zip_source("/home/me/pack.zip", temp), Path::new("/home/me/pack.zip"));
+    }
+
+    #[test]
+    fn cleaning_up_after_an_import_never_touches_the_players_file() {
+        let dir = std::env::temp_dir().join(format!("lk-zip-source-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let players_file = dir.join("my-pack.mrpack");
+        let temp_zip = dir.join("temp-pack.zip");
+        std::fs::write(&players_file, b"the player's pack").unwrap();
+        std::fs::write(&temp_zip, b"a download").unwrap();
+
+        // What an import does: the guard owns the temp path, the processors read zip_source
+        let source = zip_source(players_file.to_str().unwrap(), &temp_zip);
+        {
+            let _guard = TempFileGuard(temp_zip.clone());
+            assert_eq!(source, players_file);
+        }
+
+        assert!(players_file.exists(), "the player's file must survive the import");
+        assert!(!temp_zip.exists(), "the temp copy is removed");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

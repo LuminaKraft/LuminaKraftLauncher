@@ -634,39 +634,6 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                   <span>10</span>
                 </div>
               </div>
-
-              {/* Concurrent Writes */}
-              <div>
-                <div className="flex justify-between items-start mb-2">
-                  <div className="flex-1 pr-4">
-                    <label className="block text-fg-secondary text-sm font-medium">
-                      {t('settings.maxConcurrentWrites')}
-                    </label>
-                    <p className="text-fg-secondary text-xs mt-1">
-                      {t('settings.maxConcurrentWritesDesc')}
-                    </p>
-                  </div>
-                  <div className="bg-surface-raised px-3 py-1 rounded text-fg font-mono text-sm min-w-[3rem] text-center">
-                    {formData.maxConcurrentWrites || 10}
-                  </div>
-                </div>
-                <input
-                  type="range"
-                  min="1"
-                  max="50"
-                  step="1"
-                  value={formData.maxConcurrentWrites || 10}
-                  onChange={(e) => handleInputChange('maxConcurrentWrites', parseInt(e.target.value, 10))}
-                  className="w-full h-2 bg-surface-hover rounded-lg appearance-none cursor-pointer slider"
-                  style={{
-                    background: `linear-gradient(to right, #3b82f6 0%, #3b82f6 ${(((formData.maxConcurrentWrites || 10) - 1) / 49) * 100}%, #374151 ${(((formData.maxConcurrentWrites || 10) - 1) / 49) * 100}%, #374151 100%)`
-                  }}
-                />
-                <div className="flex justify-between text-xs text-fg-secondary mt-1">
-                  <span>1</span>
-                  <span>50</span>
-                </div>
-              </div>
             </div>
           </div>
 

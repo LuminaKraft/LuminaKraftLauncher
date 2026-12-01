@@ -291,6 +291,26 @@ pub fn create_integrity_data_from_list(
     })
 }
 
+/// `verify_integrity` on the blocking thread pool. It hashes every mod (and can wait 1.5 s on
+/// a retry), which must not hold a thread of the async runtime that serves the whole UI.
+pub async fn verify_integrity_off_thread(
+    instance_dir: PathBuf,
+    integrity_data: IntegrityData,
+    allow_custom_mods: bool,
+    allow_custom_resourcepacks: bool,
+    custom_protected_paths: Option<Vec<String>>,
+) -> IntegrityResult {
+    let joined = tokio::task::spawn_blocking(move || {
+        verify_integrity(&instance_dir, &integrity_data, allow_custom_mods, allow_custom_resourcepacks, &custom_protected_paths)
+    })
+    .await;
+    match joined {
+        Ok(result) => result,
+        // A panic is a bug, not tampering: say it could not be checked
+        Err(e) => IntegrityResult::invalid(vec![IntegrityIssue::ReadError { message: format!("Verification task failed: {}", e) }]),
+    }
+}
+
 /// Verify integrity of an instance
 /// allow_custom_mods/resourcepacks: If true, don't report extra files as unauthorized
 pub fn verify_integrity(
@@ -408,6 +428,50 @@ pub fn format_issues(issues: &[IntegrityIssue]) -> Vec<String> {
             }
         }
     }).collect()
+}
+
+#[cfg(test)]
+mod off_thread_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn verifying_does_not_freeze_the_async_runtime() {
+        let dir = std::env::temp_dir().join(format!("lk-integrity-thread-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("mods")).unwrap();
+        let mut managed = HashSet::new();
+        for i in 0..150 {
+            std::fs::write(dir.join("mods").join(format!("m{}.jar", i)), vec![i as u8; 300 * 1024]).unwrap();
+            managed.insert(format!("mods/m{}.jar", i));
+        }
+        let data = create_integrity_data_from_list(&dir, &managed, None).unwrap();
+
+        // The test runtime has a single thread: if verification ran on it, this ticker could not
+        // run until it was over
+        let ticks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let ticker = {
+            let ticks = ticks.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    ticks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            })
+        };
+        let started = std::time::Instant::now();
+        let result = verify_integrity_off_thread(dir.clone(), data, false, false, None).await;
+        let ticks_during = ticks.load(std::sync::atomic::Ordering::SeqCst);
+        ticker.abort();
+
+        assert!(result.is_valid, "{:?}", result.issues);
+        assert!(
+            ticks_during >= 3 || started.elapsed() < std::time::Duration::from_millis(40),
+            "the runtime only ticked {} times in {:?}: it was blocked",
+            ticks_during,
+            started.elapsed()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]

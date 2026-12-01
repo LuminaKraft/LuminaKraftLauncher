@@ -86,7 +86,7 @@ where
             "processing_overrides".to_string()
         );
         
-        copy_dir_recursively(&overrides_dir, instance_dir)?;
+        crate::modpack::move_dir_contents(&overrides_dir, instance_dir)?;
     }
     
     // Process client-overrides folder (client-side only files)
@@ -98,7 +98,7 @@ where
             "processing_client_overrides".to_string()
         );
         
-        copy_dir_recursively(&client_overrides_dir, instance_dir)?;
+        crate::modpack::move_dir_contents(&client_overrides_dir, instance_dir)?;
     }
     
     emit_progress(
@@ -107,53 +107,6 @@ where
         "overrides_completed".to_string()
     );
     
-    Ok(())
-}
-
-/// Copy a directory and its contents recursively (Parallelized)
-fn copy_dir_recursively(src: &Path, dst: &Path) -> Result<()> {
-    use rayon::prelude::*;
-    use walkdir::WalkDir;
-
-    if !src.is_dir() {
-        return Err(anyhow!("{} is not a directory", src.display()));
-    }
-    
-    let entries: Vec<_> = WalkDir::new(src)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .collect();
-
-    // Collect failures instead of ignoring them: a config or mod that silently fails to copy
-    // (antivirus lock, full disk, OneDrive placeholder) leaves the player with a broken install.
-    let failures: Vec<String> = entries.into_par_iter().filter_map(|entry| {
-        let src_path = entry.path();
-        if !src_path.is_file() {
-            return None;
-        }
-        let relative = src_path.strip_prefix(src).ok()?;
-        let dst_path = dst.join(relative);
-        if dst_path.exists() && crate::modpack::is_player_settings_file(relative) {
-            return None; // keep the player's own settings on updates
-        }
-        if let Some(parent) = dst_path.parent() {
-            if let Err(e) = std::fs::create_dir_all(parent) {
-                return Some(format!("{}: {}", relative.display(), e));
-            }
-        }
-        std::fs::copy(src_path, &dst_path)
-            .err()
-            .map(|e| format!("{}: {}", relative.display(), e))
-    }).collect();
-
-    if !failures.is_empty() {
-        return Err(anyhow!(
-            "Could not copy {} modpack file(s) (antivirus or full disk?): {}",
-            failures.len(),
-            failures.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
-        ));
-    }
-
     Ok(())
 }
 

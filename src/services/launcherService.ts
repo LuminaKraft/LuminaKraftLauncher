@@ -3,7 +3,6 @@ import axios from 'axios';
 import { supabase } from './supabaseClient';
 import i18next from 'i18next';
 import AuthService from './authService';
-import JSZip from 'jszip';
 import { listen } from '@tauri-apps/api/event';
 import type {
   ModpacksData,
@@ -16,13 +15,12 @@ import type {
 
 
 
-import { readFile } from '@tauri-apps/plugin-fs';
 import { open } from '@tauri-apps/plugin-dialog';
 import { IntegrityError } from './IntegrityError';
 import toast from 'react-hot-toast';
 import { automaticRamMb, ramExceedsSystem } from '../utils/ram';
 import { concurrencySetting, MAX_CONCURRENT_DOWNLOADS, MAX_CONCURRENT_WRITES } from '../utils/concurrency';
-import { importedModpackId, importedModpackName } from '../utils/importedModpack';
+import { importedModpackId, importedModpackName, readModpackManifest } from '../utils/importedModpack';
 
 /**
  * Cache TTL constants in milliseconds
@@ -1782,31 +1780,8 @@ class LauncherService {
     }
 
     try {
-      // Read the ZIP file from the path to extract manifest
-      // Read the ZIP file from the path to extract manifest
-      const zipBuffer = await readFile(filePath);
-
-      // Extract and parse manifest from ZIP using JSZip
-      const zip = await JSZip.loadAsync(zipBuffer);
-
-      // Try Modrinth format first (modrinth.index.json)
-      const modrinthManifestFile = zip.file('modrinth.index.json');
-      // Then try CurseForge format (manifest.json)
-      const curseforgeManifestFile = zip.file('manifest.json');
-
-      let manifest: any;
-      let isModrinth = false;
-
-      if (modrinthManifestFile) {
-        const manifestText = await modrinthManifestFile.async('text');
-        manifest = JSON.parse(manifestText);
-        isModrinth = true;
-      } else if (curseforgeManifestFile) {
-        const manifestText = await curseforgeManifestFile.async('text');
-        manifest = JSON.parse(manifestText);
-      } else {
-        throw new Error('No manifest found in ZIP file (expected manifest.json or modrinth.index.json)');
-      }
+      // The backend reads only the manifest entry (the file itself can be hundreds of MB)
+      const { manifest, isModrinth } = await readModpackManifest(filePath);
 
       // Same id as LauncherContext uses for the UI state and the Cancel button
       const safeName = importedModpackId(manifest.name, filePath);

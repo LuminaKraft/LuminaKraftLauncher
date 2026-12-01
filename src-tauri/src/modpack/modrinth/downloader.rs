@@ -40,6 +40,9 @@ where
         .collect();
     
     let failed_files = Arc::new(Mutex::new(Vec::new()));
+    // Files lost to the network: they get one more try at the end, and only the ones that
+    // still fail are reported (looking up their project info is a request of its own)
+    let pending_retry: Arc<Mutex<Vec<(ModrinthFile, String, String)>>> = Arc::new(Mutex::new(Vec::new()));
     let expected_filenames = Arc::new(Mutex::new(std::collections::HashSet::new()));
     
     let total_files = client_files.len();
@@ -63,6 +66,7 @@ where
         let emit = emit_progress.clone();
         let instance_dir = instance_dir.to_path_buf();
         let failed_files = failed_files.clone();
+        let pending_retry = pending_retry.clone();
         let expected_filenames = expected_filenames.clone();
         let override_filenames = override_filenames.clone();
         let completed_count = completed_count.clone();
@@ -130,12 +134,14 @@ where
             // made one unreachable mod take ~11 minutes (hours for a big pack offline)
             const MAX_NETWORK_WAITS: u32 = 2;
             let mut network_waits: u32 = 0;
+            // One clock for everything done for this file (retries, waits, re-downloads)
+            let activity = crate::utils::downloader::Activity::new();
             loop {
                 // All the URLs the pack lists for this file, so a dead one falls back to the next
                 let mut urls = file.downloads.clone();
                 urls.retain(|u| !u.is_empty());
                 if urls.is_empty() { urls.push(download_url.clone()); }
-                match crate::utils::downloader::download_file_from(&urls, &dest_path, false).await {
+                match crate::utils::downloader::download_file_budgeted(&urls, &dest_path, &activity).await {
                     Ok(()) => {
                         if verify_file_hash(&dest_path, &file.hashes.sha1) {
                             let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
@@ -161,7 +167,7 @@ where
                             }
                             println!("⚠️ [Modrinth] Hash mismatch for {} (attempt {}/{}), retrying...", filename, hash_retries, MAX_HASH_RETRIES);
                             let _ = fs::remove_file(&dest_path);
-                            tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
+                            tokio::time::sleep(crate::utils::downloader::HASH_RETRY_WAIT).await;
                             continue;
                         }
                     },
@@ -172,16 +178,22 @@ where
                             network_waits += 1;
                             if network_waits < MAX_NETWORK_WAITS {
                                 println!("⚠️ [Modrinth] Network error for {} (wait {}/{}), retrying...", filename, network_waits, MAX_NETWORK_WAITS);
-                                tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
+                                tokio::time::sleep(crate::utils::downloader::NETWORK_WAIT).await;
                                 continue;
                             }
                         }
 
                         // Fatal error
                         println!("❌ [Modrinth] Failed to download {}: {}", filename, e);
-                        let failed_info = create_failed_file_info(&file, &filename, Some(&error_msg)).await;
-                        let mut failed = failed_files.lock().await;
-                        failed.push(failed_info);
+                        if crate::utils::net::is_network_error_message(&error_msg)
+                            || error_msg.starts_with(crate::utils::downloader::IDLE_BUDGET_MESSAGE)
+                        {
+                            pending_retry.lock().await.push((file.clone(), filename.clone(), error_msg.clone()));
+                        } else {
+                            let failed_info = create_failed_file_info(&file, &filename, Some(&error_msg)).await;
+                            let mut failed = failed_files.lock().await;
+                            failed.push(failed_info);
+                        }
 
                         let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
                         let mod_progress = start_percentage + (completed as f32 / total_files as f32) * progress_range;
@@ -201,6 +213,34 @@ where
         .collect()
         .await;
     
+    // One last try for the files lost to the network: by now the connection has usually come back
+    let pending = std::mem::take(&mut *pending_retry.lock().await);
+    if !pending.is_empty() {
+        println!("🔁 [Modrinth] Retrying {} file(s) that failed because of the network...", pending.len());
+        emit_progress("progress.waitingForNetwork".to_string(), end_percentage, "waiting_for_network".to_string());
+        let jobs: Vec<crate::utils::downloader::RetryJob> = pending
+            .iter()
+            .map(|(file, _, _)| {
+                let mut urls = file.downloads.clone();
+                urls.retain(|u| !u.is_empty());
+                crate::utils::downloader::RetryJob { key: file.path.clone(), urls, dest: instance_dir.join(&file.path) }
+            })
+            .collect();
+        let sha1_of: std::collections::HashMap<String, String> =
+            pending.iter().map(|(file, _, _)| (file.path.clone(), file.hashes.sha1.clone())).collect();
+        let recovered = crate::utils::downloader::retry_failed_downloads(jobs, max_concurrent, |job| {
+            sha1_of.get(&job.key).is_some_and(|sha1| verify_file_hash(&job.dest, sha1))
+        })
+        .await;
+        println!("✅ [Modrinth] {} file(s) recovered on the final pass", recovered.len());
+        for (file, filename, error_msg) in pending {
+            if !recovered.contains(&file.path) {
+                let failed_info = create_failed_file_info(&file, &filename, Some(&error_msg)).await;
+                failed_files.lock().await.push(failed_info);
+            }
+        }
+    }
+
     // Extract results
     let failed_result = match Arc::try_unwrap(failed_files) {
         Ok(mutex) => mutex.into_inner(),
@@ -251,13 +291,17 @@ async fn create_failed_file_info(file: &ModrinthFile, filename: &str, error: Opt
 
 /// Fetch version info from Modrinth API using file hash
 async fn fetch_version_info_by_hash(sha1: &str) -> Option<ModrinthVersion> {
-    let client = match Client::builder()
-        .user_agent("LuminaKraftLauncher/1.0 (Modrinth API Client)")
-        .timeout(std::time::Duration::from_secs(10))
-        .build() {
-            Ok(c) => c,
-            Err(_) => return None,
-        };
+    // One client for every lookup (this runs once per failed file)
+    static API_CLIENT: std::sync::OnceLock<Option<Client>> = std::sync::OnceLock::new();
+    let client = API_CLIENT
+        .get_or_init(|| {
+            Client::builder()
+                .user_agent("LuminaKraftLauncher/1.0 (Modrinth API Client)")
+                .timeout(std::time::Duration::from_secs(10))
+                .build()
+                .ok()
+        })
+        .as_ref()?;
     
     let url = format!(
         "https://api.modrinth.com/v2/version_file/{}?algorithm=sha1",
@@ -283,5 +327,53 @@ pub fn verify_file_hash(file_path: &PathBuf, expected_sha1: &str) -> bool {
             actual_hash.to_lowercase() == expected_sha1.to_lowercase()
         },
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod final_pass_tests {
+    use super::*;
+    use crate::utils::test_server::{spawn, Response};
+    use sha1::{Digest, Sha1};
+
+    #[tokio::test]
+    async fn files_lost_to_a_network_cut_are_recovered_without_the_player_doing_anything() {
+        let content = b"mrpack-mod-bytes".to_vec();
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        // The connection drops for the first 8 requests (both rounds of the first pass), then returns
+        let server = spawn({
+            let (content, hits) = (content.clone(), hits.clone());
+            move |_| {
+                if hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 8 {
+                    Response::Cut { declared: content.len(), sent: content[..4].to_vec() }
+                } else {
+                    Response::Ok(content.clone())
+                }
+            }
+        })
+        .await;
+        let manifest: ModrinthManifest = serde_json::from_value(serde_json::json!({
+            "formatVersion": 1, "game": "minecraft", "versionId": "1.0", "name": "Test",
+            "files": [{
+                "path": "mods/a.jar",
+                "hashes": { "sha1": format!("{:x}", Sha1::digest(&content)), "sha512": "unused" },
+                "downloads": [server.url("/a.jar")],
+                "fileSize": content.len()
+            }],
+            "dependencies": { "minecraft": "1.20.1" }
+        }))
+        .unwrap();
+        let instance = std::env::temp_dir().join(format!("lk-mr-final-pass-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&instance);
+
+        let (failed, _) = download_files_with_failed_tracking(
+            &manifest, &instance, |_, _, _| {}, 0.0, 100.0, &std::collections::HashSet::new(), Some(2),
+        )
+        .await
+        .unwrap();
+
+        assert!(failed.is_empty(), "the final pass should have recovered it: {:?}", failed);
+        assert_eq!(std::fs::read(instance.join("mods").join("a.jar")).unwrap(), content);
+        let _ = std::fs::remove_dir_all(&instance);
     }
 }
