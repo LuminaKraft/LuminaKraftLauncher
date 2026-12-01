@@ -867,7 +867,7 @@ Objetivo: WCAG 2.1 AA en las pantallas del jugador.
 | Paso | Archivos | Commit |
 |---|---|---|
 | 0.1 Reglas de ESLint con supresiones de lo que ya existe (§8.2) | `eslint.config.js`, `eslint-suppressions.json` (nuevo) | `chore(tooling): guard design tokens and texts with ESLint` |
-| 0.2 Comprobador de claves i18n, dentro de `lint` | `scripts/check-i18n-keys.js` (nuevo), `package.json` | `chore(tooling): check that every i18n key exists` |
+| 0.2 Comprobador de claves i18n, dentro de `lint`. Para que pase, antes se añaden las 30 claves que faltan (§5.2, A-02) | `scripts/check-i18n-keys.js` (nuevo), `package.json`, `src/locales/*/common.json` y los archivos que usaban claves inexistentes | `fix(i18n): add the 30 missing translation keys` y `chore(tooling): check that every i18n key exists` |
 | 0.3 Capturas de "antes" de las pantallas del jugador (navegador a 1000×650 y 1600×900) y, con la app de escritorio, de las pantallas de P1 | `docs/design/capturas/antes/` | `docs: add baseline screenshots for the visual pass` |
 
 #### Fase 1 · Paleta y capas
@@ -950,6 +950,16 @@ Sustituye al script propio con línea base (§9.10). Las reglas van con
 | `t() con alternativa` | `t(...) \|\| …` y `t('clave', 'texto')` | — |
 | `error crudo en toast` | `toast.*(x.message)` y `toast.*(String(x))` | — |
 | `texto fijo en JSX` | Texto con letras escrito directamente en JSX | Supresiones de lo existente fuera de la versión 1 |
+
+**Límites de las supresiones:**
+- ESLint cuenta las supresiones por archivo y por regla. Todas las reglas de
+  diseño son la misma (`no-restricted-syntax`), así que dentro de un archivo
+  con fallos antiguos, arreglar uno puede tapar uno nuevo. Por eso cada
+  `refactor(ui):` también se revisa a mano.
+- Cuando se arregla algo, `npm run lint` falla con "suppressions left that do
+  not occur anymore". Hay que ejecutar
+  `npx eslint . --ext ts,tsx --prune-suppressions` y añadir
+  `eslint-suppressions.json` al mismo commit.
 
 **Comprobador de claves i18n** (`scripts/check-i18n-keys.js`): busca todas
 las llamadas `t('clave')` de `src/` y falla si la clave no existe en `es` o
