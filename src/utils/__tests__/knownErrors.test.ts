@@ -20,7 +20,7 @@ describe('matchKnownError', () => {
   it('asks to repair after an update that did not finish', () => {
     const e = matchKnownError('Error: UPDATE_INCOMPLETE: the last update of this modpack did not finish');
     expect(e?.id).toBe('update_incomplete');
-    expect(e?.es.solution).toContain('Reparar');
+    expect(e?.es.solution).toContain('Reinstalar modpack');
   });
 
   it('matches CurseForge API batch failures', () => {
