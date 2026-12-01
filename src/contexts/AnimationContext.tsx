@@ -115,6 +115,10 @@ export function AnimationProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** Whether animations are on; true outside the provider (tests, isolated components) */
+export const useAnimationsEnabled = (): boolean =>
+  useContext(AnimationContext)?.animationsEnabled ?? true;
+
 export const useAnimation = () => {
   const context = useContext(AnimationContext);
   
