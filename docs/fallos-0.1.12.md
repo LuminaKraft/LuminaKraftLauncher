@@ -20,6 +20,16 @@ Menores: todos hechos (✅ abajo) salvo el orden de las líneas de consola, que 
 librería `event-emitter-rs` de Lyceris (un hilo por línea); ahora hay un solo listener en
 vez de dos.
 
+### Probado en la app de escritorio (2026-12-01)
+
+- ✅ Actualización sin terminar: no deja jugar y manda a «Reinstalar modpack» (antes decía Reparar, que solo arregla Minecraft: corregido).
+- ✅ Crash (Java cerrado a la fuerza): diálogo con código de salida, sin culpar a un `latest.log` viejo.
+- ✅ Detener mientras arranca: el juego no se abre y la tarjeta vuelve a «Jugar» sin error.
+- ✅ Carpeta de datos: rechaza una carpeta con datos de otro launcher sin quedarse bloqueado; con la carpeta guardada desaparecida usa la de por defecto y avisa.
+- ✅ Importar el mismo `.mrpack` dos veces: el botón queda bloqueado mientras importa y el modpack sale una sola vez.
+- ✅ Discord: «Jugando a…», se quita al apagarlo jugando y no vuelve a «En el menú» al cerrar el juego.
+- Sin probar: mover la carpeta de datos de verdad (copiaría los datos reales) y el nonce del login.
+
 ## 🔴 Urgente: puede afectar ya a quien pruebe la beta
 
 | # | Fallo | Dónde | Escenario | Arreglo | |
