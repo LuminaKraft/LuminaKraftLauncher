@@ -1362,6 +1362,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
             await launcherService.launchModpack(modpackId);
           } catch (err: any) {
             console.error(`Failed to launch modpack ${modpackId}:`, err);
+            // The game never started: drop all its listeners, or the next launch that
+            // works fires them twice (playtime counted twice, two tray hides)
+            if (unlistenStart) unlistenStart();
+            if (unlistenExit) unlistenExit();
             if (unlistenJvmFallback) unlistenJvmFallback();
 
             // A newer version was published: go back to 'outdated' so the button offers Update
