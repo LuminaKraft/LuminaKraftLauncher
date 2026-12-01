@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Download, FolderOpen, Loader } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
@@ -14,6 +13,7 @@ import ModpackCard from './ModpackCard';
 import ModpackDetailsRefactored from './ModpackDetailsRefactored';
 import { useLauncher } from '../../contexts/LauncherContext';
 import { LegacyConfirmDialog as ConfirmDialog } from '../Common/ConfirmDialog';
+import { Modal } from '../Common/Modal';
 import LauncherService from '../../services/launcherService';
 import type { Modpack } from '../../types/launcher';
 
@@ -998,20 +998,20 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       />
 
       {/* Validation Progress Modal - only show during validation, not during import */}
-      {showValidationProgress && createPortal(
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[9998]">
-          <div className="bg-gradient-to-b from-gray-800 to-gray-900 rounded-lg shadow-2xl p-8 flex flex-col items-center gap-4 w-full max-w-sm">
-            <Loader className="w-12 h-12 text-blue-400 animate-spin" />
-            <h2 className="text-xl font-semibold text-white text-center">
-              {t('myModpacks.validating')}
-            </h2>
-            <p className="text-sm text-gray-400 text-center">
-              {t('myModpacks.validatingDescription')}
-            </p>
-          </div>
-        </div>,
-        document.body
-      )}
+      <Modal
+        open={showValidationProgress}
+        onClose={() => {}}
+        dismiss="none"
+        title={t('myModpacks.validating')}
+        size="sm"
+      >
+        <div className="flex flex-col items-center gap-4 pt-2">
+          <Loader className="w-12 h-12 text-accent animate-spin" aria-hidden="true" />
+          <p className="text-sm text-fg-secondary text-center">
+            {t('myModpacks.validatingDescription')}
+          </p>
+        </div>
+      </Modal>
     </div>
   );
 }
