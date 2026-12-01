@@ -3,12 +3,13 @@ import { X, ExternalLink, AlertTriangle, Upload, CheckCircle } from 'lucide-reac
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
-import { createPortal } from 'react-dom';
 import { translateRejectedManualMods } from '../utils/backendMessages';
 import { supabase } from '../services/supabaseClient';
 import AuthService from '../services/authService';
 import { appDataDir, join } from '@tauri-apps/api/path';
 import { writeFile, mkdir, exists } from '@tauri-apps/plugin-fs';
+import { Modal } from './Common/Modal';
+import { Button } from './Common/Button';
 
 
 interface FailedMod {
@@ -221,45 +222,44 @@ export const FailedModsDialog: React.FC<FailedModsDialogProps> = ({
     }
   };
 
-  if (!isOpen) return null;
-
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-2xl w-full max-h-[80vh] overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-700">
-          <div className="flex items-center space-x-3">
-            <AlertTriangle className="w-6 h-6 text-yellow-500" />
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-              {t('failedMods.title')}
-            </h3>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Content */}
-        <div className="p-6">
-          <p className="text-gray-600 dark:text-gray-300 mb-4">
+  return (
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      dismiss="none"
+      title={t('failedMods.title')}
+      size="lg"
+      footer={
+        <>
+          <Button type="button" variant="secondary" onClick={onClose}>
+            {uploadedFiles.size > 0 ? 'Skip Installation' : t('failedMods.close')}
+          </Button>
+          {uploadedFiles.size > 0 && modpackId && (
+            <Button type="button" onClick={handleInstallUploadedMods}>
+              Install & Close ({uploadedFiles.size} file{uploadedFiles.size > 1 ? 's' : ''})
+            </Button>
+          )}
+        </>
+      }
+    >
+        <div>
+          <p className="flex items-start gap-2 text-fg-secondary mb-4">
+            <AlertTriangle className="w-5 h-5 mt-0.5 shrink-0 text-warning" aria-hidden="true" />
             {t('failedMods.description')}
           </p>
 
           {loading && (
             <div className="flex items-center justify-center py-8">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
-              <span className="ml-2 text-gray-600 dark:text-gray-300">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-accent" aria-hidden="true"></div>
+              <span className="ml-2 text-fg-secondary">
                 {t('failedMods.loading')}
               </span>
             </div>
           )}
 
           {error && (
-            <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 mb-4">
-              <p className="text-red-600 dark:text-red-400">{error}</p>
+            <div role="alert" className="bg-danger-solid/10 border border-danger-solid/30 rounded-lg p-4 mb-4">
+              <p className="text-danger">{error}</p>
             </div>
           )}
 
@@ -272,19 +272,19 @@ export const FailedModsDialog: React.FC<FailedModsDialogProps> = ({
                   onDragLeave={handleDragLeave}
                   onDrop={handleDrop}
                   className={`mb-4 border-2 border-dashed rounded-lg p-4 text-center transition-all ${isDragging
-                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                    : 'border-gray-300 dark:border-gray-600 hover:border-blue-400 dark:hover:border-blue-500'
+                    ? 'border-lumina-500 bg-lumina-500/10'
+                    : 'border-line-strong hover:border-lumina-500/60'
                     }`}
                 >
                   <div className="flex flex-col items-center gap-2">
-                    <Upload className="w-8 h-8 text-gray-400" />
-                    <p className="text-sm font-medium text-gray-900 dark:text-white">
+                    <Upload className="w-8 h-8 text-fg-muted" aria-hidden="true" />
+                    <p className="text-sm font-medium text-fg">
                       Drop all files here or click to browse
                     </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-500">
+                    <p className="text-xs text-fg-muted">
                       Files will be automatically matched by name ({failedMods.length - uploadedFiles.size} remaining)
                     </p>
-                    <label className="mt-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded-lg transition-colors cursor-pointer">
+                    <label className="mt-2 px-4 py-2 bg-primary hover:bg-primary-hover text-fg text-sm rounded-lg transition-colors cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-focus">
                       Select Multiple Files
                       <input
                         type="file"
@@ -313,31 +313,31 @@ export const FailedModsDialog: React.FC<FailedModsDialogProps> = ({
                     <div
                       key={index}
                       className={`p-3 rounded-lg border ${isResolved
-                        ? 'bg-green-50 dark:bg-green-900/10 border-green-200 dark:border-green-800'
-                        : 'bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600'
+                        ? 'bg-success-solid/10 border-success-solid/30'
+                        : 'bg-surface-raised border-line'
                         }`}
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex-1">
                           <div className="flex items-center gap-2 mb-1">
                             {isResolved && (
-                              <CheckCircle className="w-4 h-4 text-green-600 dark:text-green-400 flex-shrink-0" />
+                              <CheckCircle className="w-4 h-4 text-success flex-shrink-0" aria-hidden="true" />
                             )}
-                            <div className="font-medium text-gray-900 dark:text-white">
+                            <div className="font-medium text-fg">
                               {modInfo ? modInfo.name : `Mod ID: ${failedMod.projectId}`}
                             </div>
                           </div>
                           {failedMod.fileName && (
-                            <div className="text-sm text-gray-500 dark:text-gray-400">
+                            <div className="text-sm text-fg-secondary">
                               {t('failedMods.fileName')} {failedMod.fileName}
                             </div>
                           )}
                           {uploadedFile && (
-                            <div className="text-xs text-green-600 dark:text-green-400 mt-1">
+                            <div className="text-xs text-success mt-1">
                               Uploaded: {uploadedFile.name}
                             </div>
                           )}
-                          <div className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+                          <div className="text-xs text-fg-secondary mt-1">
                             ID: {failedMod.projectId} | File ID: {failedMod.fileId}
                           </div>
                         </div>
@@ -345,14 +345,15 @@ export const FailedModsDialog: React.FC<FailedModsDialogProps> = ({
                           {!uploadedFile && (
                             <>
                               <button
+                                type="button"
                                 onClick={() => modInfo && handleModClick(modInfo, failedMod.fileId)}
-                                className="flex items-center gap-1 px-2 py-1 text-xs bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors"
+                                className="flex items-center gap-1 px-2 py-1 text-xs bg-primary hover:bg-primary-hover text-fg rounded transition-colors"
                               >
-                                <ExternalLink className="w-3 h-3" />
+                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
                                 Download
                               </button>
-                              <label className="flex items-center gap-1 px-2 py-1 text-xs bg-green-600 hover:bg-green-700 text-white rounded transition-colors cursor-pointer">
-                                <Upload className="w-3 h-3" />
+                              <label className="flex items-center gap-1 px-2 py-1 text-xs bg-success-solid hover:brightness-110 text-fg rounded transition cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-focus">
+                                <Upload className="w-3 h-3" aria-hidden="true" />
                                 Upload
                                 <input
                                   type="file"
@@ -371,10 +372,11 @@ export const FailedModsDialog: React.FC<FailedModsDialogProps> = ({
                           )}
                           {uploadedFile && (
                             <button
+                              type="button"
                               onClick={() => handleRemoveFile(failedMod.projectId)}
-                              className="flex items-center gap-1 px-2 py-1 text-xs bg-red-600 hover:bg-red-700 text-white rounded transition-colors"
+                              className="flex items-center gap-1 px-2 py-1 text-xs bg-danger-solid hover:bg-danger-solid-hover text-fg rounded transition-colors"
                             >
-                              <X className="w-3 h-3" />
+                              <X className="w-3 h-3" aria-hidden="true" />
                               Remove
                             </button>
                           )}
@@ -386,8 +388,8 @@ export const FailedModsDialog: React.FC<FailedModsDialogProps> = ({
               </div>
 
               {uploadedFiles.size > 0 && modpackId && (
-                <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
-                  <p className="text-sm text-blue-800 dark:text-blue-200">
+                <div className="bg-lumina-500/10 border border-lumina-500/30 rounded-lg p-4">
+                  <p className="text-sm text-fg-secondary">
                     {uploadedFiles.size} file(s) ready to install. Click "Install & Close" to add them to your modpack instance.
                   </p>
                 </div>
@@ -395,26 +397,6 @@ export const FailedModsDialog: React.FC<FailedModsDialogProps> = ({
             </>
           )}
         </div>
-
-        {/* Footer */}
-        <div className="flex justify-end gap-3 p-6 border-t border-gray-200 dark:border-gray-700">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 bg-gray-500 hover:bg-gray-600 text-white rounded-lg transition-colors"
-          >
-            {uploadedFiles.size > 0 ? 'Skip Installation' : t('failedMods.close')}
-          </button>
-          {uploadedFiles.size > 0 && modpackId && (
-            <button
-              onClick={handleInstallUploadedMods}
-              className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors"
-            >
-              Install & Close ({uploadedFiles.size} file{uploadedFiles.size > 1 ? 's' : ''})
-            </button>
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body
+    </Modal>
   );
 }; 
