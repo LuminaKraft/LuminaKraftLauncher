@@ -68,6 +68,9 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               tag_name: `v${version}`,
+              // The tag was deleted above: recreate it on the commit being built, not on
+              // whatever the default branch points to now
+              target_commitish: context.sha,
               name: `LuminaKraft Launcher v${version}`,
               body: process.env.RELEASE_DESCRIPTION,
               draft: true,
