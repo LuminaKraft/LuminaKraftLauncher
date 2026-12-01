@@ -1427,6 +1427,22 @@ fn handle_progress_message(
         return (preserved_general, detail_msg);
     }
     
+    // Modpack ZIP in progress: "<done bytes>|<total bytes or 0>|<bytes per second>"
+    if let Some(rest) = message.strip_prefix("progress.downloadingModpackBytes|") {
+        let numbers: Vec<u64> = rest.split('|').filter_map(|part| part.parse().ok()).collect();
+        if let [done, total, speed] = numbers[..] {
+            let general_msg = "progress.downloadingModpackFiles".to_string();
+            let detail_msg = utils::downloader::format_transfer(done, (total > 0).then_some(total), speed);
+            if let Ok(mut last) = last_general_message.lock() {
+                *last = general_msg.clone();
+            }
+            if let Ok(mut last) = last_detail_message.lock() {
+                *last = detail_msg.clone();
+            }
+            return (general_msg, detail_msg);
+        }
+    }
+
     // Handle modpack downloads
     if message.starts_with("downloading_modpack:") {
         let parts: Vec<&str> = message.split(':').collect();
@@ -1900,6 +1916,29 @@ fn log_panics_with_time() {
 #[cfg(test)]
 mod tests {
     use super::validate_modpack_id;
+
+    #[test]
+    fn modpack_download_progress_shows_megabytes_and_speed_without_translation() {
+        use std::sync::{Arc, Mutex};
+        let detail = Arc::new(Mutex::new(String::new()));
+        let general = Arc::new(Mutex::new("progress.installing".to_string()));
+        let mb = 1024 * 1024u64;
+
+        let (general_msg, detail_msg) = super::handle_progress_message(
+            &format!("progress.downloadingModpackBytes|{}|{}|{}", 12 * mb, 48 * mb, 2 * mb),
+            "downloading_modpack",
+            &detail,
+            &general,
+        );
+
+        assert_eq!(general_msg, "progress.downloadingModpackFiles");
+        assert_eq!(detail_msg, "12.0 / 48.0 MB · 2.0 MB/s");
+        assert_eq!(*detail.lock().unwrap(), detail_msg, "later steps without a detail keep showing it");
+
+        // A garbled message must not panic or invent numbers
+        let (g, _) = super::handle_progress_message("progress.downloadingModpackBytes|abc", "x", &detail, &general);
+        assert_ne!(g, "progress.downloadingModpackFiles");
+    }
 
     #[test]
     fn exit_log_tells_a_closed_window_from_an_app_exit() {

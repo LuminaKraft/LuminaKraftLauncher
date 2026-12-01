@@ -164,8 +164,21 @@ fn client() -> Result<Client> {
     build_client()
 }
 
+/// Callback with (bytes so far, total if known)
+pub type TransferCallback<'a> = &'a (dyn Fn(u64, Option<u64>) + Send + Sync);
+
+/// What a download reports to its caller
+#[derive(Clone, Copy, Default)]
+struct Hooks<'a> {
+    /// Bytes arrived (keeps the inactivity budget alive)
+    activity: Option<&'a Activity>,
+    /// Bytes so far, for a progress bar
+    progress: Option<TransferCallback<'a>>,
+}
+
 /// Stream a response body into `path` (appending when resuming), returning the bytes written
-async fn write_stream_to(response: reqwest::Response, path: &Path, append: bool, activity: Option<&Activity>) -> Result<u64> {
+/// `base` is what the file already holds when appending, so the progress counts it too
+async fn write_stream_to(response: reqwest::Response, path: &Path, append: bool, hooks: Hooks<'_>, base: u64, total: Option<u64>) -> Result<u64> {
     let mut file = if append {
         tokio::fs::OpenOptions::new().append(true).open(path).await?
     } else {
@@ -177,8 +190,11 @@ async fn write_stream_to(response: reqwest::Response, path: &Path, append: bool,
         let chunk = chunk.map_err(|e| anyhow!("Failed to read chunk: {}", super::net::error_chain(&e)))?;
         file.write_all(&chunk).await?;
         written += chunk.len() as u64;
-        if let Some(activity) = activity {
+        if let Some(activity) = hooks.activity {
             activity.touch();
+        }
+        if let Some(progress) = hooks.progress {
+            progress(base + written, total);
         }
     }
     file.flush().await?;
@@ -231,7 +247,7 @@ fn is_transient_status(status: StatusCode) -> bool {
 }
 
 /// Download one URL into `part`, resuming what is already there, with growing waits
-async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, activity: Option<&Activity>) -> Result<(), Failure> {
+async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, hooks: Hooks<'_>) -> Result<(), Failure> {
     let mut attempt = 0;
     loop {
         let existing = tokio::fs::metadata(part).await.map(|m| m.len()).unwrap_or(0);
@@ -275,7 +291,10 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, a
                     response.content_length()
                 };
 
-                match write_stream_to(response, part, resuming, activity).await {
+                if let Some(progress) = hooks.progress {
+                    progress(start, expected_total);
+                }
+                match write_stream_to(response, part, resuming, hooks, start, expected_total).await {
                     Ok(written) => {
                         let total = start + written;
                         match expected_total {
@@ -324,7 +343,7 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, a
 /// With `keep_partial` the .part survives a final failure so a later call can resume it
 /// (used for the big modpack ZIP, whose caller retries and cleans it up).
 pub async fn download_file_from(urls: &[String], output_path: &Path, keep_partial: bool) -> Result<()> {
-    download_file_from_client(&client()?, urls, output_path, keep_partial, None).await
+    download_file_from_client(&client()?, urls, output_path, keep_partial, Hooks::default()).await
 }
 
 /// Like `download_file_from`, but gives up (deleting the `.part`) when `activity` shows no
@@ -332,7 +351,8 @@ pub async fn download_file_from(urls: &[String], output_path: &Path, keep_partia
 /// hash re-downloads, waits) so the whole thing is bounded, not each round on its own.
 pub async fn download_file_budgeted(urls: &[String], output_path: &Path, activity: &Activity) -> Result<()> {
     let client = client()?;
-    let download = download_file_from_client(&client, urls, output_path, false, Some(activity));
+    let hooks = Hooks { activity: Some(activity), progress: None };
+    let download = download_file_from_client(&client, urls, output_path, false, hooks);
     tokio::pin!(download);
     loop {
         tokio::select! {
@@ -358,7 +378,7 @@ async fn download_file_from_client(
     urls: &[String],
     output_path: &Path,
     keep_partial: bool,
-    activity: Option<&Activity>,
+    hooks: Hooks<'_>,
 ) -> Result<()> {
     let urls: Vec<&String> = urls.iter().filter(|u| !u.is_empty()).collect();
     if urls.is_empty() {
@@ -376,7 +396,7 @@ async fn download_file_from_client(
             // A different server may not have the same partial bytes
             let _ = tokio::fs::remove_file(&part).await;
         }
-        match download_from(client, url, output_path, &part, activity).await {
+        match download_from(client, url, output_path, &part, hooks).await {
             Ok(()) => return Ok(()),
             // Another mirror won't fix a full disk
             Err(Failure::Disk(reason)) => {
@@ -396,6 +416,76 @@ async fn download_file_from_client(
         Some(Failure::Disk(reason)) => anyhow!("DISK_WRITE_ERROR: could not save {}: {}", output_path.display(), reason),
         None => anyhow!("Download failed"),
     })
+}
+
+/// One reading of a transfer, ready to show
+pub struct TransferSnapshot {
+    pub done: u64,
+    pub total: Option<u64>,
+    pub bytes_per_s: u64,
+}
+
+/// Turns the stream of "bytes so far" into something fit for a progress bar: at most four
+/// readings a second, with the speed measured over the last second or so (not the whole
+/// download, which would hide a connection that just got slower).
+pub struct TransferProgress {
+    state: std::sync::Mutex<TransferState>,
+}
+
+struct TransferState {
+    window_start: Option<(std::time::Instant, u64)>,
+    last_emit: Option<std::time::Instant>,
+    speed: f64,
+}
+
+impl Default for TransferProgress {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TransferProgress {
+    const MIN_INTERVAL: Duration = Duration::from_millis(250);
+    const SPEED_WINDOW: Duration = Duration::from_secs(1);
+
+    pub fn new() -> Self {
+        Self { state: std::sync::Mutex::new(TransferState { window_start: None, last_emit: None, speed: 0.0 }) }
+    }
+
+    /// Feed a reading; `Some` when it is time to show one
+    pub fn sample(&self, done: u64, total: Option<u64>) -> Option<TransferSnapshot> {
+        self.sample_at(std::time::Instant::now(), done, total)
+    }
+
+    fn sample_at(&self, now: std::time::Instant, done: u64, total: Option<u64>) -> Option<TransferSnapshot> {
+        let mut state = self.state.lock().ok()?;
+        let (window_time, window_bytes) = *state.window_start.get_or_insert((now, done));
+        let elapsed = now.saturating_duration_since(window_time);
+        if elapsed >= Self::SPEED_WINDOW {
+            // A restart from zero (the server ignored Range) must not give a negative speed
+            state.speed = done.saturating_sub(window_bytes) as f64 / elapsed.as_secs_f64();
+            state.window_start = Some((now, done));
+        }
+        let due = state.last_emit.is_none_or(|last| now.saturating_duration_since(last) >= Self::MIN_INTERVAL);
+        if !due {
+            return None;
+        }
+        state.last_emit = Some(now);
+        Some(TransferSnapshot { done, total, bytes_per_s: state.speed as u64 })
+    }
+}
+
+/// "12.3 / 45.6 MB · 2.1 MB/s": numbers and units only, so it reads the same in any language
+pub fn format_transfer(done: u64, total: Option<u64>, bytes_per_s: u64) -> String {
+    const MB: f64 = 1024.0 * 1024.0;
+    let mut text = match total {
+        Some(total) if total > 0 => format!("{:.1} / {:.1} MB", done as f64 / MB, total as f64 / MB),
+        _ => format!("{:.1} MB", done as f64 / MB),
+    };
+    if bytes_per_s > 0 {
+        text.push_str(&format!(" · {:.1} MB/s", bytes_per_s as f64 / MB));
+    }
+    text
 }
 
 /// A file to try one more time at the end
@@ -446,12 +536,14 @@ pub async fn download_file(url: &str, output_path: &Path) -> Result<()> {
     download_file_from(&mirrors_for(url), output_path, false).await
 }
 
-/// Like download_file, but keeps the partial file on failure so the next call resumes it
-pub async fn download_file_resumable(url: &str, output_path: &Path) -> Result<()> {
+/// Downloads keeping the partial file on failure (so the next call resumes it), reporting (bytes so far, total) as data arrives. A resumed
+/// download starts counting from what is already on disk.
+pub async fn download_file_resumable_with_progress(url: &str, output_path: &Path, on_progress: TransferCallback<'_>) -> Result<()> {
     if url.is_empty() {
         return Err(anyhow!("Empty download URL"));
     }
-    download_file_from(&mirrors_for(url), output_path, true).await
+    let hooks = Hooks { activity: None, progress: Some(on_progress) };
+    download_file_from_client(&client()?, &mirrors_for(url), output_path, true, hooks).await
 }
 
 #[cfg(test)]
@@ -565,7 +657,7 @@ mod tests {
         let (url, _) = serve(vec![(100, b"short".to_vec())]).await;
         let target = temp_target("keep");
 
-        assert!(download_file_resumable(&url, &target).await.is_err());
+        assert!(download_file_resumable_with_progress(&url, &target, &|_, _| {}).await.is_err());
         assert!(part_path_for(&target).exists());
         assert!(!target.exists());
         cleanup(&target);
@@ -649,7 +741,7 @@ mod tests {
 
         for i in 0..6 {
             let url = vec![server.url(&format!("/mod-{}.jar", i))];
-            download_file_from_client(&client, &url, &folder.join(format!("mod-{}.jar", i)), false, None).await.unwrap();
+            download_file_from_client(&client, &url, &folder.join(format!("mod-{}.jar", i)), false, Hooks::default()).await.unwrap();
         }
 
         assert_eq!(server.requests(), 6);
@@ -754,6 +846,60 @@ mod tests {
         assert!(recovered.is_empty());
         assert!(!folder.join("a.jar").exists());
         cleanup(&target);
+    }
+
+    #[tokio::test]
+    async fn progress_counts_up_to_the_total_and_includes_a_resumed_part() {
+        let body: Vec<u8> = (0..200u8).collect();
+        let server = spawn({
+            let body = body.clone();
+            move |req| match req.range_start() {
+                Some(start) => Response::Partial { body: body.clone(), start },
+                None => Response::Ok(body.clone()),
+            }
+        })
+        .await;
+        let target = temp_target("progress");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(part_path_for(&target), &body[..60]).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::<(u64, Option<u64>)>::new()));
+        let record = {
+            let seen = seen.clone();
+            move |done: u64, total: Option<u64>| seen.lock().unwrap().push((done, total))
+        };
+
+        download_file_resumable_with_progress(&server.url("/pack.zip"), &target, &record).await.unwrap();
+
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen.first(), Some(&(60, Some(200))), "it starts from the bytes already on disk, not from 0");
+        assert_eq!(seen.last(), Some(&(200, Some(200))));
+        assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "bytes only go up: {:?}", seen);
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        cleanup(&target);
+    }
+
+    #[test]
+    fn transfer_readings_are_limited_to_four_a_second_with_a_recent_speed() {
+        let meter = TransferProgress::new();
+        let t0 = std::time::Instant::now();
+        let mb = 1024 * 1024u64;
+        assert!(meter.sample_at(t0, 0, Some(100 * mb)).is_some(), "the first reading is shown right away");
+        assert!(meter.sample_at(t0 + Duration::from_millis(100), mb, Some(100 * mb)).is_none());
+        assert!(meter.sample_at(t0 + Duration::from_millis(300), 2 * mb, Some(100 * mb)).is_some());
+        // After a second the speed is measured: 4 MB in 1 s
+        let shown = meter.sample_at(t0 + Duration::from_millis(1100), 4 * mb, Some(100 * mb)).unwrap();
+        assert!(shown.bytes_per_s > 3 * mb && shown.bytes_per_s < 5 * mb, "{}", shown.bytes_per_s);
+        // A restart from zero never gives a negative or huge speed
+        let after_restart = meter.sample_at(t0 + Duration::from_millis(2300), 0, Some(100 * mb)).unwrap();
+        assert_eq!(after_restart.bytes_per_s, 0);
+    }
+
+    #[test]
+    fn transfers_are_shown_in_megabytes() {
+        let mb = 1024 * 1024u64;
+        assert_eq!(format_transfer(12 * mb + mb / 4, Some(45 * mb), 2 * mb), "12.2 / 45.0 MB · 2.0 MB/s");
+        assert_eq!(format_transfer(5 * mb, None, 0), "5.0 MB");
+        assert_eq!(format_transfer(0, Some(0), 0), "0.0 MB");
     }
 
     #[tokio::test]

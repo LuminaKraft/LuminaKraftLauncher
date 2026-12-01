@@ -459,16 +459,34 @@ where
                      // No, let's simple logic:
                      emit_progress(
                         format!("progress.retryingDownload|{}/{}", failed_attempts + 1, max_download_retries),
-                        75.0,
+                        72.0,
                         "retrying_download".to_string()
                     );
                 } else {
-                    emit_progress("progress.downloadingModpackFiles".to_string(), 75.0, "downloading_modpack".to_string());
+                    emit_progress("progress.downloadingModpackFiles".to_string(), 72.0, "downloading_modpack".to_string());
                 }
                 
                 // Attempt download
-                // Resumable: a cut connection continues the ZIP instead of starting over
-                match crate::utils::downloader::download_file_resumable(&modpack.url_modpack_zip, &temp_zip_path).await {
+                // Resumable: a cut connection continues the ZIP instead of starting over.
+                // The bar moves with the bytes (72-78 %: 70 is "installing", 78 "verifying").
+                let report = {
+                    let meter = crate::utils::downloader::TransferProgress::new();
+                    let emit_progress = emit_progress.clone();
+                    move |done: u64, total: Option<u64>| {
+                        if let Some(shot) = meter.sample(done, total) {
+                            let percentage = match shot.total {
+                                Some(total) if total > 0 => 72.0 + 6.0 * (shot.done.min(total) as f32 / total as f32),
+                                _ => 75.0,
+                            };
+                            emit_progress(
+                                format!("progress.downloadingModpackBytes|{}|{}|{}", shot.done, shot.total.unwrap_or(0), shot.bytes_per_s),
+                                percentage,
+                                "downloading_modpack".to_string(),
+                            );
+                        }
+                    }
+                };
+                match crate::utils::downloader::download_file_resumable_with_progress(&modpack.url_modpack_zip, &temp_zip_path, &report).await {
                     Ok(()) => {
                         // Verify ZIP SHA256 if expected hash is provided
                         if let Some(expected_sha256) = &modpack.file_sha256 {
