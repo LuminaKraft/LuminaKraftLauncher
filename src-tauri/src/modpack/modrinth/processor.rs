@@ -1,5 +1,5 @@
 use anyhow::{Result, anyhow};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::fs;
 use std::collections::HashSet;
 use super::manifest::{read_manifest, get_modloader_info, process_overrides, get_override_relative_paths, get_minecraft_version};
@@ -13,8 +13,9 @@ use crate::modpack::extraction::extract_zip;
 /// allow_custom_resourcepacks: Whether to preserve user-added resourcepacks (default true)
 /// old_installed_files: Files from previous version's integrity.file_hashes (for update comparison)
 /// is_legacy_instance: If true, perform aggressive disk cleanup
+#[allow(clippy::too_many_arguments)]
 pub async fn process_modrinth_modpack_with_failed_tracking<F>(
-    modpack_zip_path: &PathBuf,
+    modpack_zip_path: &Path,
     instance_dir: &PathBuf,
     emit_progress: F,
     category: Option<&str>,
@@ -56,14 +57,14 @@ where
         .map_err(|e| anyhow!("Failed to create temp directory {}: {}", temp_dir.display(), e))?;
     
     emit_progress(
-        "Extrayendo archivos del modpack".to_string(),
+        "progress.extractingModpack".to_string(),
         5.0,
         "extracting_modpack".to_string()
     );
     
     // Extract ZIP to temp directory in a blocking task to avoid starving tokio runtime
     {
-        let zip_path = modpack_zip_path.clone();
+        let zip_path = modpack_zip_path.to_path_buf();
         let dest = temp_dir.clone();
         tokio::task::spawn_blocking(move || extract_zip(&zip_path, &dest))
             .await
@@ -71,7 +72,7 @@ where
     }
     
     emit_progress(
-        "Leyendo información del modpack Modrinth".to_string(),
+        "progress.readingManifest".to_string(),
         10.0,
         "reading_manifest".to_string()
     );
@@ -180,7 +181,11 @@ where
         97.0,
         "finalizing".to_string()
     );
-    fs::remove_dir_all(&temp_dir)?;
+    // Not fatal: an antivirus/indexer lock here used to fail the whole install at 97%
+    // after all the work was done. Leftover temp_extract_* folders are swept on the next run.
+    if let Err(e) = fs::remove_dir_all(&temp_dir) {
+        eprintln!("⚠️ Could not remove temp folder {}: {}", temp_dir.display(), e);
+    }
     
     // Get modloader info
     let (modloader, modloader_version) = get_modloader_info(&manifest)?;
@@ -196,26 +201,19 @@ where
     );
 
     // Add files on disk in custom protected paths so they're tracked in integrity data
-    if let Some(ref paths) = custom_protected_paths {
-        for custom_path in paths {
-            let trimmed = custom_path.trim();
-            if trimmed.is_empty() || trimmed.contains("..") || trimmed.starts_with('/') || trimmed.starts_with('\\') {
-                continue;
-            }
-            let dir = instance_dir.join(trimmed);
-            if dir.exists() {
-                for entry in walkdir::WalkDir::new(&dir).into_iter().flatten() {
-                    let path = entry.path();
-                    if path.is_file() {
-                        if let Ok(rel) = path.strip_prefix(instance_dir) {
-                            all_new_expected.insert(rel.to_string_lossy().replace('\\', "/"));
-                        }
+    for protected in crate::modpack::integrity::sanitize_protected_paths(&custom_protected_paths) {
+        let dir = instance_dir.join(&protected);
+        if dir.exists() {
+            for entry in walkdir::WalkDir::new(&dir).into_iter().flatten() {
+                let path = entry.path();
+                if path.is_file() {
+                    if let Ok(rel) = path.strip_prefix(instance_dir) {
+                        all_new_expected.insert(rel.to_string_lossy().replace('\\', "/"));
                     }
                 }
             }
         }
     }
-
     Ok((modloader, modloader_version, minecraft_version, recommended_ram, failed_files, all_new_expected))
 }
 
@@ -238,23 +236,10 @@ fn cleanup_unauthorized_files(
     }
 
     // Clean custom protected paths
-    if let Some(paths) = custom_protected_paths {
-        for custom_path in paths {
-            let trimmed = custom_path.trim();
-            if trimmed.is_empty()
-                || trimmed.contains("..")
-                || trimmed.starts_with('/')
-                || trimmed.starts_with('\\')
-                || (trimmed.len() >= 2 && trimmed.chars().nth(1) == Some(':'))
-            {
-                println!("⚠️ [Modrinth] Skipping unsafe custom protected path: {}", trimmed);
-                continue;
-            }
-            println!("🛡️ [Modrinth] Cleaning custom protected path: {}", trimmed);
-            total_removed += cleanup_directory_by_path(instance_dir, trimmed, expected_files, "*", true);
-        }
+    for protected in crate::modpack::integrity::sanitize_protected_paths(custom_protected_paths) {
+        println!("🛡️ [Modrinth] Cleaning custom protected path: {}", protected);
+        total_removed += cleanup_directory_by_path(instance_dir, &protected, expected_files, "*", true);
     }
-    
     if total_removed > 0 {
         println!("🧹 [Modrinth] Anti-cheat cleaned up {} unauthorized file(s) total", total_removed);
     }
@@ -277,7 +262,6 @@ fn cleanup_directory_by_path(
     fn walk_cleanup(
         current_path: PathBuf, 
         base_dir: &PathBuf, 
-        prefix: &str,
         expected_files: &HashSet<String>,
         ext_filter: &str,
         recursive: bool,
@@ -287,7 +271,7 @@ fn cleanup_directory_by_path(
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.is_dir() && recursive {
-                    removed += walk_cleanup(path, base_dir, prefix, expected_files, ext_filter, recursive);
+                    removed += walk_cleanup(path, base_dir, expected_files, ext_filter, recursive);
                 } else if path.is_file() {
                     // Check extension if filter is not "*"
                     if ext_filter != "*" {
@@ -302,12 +286,11 @@ fn cleanup_directory_by_path(
 
                     if let Ok(relative) = path.strip_prefix(base_dir) {
                         let rel_path = relative.to_string_lossy().replace('\\', "/");
-                        if !expected_files.contains(&rel_path) {
-                            if fs::remove_file(&path).is_ok() {
+                        if !expected_files.contains(&rel_path)
+                            && fs::remove_file(&path).is_ok() {
                                 println!("🗑️ [Modrinth] Removed unauthorized file: {}", rel_path);
                                 removed += 1;
                             }
-                        }
                     }
                 }
             }
@@ -315,12 +298,12 @@ fn cleanup_directory_by_path(
         removed
     }
 
-    walk_cleanup(root_path.clone(), instance_dir, dir_name, expected_files, ext_filter, recursive)
+    walk_cleanup(root_path.clone(), instance_dir, expected_files, ext_filter, recursive)
 }
 
 
 
-fn cleanup_disk_vs_manifest(instance_dir: &PathBuf, new_expected_files: &HashSet<String>) -> usize {
+fn cleanup_disk_vs_manifest(instance_dir: &Path, new_expected_files: &HashSet<String>) -> usize {
     let mut removed = 0;
     
     // Clean mods directory
@@ -334,12 +317,11 @@ fn cleanup_disk_vs_manifest(instance_dir: &PathBuf, new_expected_files: &HashSet
                         if ext == "jar" {
                             if let Some(filename) = path.file_name().and_then(|n| n.to_str()) {
                                 let relative_path = format!("mods/{}", filename);
-                                if !new_expected_files.contains(&relative_path) {
-                                    if fs::remove_file(&path).is_ok() {
+                                if !new_expected_files.contains(&relative_path)
+                                    && fs::remove_file(&path).is_ok() {
                                         println!("🗑️ [Modrinth][Legacy] Removed: {}", relative_path);
                                         removed += 1;
                                     }
-                                }
                             }
                         }
                     }
@@ -359,12 +341,11 @@ fn cleanup_disk_vs_manifest(instance_dir: &PathBuf, new_expected_files: &HashSet
                         if ext == "zip" {
                             if let Some(filename) = path.file_name().and_then(|n| n.to_str()) {
                                 let relative_path = format!("resourcepacks/{}", filename);
-                                if !new_expected_files.contains(&relative_path) {
-                                    if fs::remove_file(&path).is_ok() {
+                                if !new_expected_files.contains(&relative_path)
+                                    && fs::remove_file(&path).is_ok() {
                                         println!("🗑️ [Modrinth][Legacy] Removed: {}", relative_path);
                                         removed += 1;
                                     }
-                                }
                             }
                         }
                     }
@@ -379,7 +360,7 @@ fn cleanup_disk_vs_manifest(instance_dir: &PathBuf, new_expected_files: &HashSet
 fn cleanup_old_vs_new(
     old_installed_files: &HashSet<String>,
     new_expected_files: &HashSet<String>,
-    instance_dir: &PathBuf
+    instance_dir: &Path
 ) -> usize {
     let mut removed = 0;
     
@@ -389,12 +370,11 @@ fn cleanup_old_vs_new(
         }
         
         let file_path = instance_dir.join(old_file);
-        if file_path.exists() {
-            if fs::remove_file(&file_path).is_ok() {
+        if file_path.exists()
+            && fs::remove_file(&file_path).is_ok() {
                 println!("🗑️ [Modrinth][Update] Removed: {}", old_file);
                 removed += 1;
             }
-        }
     }
     
     removed

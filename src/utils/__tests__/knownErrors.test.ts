@@ -1,9 +1,32 @@
 import { describe, it, expect } from 'vitest';
-import { matchKnownError } from '../knownErrors';
+import { matchKnownError, matchImportError } from '../knownErrors';
 
 describe('matchKnownError', () => {
   it('returns null for empty input', () => {
     expect(matchKnownError('')).toBeNull();
+  });
+
+  it('matches the game crash marker only exactly, not real error text', () => {
+    expect(matchKnownError('game_crashed')?.id).toBe('game_crashed');
+    expect(matchKnownError('the game_crashed while loading')?.id).not.toBe('game_crashed');
+  });
+
+  it('matches the outdated modpack error from the pre-launch check', () => {
+    const e = matchKnownError('MODPACK_OUTDATED: Modpack version does not match the server');
+    expect(e?.id).toBe('modpack_outdated');
+    expect(e?.canRetry).toBe(false);
+  });
+
+  it('matches CurseForge API batch failures', () => {
+    const e = matchKnownError('Failed to connect to CurseForge API after 3 attempts: timeout');
+    expect(e?.id).toBe('curseforge_api');
+    expect(e?.canRetry).toBe(true);
+  });
+
+  it('matches the expired Microsoft session error from launch', () => {
+    const e = matchKnownError('MICROSOFT_SESSION_EXPIRED: could not refresh Microsoft session: 400');
+    expect(e?.id).toBe('microsoft_session_expired');
+    expect(e?.canRetry).toBe(false);
   });
 
   it('matches eocd / corrupted zip patterns case-insensitively', () => {
@@ -31,5 +54,41 @@ describe('matchKnownError', () => {
 
   it('returns null for unknown errors', () => {
     expect(matchKnownError('completely unrelated bug 42')).toBeNull();
+  });
+
+  it('has a specific explanation for every crash cause the backend reports', () => {
+    for (const cause of ['out_of_memory', 'wrong_java', 'duplicate_mods', 'missing_dependency', 'mod_conflict', 'graphics_driver', 'corrupt_file']) {
+      expect(matchKnownError(`crash_cause:${cause}`)?.id).toBe(`crash_${cause}`);
+    }
+    // The generic crash entry is still matched only by its exact marker
+    expect(matchKnownError('crash_cause:out_of_memory')?.id).not.toBe('game_crashed');
+  });
+});
+
+describe('matchImportError', () => {
+  it('recognises a damaged ZIP picked by the player, without retry', () => {
+    const e = matchImportError('End of data reached (data length = 0, required = 4). Corrupted zip ?');
+    expect(e?.id).toBe('import_zip_corrupt');
+    expect(e?.canRetry).toBe(false);
+  });
+
+  it('recognises every JSZip message seen for broken or non-ZIP files', () => {
+    for (const message of [
+      "Corrupted zip: can't find end of central directory",
+      'End of data reached (data length = 0, asked index = 4). Corrupted zip ?',
+      "Can't find end of central directory : is this a zip file ? If it is, see https://stuk.github.io/jszip/documentation/howto/read_zip.html",
+      'Corrupted zip: missing 55960 bytes.',
+    ]) {
+      expect(matchImportError(message)?.id).toBe('import_zip_corrupt');
+    }
+  });
+
+  it('falls back to the general list for other errors', () => {
+    expect(matchImportError('game_crashed')?.id).toBe('game_crashed');
+    expect(matchImportError('')).toBeNull();
+  });
+
+  it('is never returned for install errors', () => {
+    expect(matchKnownError('End of data reached. Corrupted zip ?')?.id).not.toBe('import_zip_corrupt');
   });
 });

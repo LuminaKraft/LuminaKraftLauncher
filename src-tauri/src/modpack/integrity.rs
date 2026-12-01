@@ -6,7 +6,7 @@
 //! - Integrity checking before launching official/partner modpacks
 
 use anyhow::{Result, anyhow};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::collections::{HashMap, HashSet};
 use sha2::{Sha256, Digest};
 use hmac::{Hmac, Mac};
@@ -59,6 +59,8 @@ pub enum IntegrityIssue {
     MissingFile { path: String },
     /// HMAC signature is invalid (metadata was tampered)
     InvalidSignature,
+    /// Files could not be read (antivirus scan, file lock): not evidence of tampering
+    ReadError { message: String },
 }
 
 impl IntegrityResult {
@@ -93,8 +95,58 @@ pub fn hash_file(path: &PathBuf) -> Result<String> {
     Ok(hex::encode(result))
 }
 
+/// Folders the game or its mods write to while playing. Protecting them made the next
+/// launch fail as "modified file" for every player, so they are never protected.
+const RUNTIME_WRITTEN_DIRS: &[&str] = &[
+    "config", "saves", "logs", "crash-reports", "screenshots", "backups", "debug",
+    "downloads", "local", "journeymap", "xaeroworldmap", "xaerowaypoints", "xaerominimap",
+    "schematics", "shaderpacks", ".fabric", ".mixin.out", ".cache",
+    // Already handled by allow_custom_mods / allow_custom_resourcepacks
+    "mods", "resourcepacks",
+];
+
+/// Files the game rewrites (settings, server list, caches)
+const RUNTIME_WRITTEN_FILES: &[&str] = &[
+    "options.txt", "optionsof.txt", "optionsshaders.txt", "servers.dat", "servers.dat_old",
+    "usercache.json", "usernamecache.json", "realms_persistence.json",
+];
+
+/// Clean up the modpack's custom protected paths: normalise slashes, drop unsafe paths
+/// (absolute, `..`) and paths the game changes by itself (see RUNTIME_WRITTEN_DIRS).
+/// Every place that reads `custom_protected_paths` goes through this, so install,
+/// cleanup and verification always agree on what is protected.
+pub fn sanitize_protected_paths(paths: &Option<Vec<String>>) -> Vec<String> {
+    let mut result: Vec<String> = Vec::new();
+    for raw in paths.iter().flatten() {
+        let normalised = raw.trim().replace('\\', "/");
+        let cleaned = normalised.trim_start_matches("./").trim_end_matches('/');
+        if cleaned.is_empty()
+            || cleaned == "."
+            || cleaned.starts_with('/')
+            || cleaned.split('/').any(|part| part == ".." || part.is_empty())
+            || (cleaned.len() >= 2 && cleaned.as_bytes()[1] == b':')
+        {
+            println!("⚠️ Ignoring unsafe protected path: {}", raw);
+            continue;
+        }
+        let lower = cleaned.to_lowercase();
+        let first = lower.split('/').next().unwrap_or("");
+        let whole_runtime_dir = RUNTIME_WRITTEN_DIRS.contains(&lower.as_str());
+        let inside_runtime_dir = first != "config" && RUNTIME_WRITTEN_DIRS.contains(&first);
+        let file_name = lower.rsplit('/').next().unwrap_or("");
+        if whole_runtime_dir || inside_runtime_dir || RUNTIME_WRITTEN_FILES.contains(&file_name) {
+            println!("⚠️ Ignoring protected path the game changes while playing: {}", raw);
+            continue;
+        }
+        if !result.iter().any(|p| p == cleaned) {
+            result.push(cleaned.to_string());
+        }
+    }
+    result
+}
+
 /// Calculate hashes for all managed directories in an instance (Parallelized)
-pub fn calculate_instance_hashes(instance_dir: &PathBuf, custom_protected_paths: &Option<Vec<String>>) -> Result<HashMap<String, String>> {
+pub fn calculate_instance_hashes(instance_dir: &Path, custom_protected_paths: &Option<Vec<String>>) -> Result<HashMap<String, String>> {
     use rayon::prelude::*;
 
     let mut dir_list = Vec::new();
@@ -112,7 +164,9 @@ pub fn calculate_instance_hashes(instance_dir: &PathBuf, custom_protected_paths:
                 if path.is_file() {
                     let relative = path.strip_prefix(&root)
                         .map_err(|e| anyhow!("Prefix error: {}", e))?;
-                    let relative_str = format!("{}/{}", dir_name, relative.to_string_lossy());
+                    // Integrity keys always use '/': on Windows to_string_lossy() gives '\\',
+                    // which never matched the install-time keys and blocked every launch
+                    let relative_str = format!("{}/{}", dir_name, relative.to_string_lossy()).replace('\\', "/");
                     dir_list.push((path.to_path_buf(), relative_str));
                 }
             }
@@ -122,7 +176,7 @@ pub fn calculate_instance_hashes(instance_dir: &PathBuf, custom_protected_paths:
                 let path = entry.path();
                 if path.is_file() {
                     if let Some(filter) = ext_filter {
-                        if path.extension().and_then(|e| e.to_str()) != Some(filter) {
+                        if !path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(filter)) {
                             continue;
                         }
                     }
@@ -138,14 +192,8 @@ pub fn calculate_instance_hashes(instance_dir: &PathBuf, custom_protected_paths:
     collect_dir("mods", false, Some("jar"))?;
     collect_dir("resourcepacks", false, Some("zip"))?;
 
-    if let Some(paths) = custom_protected_paths {
-        for p in paths {
-            let trimmed = p.trim();
-            if trimmed.is_empty() || trimmed.contains("..") || trimmed.starts_with('/') || trimmed.starts_with('\\') {
-                continue;
-            }
-            collect_dir(trimmed, true, None)?;
-        }
+    for p in sanitize_protected_paths(custom_protected_paths) {
+        collect_dir(&p, true, None)?;
     }
 
     // Hash in parallel
@@ -195,7 +243,7 @@ pub fn verify_signature(hashes: &HashMap<String, String>, signature: &str) -> bo
 
 /// Create integrity data for an instance by scanning only managed files (Parallelized)
 pub fn create_integrity_data_from_list(
-    instance_dir: &PathBuf, 
+    instance_dir: &Path, 
     managed_files: &HashSet<String>,
     zip_sha256: Option<String>
 ) -> Result<IntegrityData> {
@@ -230,7 +278,7 @@ pub fn create_integrity_data_from_list(
 
 /// Create integrity data for an instance (Legacy - scans disk)
 pub fn create_integrity_data(
-    instance_dir: &PathBuf,
+    instance_dir: &Path,
     zip_sha256: Option<String>,
 ) -> Result<IntegrityData> {
     let file_hashes = calculate_instance_hashes(instance_dir, &None)?;
@@ -247,7 +295,7 @@ pub fn create_integrity_data(
 /// Verify integrity of an instance
 /// allow_custom_mods/resourcepacks: If true, don't report extra files as unauthorized
 pub fn verify_integrity(
-    instance_dir: &PathBuf,
+    instance_dir: &Path,
     integrity_data: &IntegrityData,
     allow_custom_mods: bool,
     allow_custom_resourcepacks: bool,
@@ -260,17 +308,30 @@ pub fn verify_integrity(
         return IntegrityResult::invalid(vec![IntegrityIssue::InvalidSignature]);
     }
     
-    // Calculate current hashes
+    // Calculate current hashes. A read failure is usually an antivirus scanning a jar:
+    // retry once, and never report it as tampering.
     let current_hashes = match calculate_instance_hashes(instance_dir, custom_protected_paths) {
         Ok(h) => h,
-        Err(e) => {
-            eprintln!("Failed to calculate current hashes: {}", e);
-            return IntegrityResult::invalid(vec![IntegrityIssue::InvalidSignature]);
+        Err(first) => {
+            eprintln!("Failed to calculate current hashes, retrying: {}", first);
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            match calculate_instance_hashes(instance_dir, custom_protected_paths) {
+                Ok(h) => h,
+                Err(e) => {
+                    eprintln!("Failed to calculate current hashes: {}", e);
+                    return IntegrityResult::invalid(vec![IntegrityIssue::ReadError { message: e.to_string() }]);
+                }
+            }
         }
     };
     
-    // Check for modified or missing files
+    // Check for modified or missing files (skipping the categories the player may change)
     for (path, expected_hash) in &integrity_data.file_hashes {
+        if (allow_custom_mods && path.starts_with("mods/"))
+            || (allow_custom_resourcepacks && path.starts_with("resourcepacks/"))
+        {
+            continue;
+        }
         match current_hashes.get(path) {
             Some(actual_hash) => {
                 if actual_hash != expected_hash {
@@ -288,17 +349,13 @@ pub fn verify_integrity(
     }
     
     // Check for unauthorized files (only if custom files are not allowed)
+    let protected = sanitize_protected_paths(custom_protected_paths);
     for path in current_hashes.keys() {
         if !integrity_data.file_hashes.contains_key(path) {
             // Determine if this is a mod, resourcepack, or custom protected path
             let is_mod = path.starts_with("mods/");
             let is_resourcepack = path.starts_with("resourcepacks/");
-            let is_custom_protected = custom_protected_paths.as_ref()
-                .map(|paths| paths.iter().any(|p| {
-                    let trimmed = p.trim();
-                    !trimmed.is_empty() && path.starts_with(&format!("{}/", trimmed))
-                }))
-                .unwrap_or(false);
+            let is_custom_protected = protected.iter().any(|p| path.starts_with(&format!("{}/", p)));
 
             let should_report = if is_mod {
                 !allow_custom_mods
@@ -323,10 +380,50 @@ pub fn verify_integrity(
     }
 }
 
+/// Format integrity issues for display
+pub fn format_issues(issues: &[IntegrityIssue]) -> Vec<String> {
+    issues.iter().map(|issue| {
+        match issue {
+            IntegrityIssue::ModifiedFile { path, expected, actual } => {
+                format!("Modified file: {} (expected: {}..., actual: {}...)", 
+                    path,
+                    &expected[..12.min(expected.len())],
+                    &actual[..12.min(actual.len())]
+                )
+            }
+            IntegrityIssue::UnauthorizedFile { path } => {
+                format!("Unauthorized file: {}", path)
+            }
+            IntegrityIssue::MissingFile { path } => {
+                format!("Missing file: {}", path)
+            }
+            IntegrityIssue::InvalidSignature => {
+                "Invalid integrity signature (possible tampering)".to_string()
+            }
+            IntegrityIssue::ReadError { message } => {
+                format!("Could not read some modpack files (an antivirus may be scanning them): {}", message)
+            }
+        }
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn protected_subfolder_keys_use_forward_slashes() {
+        let dir = std::env::temp_dir().join(format!("lk-integrity-test-{}", std::process::id()));
+        let nested = dir.join("kubejs").join("server_scripts");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("x.js"), b"// test").unwrap();
+
+        let hashes = calculate_instance_hashes(&dir, &Some(vec!["kubejs".to_string()])).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(hashes.contains_key("kubejs/server_scripts/x.js"), "keys: {:?}", hashes.keys());
+    }
 
     #[test]
     fn sign_hashes_is_deterministic_regardless_of_insertion_order() {
@@ -370,6 +467,47 @@ mod tests {
     }
 
     #[test]
+    fn protected_paths_skip_folders_the_game_writes_to() {
+        let paths = Some(vec![
+            "config".to_string(),
+            "saves/world".to_string(),
+            "Logs".to_string(),
+            "options.txt".to_string(),
+            "mods".to_string(),
+            "journeymap/data".to_string(),
+        ]);
+        assert!(sanitize_protected_paths(&paths).is_empty());
+    }
+
+    #[test]
+    fn protected_paths_keep_static_folders_and_normalise_them() {
+        let paths = Some(vec![
+            "kubejs\\server_scripts\\".to_string(),
+            "./defaultconfigs".to_string(),
+            "config/mymod.json".to_string(),
+            "kubejs/server_scripts".to_string(), // duplicate after normalising
+        ]);
+        assert_eq!(
+            sanitize_protected_paths(&paths),
+            vec!["kubejs/server_scripts", "defaultconfigs", "config/mymod.json"]
+        );
+    }
+
+    #[test]
+    fn protected_paths_reject_unsafe_paths() {
+        let paths = Some(vec![
+            "".to_string(),
+            ".".to_string(),
+            "../outside".to_string(),
+            "kubejs/../../x".to_string(),
+            "/etc".to_string(),
+            "C:\\Windows".to_string(),
+        ]);
+        assert!(sanitize_protected_paths(&paths).is_empty());
+        assert!(sanitize_protected_paths(&None).is_empty());
+    }
+
+    #[test]
     fn format_issues_produces_human_strings() {
         let issues = vec![
             IntegrityIssue::ModifiedFile {
@@ -388,28 +526,4 @@ mod tests {
         assert!(formatted[2].contains("mods/baz.jar"));
         assert!(formatted[3].to_lowercase().contains("integridad") || formatted[3].to_lowercase().contains("integrity"));
     }
-}
-
-/// Format integrity issues for display
-pub fn format_issues(issues: &[IntegrityIssue]) -> Vec<String> {
-    issues.iter().map(|issue| {
-        match issue {
-            IntegrityIssue::ModifiedFile { path, expected, actual } => {
-                format!("Archivo modificado: {} (esperado: {}..., actual: {}...)", 
-                    path,
-                    &expected[..12.min(expected.len())],
-                    &actual[..12.min(actual.len())]
-                )
-            }
-            IntegrityIssue::UnauthorizedFile { path } => {
-                format!("Archivo no autorizado: {}", path)
-            }
-            IntegrityIssue::MissingFile { path } => {
-                format!("Archivo faltante: {}", path)
-            }
-            IntegrityIssue::InvalidSignature => {
-                "Firma de integridad inválida (posible manipulación)".to_string()
-            }
-        }
-    }).collect()
 }

@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { MicrosoftAccount, DiscordAccount } from '../types/launcher';
 import { supabase, updateUser, type Tables } from './supabaseClient';
-import { listen } from '@tauri-apps/api/event';
+import { listen, type EventCallback, type UnlistenFn } from '@tauri-apps/api/event';
 
 // Cache TTL constants for auth-related data
 const AUTH_CACHE_TTL = {
@@ -19,6 +19,47 @@ class AuthService {
   // In-memory cache for auth data
   private cache: Map<string, AuthCacheEntry<unknown>> = new Map();
   private static instance: AuthService;
+  private oauthUnlisten: UnlistenFn | null = null;
+  private oauthListenerTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Like listen('oauth-callback'), but only one login waits for the browser at a time:
+   * starting a new login (or 10 minutes passing) drops the previous listener, so
+   * cancelled logins no longer pile up and fire together later.
+   */
+  private async listenOAuthCallback<T>(event: 'oauth-callback', handler: EventCallback<T>): Promise<UnlistenFn> {
+    this.stopOAuthListener();
+    const unlisten = await listen<T>(event, handler);
+    this.oauthUnlisten = unlisten;
+    this.oauthListenerTimer = setTimeout(() => this.stopOAuthListener(), 10 * 60 * 1000);
+    return () => {
+      if (this.oauthUnlisten === unlisten) {
+        this.stopOAuthListener();
+      } else {
+        unlisten();
+      }
+    };
+  }
+
+  private stopOAuthListener(): void {
+    if (this.oauthListenerTimer) clearTimeout(this.oauthListenerTimer);
+    this.oauthListenerTimer = null;
+    this.oauthUnlisten?.();
+    this.oauthUnlisten = null;
+  }
+
+  /** Wait (max 10 s) for the new session, so the UI doesn't show "signed out" right after logging in */
+  private async applyOAuthSession(access_token: string, refresh_token: string): Promise<void> {
+    const timeout = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('SetSession timeout')), 10000)
+    );
+    try {
+      const { error } = await Promise.race([supabase.auth.setSession({ access_token, refresh_token }), timeout]);
+      if (error) console.error('SetSession error:', error);
+    } catch (err) {
+      console.error('SetSession error:', err);
+    }
+  }
   private isSyncingDiscord: boolean = false; // Lock to prevent concurrent Discord data syncs
   private isSyncingRoles: boolean = false; // Lock to prevent concurrent Discord role syncs
 
@@ -209,7 +250,7 @@ class AuthService {
       const port = await invoke<number>('start_oauth_server');
 
       // 2. Set up event listener for oauth callback
-      const unlisten = await listen<{
+      const unlisten = await this.listenOAuthCallback<{
         access_token: string;
         refresh_token: string;
         provider_token?: string;
@@ -220,14 +261,9 @@ class AuthService {
           try {
             const { access_token, refresh_token, provider_token, provider_refresh_token } = event.payload;
 
-            // 3. Establish Supabase session with received tokens
-            // Don't await - let it process in background
-            supabase.auth.setSession({
-              access_token,
-              refresh_token
-            }).catch(err => {
-              console.error('SetSession error:', err);
-            });
+            // Wait for the session before updating the UI
+
+            await this.applyOAuthSession(access_token, refresh_token);
 
             // Focus the launcher window immediately
             try {
@@ -307,7 +343,7 @@ class AuthService {
       console.log(`OAuth server started on port ${port}`);
 
       // 2. Set up event listener for oauth callback
-      const unlisten = await listen<{
+      const unlisten = await this.listenOAuthCallback<{
         access_token: string;
         refresh_token: string;
         provider_token?: string;
@@ -523,7 +559,7 @@ class AuthService {
       const redirectUrl = `https://luminakraft.com/auth-callback?launcher=true&port=${port}`;
 
       // 2. Set up event listener for oauth callback
-      const unlisten = await listen<{
+      const unlisten = await this.listenOAuthCallback<{
         access_token: string;
         refresh_token: string;
         provider_token?: string;
@@ -534,13 +570,9 @@ class AuthService {
           try {
             const { access_token, refresh_token, provider_token, provider_refresh_token } = event.payload;
 
-            // Update session with new identity - don't await
-            supabase.auth.setSession({
-              access_token,
-              refresh_token
-            }).catch(err => {
-              console.error('SetSession error:', err);
-            });
+            // Wait for the session before updating the UI
+
+            await this.applyOAuthSession(access_token, refresh_token);
 
             // Focus the launcher window immediately
             try {
@@ -1190,7 +1222,7 @@ class AuthService {
       const redirectUrl = `https://luminakraft.com/auth-callback?launcher=true&port=${port}`;
 
       // 2. Set up event listener for oauth callback
-      const unlisten = await listen<{
+      const unlisten = await this.listenOAuthCallback<{
         access_token: string;
         refresh_token: string;
         provider_token?: string;
@@ -1201,13 +1233,9 @@ class AuthService {
           try {
             const { access_token, refresh_token } = event.payload;
 
-            // Update session with new identity - don't await
-            supabase.auth.setSession({
-              access_token,
-              refresh_token
-            }).catch(err => {
-              console.error('SetSession error:', err);
-            });
+            // Wait for the session before updating the UI
+
+            await this.applyOAuthSession(access_token, refresh_token);
 
             // Focus the launcher window immediately
             try {

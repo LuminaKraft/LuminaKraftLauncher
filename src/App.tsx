@@ -24,8 +24,18 @@ import { Toaster } from 'react-hot-toast';
 import { useTranslation, Trans } from 'react-i18next';
 import { UsernameRequiredDialog } from './components/UsernameRequiredDialog';
 import { LoadingModal } from './components/Common/LoadingModal';
+import { Modal } from './components/Common/Modal';
+import { Button } from './components/Common/Button';
+import { ErrorMessage } from './components/Common/ErrorMessage';
 import { SetupWizard } from './components/Onboarding/SetupWizard';
 import { OfflineBanner } from './components/Common/OfflineBanner';
+
+// Design tokens as CSS variables (defined in App.css) for libraries that need color strings.
+const tokens = {
+  surface: 'var(--lk-surface)',
+  success: 'var(--lk-success)',
+  danger: 'var(--lk-danger)',
+};
 
 function AppContent() {
   const [activeSection, setActiveSection] = useState('home');
@@ -322,19 +332,15 @@ function AppContent() {
   // Mostrar error crítico solo si no hay datos en absoluto
   if (error && !modpacksData && !isLoading) {
     return (
-      <div className="flex h-screen bg-dark-900 text-white">
-        <div className="flex-1 flex items-center justify-center">
-          <div className="text-center max-w-md">
-            <AlertTriangle className="w-12 h-12 text-red-500 mx-auto mb-4" />
-            <h2 className="text-xl font-semibold mb-2">Error de Conexión</h2>
-            <p className="text-dark-400 mb-4">{error}</p>
-            <button
-              onClick={() => window.location.reload()}
-              className="btn-primary"
-            >
-              Reintentar
-            </button>
-          </div>
+      <div className="flex h-screen bg-app text-fg">
+        <div className="flex-1 flex items-center justify-center p-6">
+          <ErrorMessage
+            variant="panel"
+            title={t('errors.connectionTitle')}
+            message={t('errors.connectionHelp')}
+            details={error}
+            onRetry={() => window.location.reload()}
+          />
         </div>
       </div>
     );
@@ -377,50 +383,28 @@ function AppContent() {
       )}
 
       {/* Restart Modal */}
-      {showRestartModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="relative w-full max-w-md bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl p-8">
-            <div className="flex flex-col items-center gap-4">
-              <div className="p-3 rounded-xl bg-green-500/10 border border-green-500/20">
-                <RefreshCw className="w-6 h-6 text-green-400" />
-              </div>
-              <h2 className="text-xl font-semibold text-white text-center">
-                {t('update.updateReady')}
-              </h2>
-              <p className="text-gray-400 text-center text-sm">
-                {t('update.restartToApply')}
-              </p>
-              <div className="flex gap-3 w-full mt-2">
-                <button
-                  onClick={() => setShowRestartModal(false)}
-                  className="flex-1 px-4 py-2.5 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-xl font-medium transition-colors"
-                >
-                  {t('update.restartLater')}
-                </button>
-                <button
-                  onClick={handleManualRestart}
-                  disabled={isRestarting}
-                  className="flex-1 px-4 py-2.5 bg-green-600 hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-medium transition-colors flex items-center justify-center gap-2"
-                >
-                  {isRestarting ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      {t('update.restarting')}
-                    </>
-                  ) : (
-                    <>
-                      <RefreshCw className="w-4 h-4" />
-                      {t('update.restartNow')}
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <Modal
+        open={showRestartModal}
+        onClose={() => setShowRestartModal(false)}
+        dismiss="none"
+        title={t('update.updateReady')}
+        size="sm"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setShowRestartModal(false)}>
+              {t('update.restartLater')}
+            </Button>
+            <Button type="button" icon={RefreshCw} onClick={handleManualRestart} loading={isRestarting}>
+              {isRestarting ? t('update.restarting') : t('update.restartNow')}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm">
+          {t('update.restartToApply')}
+        </p>
+      </Modal>
 
-      {/* Update Dialog */}
       {showUpdateDialog && updateInfo && (
         <UpdateDialog
           updateInfo={updateInfo}
@@ -430,24 +414,24 @@ function AppContent() {
           downloadProgress={updateProgress}
         />
       )}
+      {/* Bottom right so toasts never cover page headers; z-toast sits above modals
+          (docs/design/diseno-visual.md §2.5). react-hot-toast defaults to 9999, so set it here. */}
       <Toaster
-        position="top-right"
+        position="bottom-right"
         reverseOrder={false}
+        containerClassName="!z-toast lk-toaster"
         toastOptions={{
-          style: {
-            background: '#1f2937', // dark-800
-            color: '#ffffff',
-          },
+          className: '!bg-surface !text-fg border border-line',
           success: {
             iconTheme: {
-              primary: '#22c55e', // green-500
-              secondary: '#1f2937',
+              primary: tokens.success,
+              secondary: tokens.surface,
             },
           },
           error: {
             iconTheme: {
-              primary: '#ef4444', // red-500
-              secondary: '#1f2937',
+              primary: tokens.danger,
+              secondary: tokens.surface,
             },
           },
         }}

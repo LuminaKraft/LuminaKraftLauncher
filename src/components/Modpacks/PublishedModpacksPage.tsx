@@ -350,7 +350,7 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
             {/* Action Buttons */}
             <div className="flex flex-col sm:flex-row gap-4 justify-center mb-6">
               <button
-                onClick={() => handleOpenUrl('https://discord.gg/UJZRrcUFMj')}
+                onClick={() => handleOpenUrl('https://discord.gg/5wwpdpu83K')}
                 className="inline-flex items-center justify-center gap-3 px-8 py-4 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium transition-colors text-lg shadow-lg hover:shadow-xl"
               >
                 <svg className="w-6 h-6" viewBox="0 0 71 55" fill="currentColor">
@@ -367,7 +367,7 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
                     await loadData();
                   } catch (error) {
                     console.error('Failed to sync Discord roles:', error);
-                    toast.error('Failed to refresh status');
+                    toast.error(t('errors.failedRefreshStatus'));
                   } finally {
                     setIsLinkingDiscord(false);
                   }
@@ -595,6 +595,8 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
                   <img
                     src={modpack.logo_url}
                     alt={getTranslatedName(modpack.name_i18n)}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                 ) : (
@@ -722,16 +724,20 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
 
       {/* Delete Modpack Confirmation Dialog */}
       <ConfirmDialog
-        isOpen={showDeleteDialog}
-        onClose={() => {
+        open={showDeleteDialog}
+        onCancel={() => {
           setShowDeleteDialog(false);
           setSelectedModpack(null);
         }}
-        onConfirm={handleDeleteConfirm}
+        onConfirm={() => {
+          handleDeleteConfirm();
+          setShowDeleteDialog(false);
+          setSelectedModpack(null);
+        }}
         title={t('publishedModpacks.deleteDialog.title')}
         message={t('publishedModpacks.deleteDialog.message', { name: selectedModpack ? getTranslatedName(selectedModpack.name_i18n) : '' })}
-        confirmText={t('publishedModpacks.deleteDialog.confirm')}
-        cancelText={t('publishedModpacks.deleteDialog.cancel')}
+        confirmLabel={t('publishedModpacks.deleteDialog.confirm')}
+        cancelLabel={t('publishedModpacks.deleteDialog.cancel')}
         variant="danger"
       />
 

@@ -14,12 +14,12 @@ const ScreenshotsSection: React.FC<ScreenshotsSectionProps> = ({ images = [], mo
   if (!images || images.length === 0) {
     return (
       <div
-        className={`text-center py-12 text-dark-400 ${getAnimationClass('transition-all duration-75')}`}
+        className={`empty-state ${getAnimationClass('transition-all duration-75')}`}
         style={getAnimationStyle({
           animation: `fadeInUp 0.15s ease-out 0.05s backwards`
         })}
       >
-        {t('modpacks.screenshots.noScreenshots')}
+        {t('modpacks.noScreenshots')}
       </div>
     );
   }

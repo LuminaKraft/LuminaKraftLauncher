@@ -34,8 +34,149 @@ let cachedErrors: KnownError[] | null = null;
 let cacheTimestamp: number = 0;
 const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 
+// A ZIP the player picked to import is damaged (design §5.4, L-03). Only used for imports:
+// the generic "eocd" entry tells the player to retry, which can't fix a file they chose.
+// Kept out of LOCAL_FALLBACK so an install (download) error never gets this text.
+const IMPORT_ZIP_CORRUPT: KnownError = {
+    id: 'import_zip_corrupt',
+    // Texts from JSZip (validation) and the Rust zip crate (install), checked against real broken files
+    patterns: ['end of data reached', 'corrupted zip', "can't find end of central directory", 'could not find eocd', 'invalid zip archive'],
+    canRetry: false,
+    isAutoRetryable: false,
+    en: { title: "Damaged ZIP", solution: "The selected ZIP is damaged or incomplete. Download it again or pick another file." },
+    es: { title: "ZIP dañado", solution: "El ZIP elegido está dañado o incompleto. Descárgalo de nuevo o elige otro archivo." }
+};
+
 // Local fallback errors (in case remote fails)
 const LOCAL_FALLBACK: KnownError[] = [
+    {
+        id: 'preflight_disk_space',
+        patterns: ['^preflight:disk_space$'],
+        canRetry: true,
+        isAutoRetryable: false,
+        en: { title: "Not Enough Disk Space", solution: "There is not enough free space to install the modpack ({{detail}}).\n\n1. Free up space (Downloads folder, Recycle Bin, old games)\n2. Or move the launcher folder to another disk in Settings → Launcher folder" },
+        es: { title: "Espacio en Disco Insuficiente", solution: "No hay espacio libre suficiente para instalar el modpack ({{detail}}).\n\n1. Libera espacio (carpeta Descargas, Papelera, juegos antiguos)\n2. O mueve la carpeta del launcher a otro disco en Ajustes → Carpeta del launcher" }
+    },
+    {
+        id: 'preflight_java_damaged',
+        patterns: ['^preflight:java_damaged$'],
+        canRetry: true,
+        isAutoRetryable: false,
+        en: { title: "Java Was Removed", solution: "The Java that the launcher downloaded is incomplete: an antivirus probably quarantined it.\n\n1. Restore java.exe from your antivirus quarantine, or add an exception for the launcher folder\n2. Then press Retry: the launcher will download what is missing" },
+        es: { title: "Java Ha Sido Eliminado", solution: "El Java que descargó el launcher está incompleto: probablemente el antivirus lo puso en cuarentena.\n\n1. Restaura java.exe desde la cuarentena del antivirus, o añade una excepción para la carpeta del launcher\n2. Después pulsa Reintentar: el launcher descargará lo que falte" }
+    },
+    {
+        id: 'preflight_network_offline',
+        patterns: ['^preflight:network_offline$'],
+        canRetry: true,
+        isAutoRetryable: false,
+        en: { title: "No Internet Connection", solution: "The launcher cannot reach the internet, so the download was not started.\n\n1. Check your Wi-Fi or cable\n2. If you use a VPN or proxy, try without it\n3. Click Retry" },
+        es: { title: "Sin Conexión a Internet", solution: "El launcher no puede conectarse a internet, así que no se ha empezado la descarga.\n\n1. Revisa el Wi-Fi o el cable\n2. Si usas una VPN o un proxy, prueba sin él\n3. Haz clic en Reintentar" }
+    },
+    {
+        id: 'preflight_network_blocked',
+        patterns: ['^preflight:network_blocked$'],
+        canRetry: true,
+        isAutoRetryable: false,
+        en: { title: "Download Server Blocked", solution: "Your network does not let the launcher reach: {{detail}}.\n\nThis usually happens on school/work networks or with an antivirus web shield.\n\n1. Try another network (e.g. your phone hotspot)\n2. Allow those addresses in your antivirus or firewall\n3. Click Retry" },
+        es: { title: "Servidor de Descarga Bloqueado", solution: "Tu red no deja al launcher conectarse a: {{detail}}.\n\nSuele pasar en redes de institutos o trabajos, o con el escudo web del antivirus.\n\n1. Prueba otra red (por ejemplo, los datos del móvil)\n2. Permite esas direcciones en el antivirus o el firewall\n3. Haz clic en Reintentar" }
+    },
+    {
+        id: 'crash_out_of_memory',
+        patterns: ['^crash_cause:out_of_memory$'],
+        canRetry: false,
+        isAutoRetryable: false,
+        en: { title: "Not Enough Memory", solution: "Minecraft ran out of RAM.\n\n1. Close the browser and other heavy programs\n2. In the modpack options, raise the RAM (or use the recommended value)\n3. If your PC has 8 GB or less, give Minecraft 4-5 GB, not more" },
+        es: { title: "Memoria Insuficiente", solution: "Minecraft se ha quedado sin RAM.\n\n1. Cierra el navegador y otros programas pesados\n2. En las opciones del modpack, sube la RAM (o usa el valor recomendado)\n3. Si tu PC tiene 8 GB o menos, da a Minecraft 4-5 GB, no más" }
+    },
+    {
+        id: 'crash_wrong_java',
+        patterns: ['^crash_cause:wrong_java$'],
+        canRetry: false,
+        isAutoRetryable: false,
+        en: { title: "Wrong Java Version", solution: "A mod needs a newer Java than the one being used.\n\n1. In the modpack options, remove any custom Java path so the launcher uses its own\n2. Press Repair and try again" },
+        es: { title: "Versión de Java Incorrecta", solution: "Un mod necesita un Java más nuevo que el que se está usando.\n\n1. En las opciones del modpack, quita la ruta de Java personalizada para que el launcher use el suyo\n2. Pulsa Reparar y vuelve a intentarlo" }
+    },
+    {
+        id: 'crash_jvm_args',
+        patterns: ['^crash_cause:jvm_args$'],
+        canRetry: false,
+        isAutoRetryable: false,
+        en: { title: "Java Profile Not Compatible", solution: "Your Java rejected the selected Java performance profile, so the game was started without it.\n\n1. In Settings (or in the modpack options), set the Java performance profile to \"Off\" or try another one\n2. The details below show what Java said" },
+        es: { title: "Perfil de Java No Compatible", solution: "Tu Java ha rechazado el perfil de rendimiento de Java elegido, así que el juego se ha abierto sin él.\n\n1. En Ajustes (o en las opciones del modpack), pon el perfil de rendimiento de Java en \"Desactivado\" o prueba otro\n2. Abajo tienes lo que respondió Java" }
+    },
+    {
+        id: 'crash_duplicate_mods',
+        patterns: ['^crash_cause:duplicate_mods$'],
+        canRetry: false,
+        isAutoRetryable: false,
+        en: { title: "Duplicate Mods", solution: "The same mod is installed twice (usually an extra copy added by hand).\n\n1. Open the instance folder → mods\n2. Delete the extra copy you added, or press Repair" },
+        es: { title: "Mods Duplicados", solution: "Hay un mod instalado dos veces (normalmente una copia añadida a mano).\n\n1. Abre la carpeta de la instancia → mods\n2. Borra la copia que añadiste, o pulsa Reparar" }
+    },
+    {
+        id: 'crash_missing_dependency',
+        patterns: ['^crash_cause:missing_dependency$'],
+        canRetry: false,
+        isAutoRetryable: false,
+        en: { title: "A Mod Is Missing", solution: "A mod needs another mod (or a different Forge version) that is not installed.\n\n1. Press Repair so the modpack files are checked again\n2. If you added mods by hand, remove them\n3. If it keeps happening, report it on Discord: the modpack may need an update" },
+        es: { title: "Falta un Mod", solution: "Un mod necesita otro mod (o otra versión de Forge) que no está instalado.\n\n1. Pulsa Reparar para volver a comprobar los archivos del modpack\n2. Si añadiste mods a mano, quítalos\n3. Si se repite, avisa en Discord: puede que el modpack necesite una actualización" }
+    },
+    {
+        id: 'crash_mod_conflict',
+        patterns: ['^crash_cause:mod_conflict$'],
+        canRetry: false,
+        isAutoRetryable: false,
+        en: { title: "Mod Conflict", solution: "Two mods are not compatible with each other.\n\n1. If you added mods by hand, remove them and try again\n2. Otherwise press Repair\n3. If it keeps happening, report it on Discord with the crash report" },
+        es: { title: "Conflicto entre Mods", solution: "Dos mods no son compatibles entre sí.\n\n1. Si añadiste mods a mano, quítalos y vuelve a intentarlo\n2. Si no, pulsa Reparar\n3. Si se repite, avísanos en Discord con el crash report" }
+    },
+    {
+        id: 'crash_graphics_driver',
+        patterns: ['^crash_cause:graphics_driver$'],
+        canRetry: false,
+        isAutoRetryable: false,
+        en: { title: "Graphics Driver Problem", solution: "Your graphics card driver could not start Minecraft.\n\n1. Update your graphics driver (NVIDIA, AMD or Intel website)\n2. On laptops, make the launcher use the dedicated GPU\n3. Restart the PC and try again" },
+        es: { title: "Problema con el Driver Gráfico", solution: "El driver de tu tarjeta gráfica no pudo arrancar Minecraft.\n\n1. Actualiza el driver gráfico (web de NVIDIA, AMD o Intel)\n2. En portátiles, haz que el launcher use la gráfica dedicada\n3. Reinicia el PC y vuelve a intentarlo" }
+    },
+    {
+        id: 'crash_corrupt_file',
+        patterns: ['^crash_cause:corrupt_file$'],
+        canRetry: false,
+        isAutoRetryable: false,
+        en: { title: "Damaged Mod File", solution: "A mod file is damaged (an interrupted download or the antivirus).\n\n1. Press Repair\n2. If your antivirus quarantined files, restore them and add an exception for the launcher folder" },
+        es: { title: "Archivo de Mod Dañado", solution: "Un archivo de mod está dañado (una descarga cortada o el antivirus).\n\n1. Pulsa Reparar\n2. Si el antivirus puso archivos en cuarentena, restáuralos y añade una excepción para la carpeta del launcher" }
+    },
+    {
+        id: 'game_crashed',
+        patterns: ['^game_crashed$'],
+        canRetry: false,
+        isAutoRetryable: false,
+        en: { title: 'The Game Crashed', solution: 'Minecraft closed unexpectedly. This is usually caused by not enough RAM, an outdated graphics driver, or a mod conflict.\n\n1. Try again: sometimes it is a one-off\n2. Check the RAM assigned to the modpack in its settings\n3. Update your graphics drivers\n4. If it keeps happening, open the instance folder and send the latest file in \'crash-reports\' to support' },
+        es: { title: 'El Juego se ha Cerrado', solution: 'Minecraft se ha cerrado de forma inesperada. Suele deberse a poca RAM, a drivers gráficos desactualizados o a un conflicto entre mods.\n\n1. Vuelve a intentarlo: a veces es algo puntual\n2. Revisa la RAM asignada al modpack en sus ajustes\n3. Actualiza los drivers de la tarjeta gráfica\n4. Si se repite, abre la carpeta de la instancia y envía a soporte el último archivo de \'crash-reports\'' }
+    },
+    {
+        id: 'modpack_outdated',
+        patterns: ['modpack_outdated'],
+        canRetry: false,
+        isAutoRetryable: false,
+        en: { title: 'Update Required', solution: 'A new version of this modpack has been published. You need to update it before playing so your mods match the server.\n\nClose this window and press Update.' },
+        es: { title: 'Actualización Necesaria', solution: 'Se ha publicado una nueva versión de este modpack. Tienes que actualizarlo antes de jugar para que tus mods coincidan con los del servidor.\n\nCierra esta ventana y pulsa Actualizar.' }
+    },
+    {
+        id: 'microsoft_session_expired',
+        patterns: ['microsoft_session_expired'],
+        canRetry: false,
+        isAutoRetryable: false,
+        en: { title: 'Microsoft Session Expired', solution: 'Your Microsoft session could not be renewed, so the game was not started (you would be kicked from the server).\n\n1. Go to Settings and sign out of your Microsoft account\n2. Sign in again with Microsoft\n3. Press Play again' },
+        es: { title: 'Sesión de Microsoft Caducada', solution: 'No se pudo renovar tu sesión de Microsoft, así que no se ha abierto el juego (el servidor te expulsaría).\n\n1. Ve a Ajustes y cierra sesión en tu cuenta de Microsoft\n2. Vuelve a iniciar sesión con Microsoft\n3. Pulsa Jugar de nuevo' }
+    },
+    {
+        id: 'curseforge_api',
+        patterns: ['curseforge api'],
+        canRetry: true,
+        isAutoRetryable: false,
+        en: { title: 'Cannot Reach CurseForge', solution: 'The mod list could not be downloaded from CurseForge, so nothing was installed or changed. Check your connection and click Retry.' },
+        es: { title: 'No se Puede Conectar con CurseForge', solution: 'No se pudo descargar la lista de mods de CurseForge, así que no se ha instalado ni cambiado nada. Revisa tu conexión y haz clic en Reintentar.' }
+    },
     {
         id: 'eocd',
         patterns: ['could not find eocd', 'invalid zip archive', 'zip.*corrupt'],
@@ -89,7 +230,9 @@ async function fetchRemoteErrors(): Promise<KnownError[]> {
 
         const data: KnownErrorsData = await response.json();
         console.log(`✅ Loaded ${data.errors.length} known errors from remote (v${data.version})`);
-        return data.errors;
+        // Keep local entries the remote copy doesn't have yet (the remote JSON lags behind releases)
+        const remoteIds = new Set(data.errors.map(e => e.id));
+        return [...data.errors, ...LOCAL_FALLBACK.filter(e => !remoteIds.has(e.id))];
     } catch (error) {
         console.warn('⚠️ Failed to fetch remote known errors, using local fallback:', error);
         return LOCAL_FALLBACK;
@@ -176,4 +319,17 @@ export function matchKnownError(errorMessage: string): KnownError | null {
  */
 export async function initKnownErrors(): Promise<void> {
     await getKnownErrors();
+}
+
+/**
+ * Match an error from importing a local ZIP. Checks the damaged-ZIP entry first so the
+ * generic download-corruption entry (which says "retry") doesn't win for a file the player chose.
+ */
+export function matchImportError(errorMessage: string): KnownError | null {
+    if (!errorMessage) return null;
+    const lowerMessage = errorMessage.toLowerCase();
+    if (IMPORT_ZIP_CORRUPT.patterns.some(p => lowerMessage.includes(p))) {
+        return IMPORT_ZIP_CORRUPT;
+    }
+    return matchKnownError(errorMessage);
 }

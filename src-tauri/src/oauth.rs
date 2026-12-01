@@ -1,4 +1,4 @@
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
@@ -9,17 +9,26 @@ struct CallbackPayload {
     provider_refresh_token: Option<String>,
 }
 
-// Global shutdown flag for active OAuth servers
+/// A login the player abandons must not leave its server running
+const OAUTH_SERVER_LIFETIME: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+// Stop flag of the most recent OAuth server. Each server has its own flag: with a single
+// shared flag, starting a new login reset it and every abandoned server kept running.
 pub struct OAuthServerState {
-    pub shutdown_flag: Arc<AtomicBool>,
+    pub current: Mutex<Arc<AtomicBool>>,
 }
 
 impl Default for OAuthServerState {
     fn default() -> Self {
         Self {
-            shutdown_flag: Arc::new(AtomicBool::new(false)),
+            current: Mutex::new(Arc::new(AtomicBool::new(false))),
         }
     }
+}
+
+/// Pages allowed to deliver OAuth tokens (the auth-callback page on the website)
+fn is_allowed_origin(origin: &str) -> bool {
+    matches!(origin, "https://luminakraft.com" | "https://www.luminakraft.com")
 }
 
 fn handle_request(
@@ -44,16 +53,43 @@ fn handle_request(
         return Ok(false);
     }
 
+    // --- Origin Validation ---
+    // Only the official callback page may hand us tokens. Browsers set Origin themselves,
+    // so any other website POSTing here (login-CSRF: logging the player into the
+    // attacker's account) is rejected.
+    let origin = request
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("Origin"))
+        .map(|h| h.value.as_str().to_string());
+    if !origin.as_deref().is_some_and(is_allowed_origin) {
+        eprintln!("⚠️ OAuth callback rejected from origin {:?}", origin);
+        let response = tiny_http::Response::from_string("Forbidden").with_status_code(403);
+        request.respond(response).map_err(|e| e.to_string())?;
+        return Ok(false);
+    }
+
     // --- Body Parsing ---
+    // A malformed request is answered with 400 and ignored; it must not shut the server
+    // down, or a single bad request would break the player's login.
     let mut content = String::new();
-    request
-        .as_reader()
-        .read_to_string(&mut content)
-        .map_err(|e| format!("Failed to read request body: {}", e))?;
+    if let Err(e) = request.as_reader().read_to_string(&mut content) {
+        eprintln!("⚠️ OAuth callback body unreadable: {}", e);
+        let response = tiny_http::Response::from_string("Bad Request").with_status_code(400);
+        request.respond(response).map_err(|e| e.to_string())?;
+        return Ok(false);
+    }
 
     // Parse JSON body expecting {"access_token": "...", "refresh_token": "..."}
-    let payload: CallbackPayload = serde_json::from_str(&content)
-        .map_err(|e| format!("Failed to parse JSON body: {}", e))?;
+    let payload: CallbackPayload = match serde_json::from_str(&content) {
+        Ok(payload) => payload,
+        Err(e) => {
+            eprintln!("⚠️ OAuth callback JSON invalid: {}", e);
+            let response = tiny_http::Response::from_string("Bad Request").with_status_code(400);
+            request.respond(response).map_err(|e| e.to_string())?;
+            return Ok(false);
+        }
+    };
 
     if payload.access_token.is_empty() || payload.refresh_token.is_empty() {
         let response = tiny_http::Response::from_string("Bad Request: Missing tokens")
@@ -84,11 +120,15 @@ pub fn start_oauth_server(app_handle: AppHandle<Wry>) -> Result<u16, String> {
     let server = tiny_http::Server::http(&server_addr)
         .map_err(|e| format!("Failed to start server: {}", e))?;
 
-    // Get or create the shutdown flag from app state
+    // Stop the previous login's server (if any) and give this one its own flag
     let state = app_handle.state::<OAuthServerState>();
-    // Reset the shutdown flag for new server
-    state.shutdown_flag.store(false, Ordering::SeqCst);
-    let shutdown_flag = state.shutdown_flag.clone();
+    let shutdown_flag = Arc::new(AtomicBool::new(false));
+    {
+        let mut current = state.current.lock().map_err(|e| e.to_string())?;
+        current.store(true, Ordering::SeqCst);
+        *current = shutdown_flag.clone();
+    }
+    let started = std::time::Instant::now();
 
     std::thread::spawn(move || {
         println!("OAuth server listening on {}", server_addr);
@@ -98,6 +138,10 @@ pub fn start_oauth_server(app_handle: AppHandle<Wry>) -> Result<u16, String> {
             // Check if shutdown was requested
             if shutdown_flag.load(Ordering::SeqCst) {
                 println!("OAuth server shutdown requested.");
+                break;
+            }
+            if started.elapsed() > OAUTH_SERVER_LIFETIME {
+                println!("OAuth server timed out waiting for the login.");
                 break;
             }
 
@@ -135,7 +179,22 @@ pub fn start_oauth_server(app_handle: AppHandle<Wry>) -> Result<u16, String> {
 #[tauri::command]
 pub fn stop_oauth_server(app_handle: AppHandle<Wry>) -> Result<(), String> {
     let state = app_handle.state::<OAuthServerState>();
-    state.shutdown_flag.store(true, Ordering::SeqCst);
+    state.current.lock().map_err(|e| e.to_string())?.store(true, Ordering::SeqCst);
     println!("OAuth server stop requested.");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_allowed_origin;
+
+    #[test]
+    fn only_the_official_site_can_deliver_tokens() {
+        assert!(is_allowed_origin("https://luminakraft.com"));
+        assert!(is_allowed_origin("https://www.luminakraft.com"));
+        assert!(!is_allowed_origin("https://luminakraft.com.evil.example"));
+        assert!(!is_allowed_origin("http://luminakraft.com"));
+        assert!(!is_allowed_origin("null"));
+        assert!(!is_allowed_origin("https://evil.example"));
+    }
 }

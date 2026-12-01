@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { X, AlertTriangle, CheckCircle, ExternalLink, FileArchive, Package, Upload } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
-import { createPortal } from 'react-dom';
 import { ModFileInfo } from '../../services/modpackValidationService';
+import { Modal } from '../Common/Modal';
+import { Button } from '../Common/Button';
 
 interface ModpackValidationDialogProps {
   isOpen: boolean;
@@ -193,36 +194,37 @@ export const ModpackValidationDialog: React.FC<ModpackValidationDialogProps> = (
     }
   };
 
-  if (!isOpen) return null;
-
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-3xl w-full max-h-[85vh] overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-700">
-          <div className="flex items-center space-x-3">
-            <Package className="w-6 h-6 text-blue-500" />
-            <div>
-              <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                {t('publishModpack.validation.title')}
-              </h3>
-              <p className="text-sm text-gray-500 dark:text-gray-400">{modpackName}</p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+  return (
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      dismiss="none"
+      title={t('publishModpack.validation.title')}
+      size="lg"
+      footer={
+        <>
+          <Button type="button" variant="secondary" onClick={onClose}>
+            {t('publishModpack.validation.buttons.cancel')}
+          </Button>
+          <Button
+            type="button"
+            onClick={() => onContinue(uploadedFiles.size > 0 ? uploadedFiles : undefined)}
+            disabled={!canContinue}
           >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Content */}
-        <div className="p-6 overflow-y-auto flex-1">
+            {canContinue ? (uploadedFiles.size > 0 ? t('publishModpack.validation.buttons.continueWithFiles', { count: uploadedFiles.size }) : t('publishModpack.validation.buttons.continue')) : t('publishModpack.validation.buttons.cannotImportYet')}
+          </Button>
+        </>
+      }
+    >
+        <div>
+          <p className="mb-4 flex items-center gap-2 text-sm text-fg-secondary">
+            <Package className="w-4 h-4 text-accent" aria-hidden="true" />
+            {modpackName}
+          </p>
           {/* Mods with empty URL */}
           {modsWithoutUrl.length > 0 && (
             <div className="mb-6">
-              <h4 className="font-semibold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+              <h4 className="font-semibold text-fg mb-4 flex items-center gap-2">
                 <FileArchive className="w-4 h-4" />
                 {missingMods.length > 0
                   ? t('publishModpack.validation.fileMissing', { count: missingMods.length })
@@ -237,19 +239,19 @@ export const ModpackValidationDialog: React.FC<ModpackValidationDialogProps> = (
                   onDragLeave={handleDragLeave}
                   onDrop={handleDrop}
                   className={`mb-4 border-2 border-dashed rounded-lg p-4 text-center transition-all ${isDragging
-                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                    : 'border-gray-300 dark:border-gray-600 hover:border-blue-400 dark:hover:border-blue-500'
+                    ? 'border-lumina-500 bg-lumina-500/10'
+                    : 'border-line-strong hover:border-lumina-500/60'
                     }`}
                 >
                   <div className="flex flex-col items-center gap-2">
-                    <Upload className="w-8 h-8 text-gray-400" />
-                    <p className="text-sm font-medium text-gray-900 dark:text-white">
+                    <Upload className="w-8 h-8 text-fg-muted" aria-hidden="true" />
+                    <p className="text-sm font-medium text-fg">
                       {t('publishModpack.validation.dragAndDrop')}
                     </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-500">
+                    <p className="text-xs text-fg-secondary">
                       {t('publishModpack.validation.autoMatched')} ({t('publishModpack.validation.remaining', { count: missingMods.length - uploadedFiles.size })})
                     </p>
-                    <label className="mt-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded-lg transition-colors cursor-pointer">
+                    <label className="mt-2 px-4 py-2 bg-primary hover:bg-primary-hover text-fg text-sm rounded-lg transition-colors cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-focus">
                       {t('publishModpack.validation.selectMultiple')}
                       <input
                         type="file"
@@ -281,23 +283,23 @@ export const ModpackValidationDialog: React.FC<ModpackValidationDialogProps> = (
                     <div
                       key={index}
                       className={`p-3 rounded-lg border ${isResolved
-                        ? 'bg-green-50 dark:bg-green-900/10 border-green-200 dark:border-green-800'
-                        : 'bg-red-50 dark:bg-red-900/10 border-red-200 dark:border-red-800'
+                        ? 'bg-success-solid/10 border-success-solid/30'
+                        : 'bg-danger-solid/10 border-danger-solid/30'
                         }`}
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2 flex-1 min-w-0">
                           {isResolved ? (
-                            <CheckCircle className="w-4 h-4 text-green-600 dark:text-green-400 flex-shrink-0" />
+                            <CheckCircle className="w-4 h-4 text-success flex-shrink-0" />
                           ) : (
-                            <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 flex-shrink-0" />
+                            <AlertTriangle className="w-4 h-4 text-danger flex-shrink-0" />
                           )}
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm font-medium text-gray-900 dark:text-white truncate">
+                            <p className="text-sm font-medium text-fg truncate">
                               {mod.displayName || mod.fileName}
                             </p>
                             {isResolved && (
-                              <p className="text-xs text-gray-500 dark:text-gray-500">
+                              <p className="text-xs text-fg-secondary">
                                 {isInOverrides
                                   ? t('publishModpack.validation.inOverrides')
                                   : t('publishModpack.validation.uploadFile')}
@@ -309,16 +311,17 @@ export const ModpackValidationDialog: React.FC<ModpackValidationDialogProps> = (
                           {!isInOverrides && !uploadedFile && (
                             <>
                               <button
+                                type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   handleOpenUrl(curseforgeUrl);
                                 }}
-                                className="flex items-center gap-1 px-2 py-1 text-xs bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors"
+                                className="flex items-center gap-1 px-2 py-1 text-xs bg-primary hover:bg-primary-hover text-fg rounded transition-colors"
                               >
                                 <ExternalLink className="w-3 h-3" />
                                 {t('publishModpack.validation.downloadButton')}
                               </button>
-                              <label className="flex items-center gap-1 px-2 py-1 text-xs bg-green-600 hover:bg-green-700 text-white rounded transition-colors cursor-pointer">
+                              <label className="flex items-center gap-1 px-2 py-1 text-xs bg-success-solid hover:brightness-110 text-fg rounded transition-colors cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-focus">
                                 <Upload className="w-3 h-3" />
                                 {t('publishModpack.validation.uploadButton')}
                                 <input
@@ -338,8 +341,9 @@ export const ModpackValidationDialog: React.FC<ModpackValidationDialogProps> = (
                           )}
                           {uploadedFile && (
                             <button
+                              type="button"
                               onClick={() => handleRemoveFile(mod.fileName)}
-                              className="flex items-center gap-1 px-2 py-1 text-xs bg-red-600 hover:bg-red-700 text-white rounded transition-colors"
+                              className="flex items-center gap-1 px-2 py-1 text-xs bg-danger-solid hover:bg-danger-solid-hover text-fg rounded transition-colors"
                             >
                               <X className="w-3 h-3" />
                               {t('publishModpack.validation.removeFile')}
@@ -355,29 +359,7 @@ export const ModpackValidationDialog: React.FC<ModpackValidationDialogProps> = (
           )}
 
         </div>
-
-        {/* Footer */}
-        <div className="flex justify-end gap-3 p-6 border-t border-gray-200 dark:border-gray-700">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 bg-gray-500 hover:bg-gray-600 text-white rounded-lg transition-colors"
-          >
-            {t('publishModpack.validation.buttons.cancel')}
-          </button>
-          <button
-            onClick={() => onContinue(uploadedFiles.size > 0 ? uploadedFiles : undefined)}
-            disabled={!canContinue}
-            className={`px-4 py-2 rounded-lg transition-colors ${canContinue
-              ? 'bg-blue-600 hover:bg-blue-700 text-white'
-              : 'bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed'
-              }`}
-          >
-            {canContinue ? (uploadedFiles.size > 0 ? t('publishModpack.validation.buttons.continueWithFiles', { count: uploadedFiles.size }) : t('publishModpack.validation.buttons.continue')) : t('publishModpack.validation.buttons.cannotImportYet')}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body
+    </Modal>
   );
 };
 

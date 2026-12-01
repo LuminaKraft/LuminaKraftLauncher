@@ -10,10 +10,8 @@ use tauri::Emitter;
 
 /// Get the path to the launcher data directory
 pub fn get_launcher_data_dir() -> Result<PathBuf> {
-    let data_dir = dirs::data_dir()
-        .ok_or_else(|| anyhow!("Could not determine data directory"))?;
-
-    let launcher_dir = data_dir.join("LKLauncher");
+    // Default %APPDATA%\LKLauncher, or the folder the player chose (see paths.rs)
+    let launcher_dir = crate::paths::launcher_root()?;
 
     // Ensure the directory exists
     fs::create_dir_all(&launcher_dir)?;
@@ -65,42 +63,6 @@ pub fn migrate_caches_to_meta() -> Result<()> {
     }
 
     Ok(())
-}
-
-/// Sanitize a modpack name to be filesystem-safe
-fn sanitize_folder_name(name: &str) -> String {
-    name.chars()
-        .map(|c| match c {
-            // Replace invalid characters with underscore
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-            _ => c,
-        })
-        .collect::<String>()
-        .trim()
-        .to_string()
-}
-
-/// Generate a unique folder name for an instance, handling duplicates like Windows (1), (2), etc.
-pub fn generate_instance_folder_name(modpack_name: &str) -> Result<String> {
-    let instances_dir = get_instances_dir()?;
-    let base_name = sanitize_folder_name(modpack_name);
-
-    // If the base name doesn't exist, use it directly
-    let base_path = instances_dir.join(&base_name);
-    if !base_path.exists() {
-        return Ok(base_name);
-    }
-
-    // Otherwise, try with (1), (2), (3), etc.
-    for i in 1..1000 {
-        let candidate_name = format!("{} ({})", base_name, i);
-        let candidate_path = instances_dir.join(&candidate_name);
-        if !candidate_path.exists() {
-            return Ok(candidate_name);
-        }
-    }
-
-    Err(anyhow!("Could not generate unique folder name for modpack"))
 }
 
 /// Get the path to a specific instance directory by modpack ID
@@ -234,9 +196,7 @@ pub async fn get_instance_metadata(modpack_id: &str) -> Result<Option<InstanceMe
 
 /// Delete cache for a modpack (images and metadata)
 pub async fn delete_modpack_cache(modpack_id: &str) -> Result<()> {
-    let launcher_dir = dirs::data_dir()
-        .ok_or_else(|| anyhow!("Failed to get data directory"))?
-        .join("LKLauncher");
+    let launcher_dir = crate::paths::launcher_root()?;
 
     // Delete modpack meta directory
     let meta_dir = launcher_dir
@@ -305,15 +265,15 @@ pub async fn delete_instance(modpack_id: &str) -> Result<()> {
             // Try to provide more specific error information for macOS
             match error_kind {
                 std::io::ErrorKind::PermissionDenied => {
-                    return Err(anyhow!("Permission denied: Cannot delete modpack files. Please check that the launcher has proper permissions or try running as administrator."));
+                    Err(anyhow!("Permission denied: Cannot delete modpack files. Please check that the launcher has proper permissions or try running as administrator."))
                 },
                 std::io::ErrorKind::NotFound => {
                     // Directory was already deleted, consider this success
                     println!("Directory was already deleted during removal process");
-                    return Ok(());
+                    Ok(())
                 },
                 _ => {
-                    return Err(anyhow!("{}", error_msg));
+                    Err(anyhow!("{}", error_msg))
                 }
             }
         }
@@ -512,6 +472,27 @@ pub fn create_instance_metadata(
         allow_custom_mods: Some(true),
         allow_custom_resourcepacks: Some(true),
         custom_protected_paths: None,
+        jvm_profile: None,
+        java_distribution: None,
+    }
+}
+
+/// Copies the choices the player made on an instance into its regenerated metadata
+/// (install, update and repair rebuild instance.json from the modpack).
+/// RAM: "custom" and "global" were chosen by the player and are kept; "recommended"
+/// (or a missing value) takes the new default, so a new recommended RAM from the
+/// updated modpack is picked up.
+pub fn carry_over_user_fields(old: &InstanceMetadata, new: &mut InstanceMetadata) {
+    new.jvm_profile = old.jvm_profile.clone();
+    new.java_distribution = old.java_distribution.clone();
+    // Remembered even when not in use, so the "custom" slider keeps its value
+    if old.custom_ram.is_some() {
+        new.custom_ram = old.custom_ram;
+    }
+    match old.ram_allocation.as_deref() {
+        Some("custom") if old.custom_ram.is_some() => new.ram_allocation = Some("custom".to_string()),
+        Some("global") => new.ram_allocation = Some("global".to_string()),
+        _ => {}
     }
 }
 
@@ -564,8 +545,9 @@ pub async fn add_mods_to_instance(modpack_id: &str, file_paths: Vec<PathBuf>) ->
     }
 
     // Get or create the mods and resourcepacks folders
-    let mods_dir = instance_dir.join(".minecraft").join("mods");
-    let resourcepacks_dir = instance_dir.join(".minecraft").join("resourcepacks");
+    // The game runs with the instance folder itself as game dir (no .minecraft subfolder)
+    let mods_dir = instance_dir.join("mods");
+    let resourcepacks_dir = instance_dir.join("resourcepacks");
     fs::create_dir_all(&mods_dir)?;
     fs::create_dir_all(&resourcepacks_dir)?;
 
@@ -756,7 +738,7 @@ pub async fn create_modpack_with_overrides(
 
         output_zip.start_file(&zip_path, options)?;
 
-        let mut file = fs::File::open(&file_path)?;
+        let mut file = fs::File::open(file_path)?;
         std::io::copy(&mut file, &mut output_zip)?;
     }
 

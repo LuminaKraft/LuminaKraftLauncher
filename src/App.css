@@ -36,6 +36,21 @@
     color: theme('colors.white');
   }
 
+  /* Tokens that JS needs as color strings (e.g. react-hot-toast icon colors) */
+  :root {
+    --lk-surface: theme('colors.surface.DEFAULT');
+    --lk-success: theme('colors.success.DEFAULT');
+    --lk-danger: theme('colors.danger.solid');
+  }
+
+  /* Brand focus outline for keyboard users (docs/design/diseno-visual.md §2.3).
+     outline-offset leaves a transparent gap, so contrast is measured against the real
+     background, and outlines survive Windows high-contrast mode (rings do not). */
+  :focus-visible {
+    outline: 2px solid theme('colors.focus');
+    outline-offset: 2px;
+  }
+
   /* Reduce motion for accessibility */
   @media (prefers-reduced-motion: reduce) {
 
@@ -47,13 +62,22 @@
       transition-duration: 0.01ms !important;
     }
   }
+
+  /* Low power mode (opt-in setting): drop blur effects, which keep the GPU busy */
+  .low-power *,
+  .low-power *::before,
+  .low-power *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
 }
 
 @layer components {
 
   /* Snappy easing for instant feedback */
   .btn-primary {
-    @apply bg-lumina-600 hover:bg-lumina-700 text-white font-medium py-2 px-4 rounded-lg hover:scale-[1.02] active:scale-95;
+    /* lumina-700 keeps white text at 5.9:1 (AA); lumina-600 was 4.1:1 */
+    @apply bg-primary hover:bg-primary-hover text-white font-medium py-2 px-4 rounded-lg hover:scale-[1.02] active:scale-95;
     transition: all 50ms cubic-bezier(0.2, 0, 0, 1);
   }
 
@@ -77,24 +101,68 @@
     transition: all 50ms cubic-bezier(0.2, 0, 0, 1);
   }
 
+  /* Cards no longer lift on hover: most are not clickable. Clickable ones add .card-interactive. */
   .card {
-    @apply bg-dark-800 border border-dark-700 rounded-lg p-4 hover:border-lumina-600/30;
-    transition: all 50ms cubic-bezier(0.2, 0, 0, 1);
+    @apply bg-surface border border-line rounded-xl p-4;
+    transition: border-color 50ms cubic-bezier(0.2, 0, 0, 1);
   }
 
-  .card:hover {
-    box-shadow: 0 8px 25px -5px rgba(0, 0, 0, 0.3), 0 4px 10px -5px rgba(0, 0, 0, 0.2);
-    transform: translateY(-1px);
+  .card-interactive {
+    @apply hover:border-lumina-500/30 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus;
+  }
+
+  /* Insignias (docs/design/diseno-visual.md §3.6) */
+  .badge {
+    @apply inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium;
+  }
+
+  .badge-neutral {
+    @apply bg-surface-raised text-fg-secondary;
+  }
+
+  .badge-brand {
+    @apply bg-lumina-500/10 border border-lumina-500/30 text-accent;
+  }
+
+  .badge-success {
+    @apply bg-success-solid/10 border border-success-solid/30 text-success;
+  }
+
+  .badge-warning {
+    @apply bg-amber-500/10 border border-amber-500/30 text-warning;
+  }
+
+  .badge-danger {
+    @apply bg-danger-solid/10 border border-danger-solid/30 text-danger;
+  }
+
+  .empty-state {
+    @apply flex flex-col items-center justify-center gap-2 py-12 text-center text-fg-secondary;
+  }
+
+  /* Page layout shared by every player screen (§2.6) */
+  .page {
+    @apply max-w-7xl p-6 space-y-6;
+  }
+
+  .page-title {
+    @apply text-2xl font-bold text-fg;
+  }
+
+  .page-subtitle {
+    @apply text-fg-secondary;
   }
 
   .input-field {
-    @apply bg-dark-800 border border-dark-600 rounded-lg px-3 py-2 text-white placeholder-dark-400 focus:border-lumina-500 focus:outline-none hover:border-lumina-600/50;
+    /* Border slate-500 reaches 3:1 so the field reads as a control; focus uses the global outline. */
+    @apply bg-surface border border-line-strong rounded-lg px-3 py-2 text-fg placeholder-fg-muted focus:border-lumina-500 hover:border-lumina-500/50;
     transition: all 50ms cubic-bezier(0.2, 0, 0, 1);
   }
 
   /* Focus ring for accessibility */
   .focus-ring:focus-visible {
-    @apply outline-none ring-2 ring-lumina-500/50 ring-offset-2 ring-offset-dark-900;
+    outline: 2px solid theme('colors.focus');
+    outline-offset: 2px;
   }
 
   .sidebar-item {
@@ -103,7 +171,7 @@
   }
 
   .sidebar-item.active {
-    @apply bg-lumina-600 hover:bg-lumina-700;
+    @apply bg-primary hover:bg-primary-hover;
   }
 
   /* Range slider styling */
@@ -119,7 +187,7 @@
     width: 20px;
     height: 20px;
     border-radius: 50%;
-    background: #3b82f6;
+    background: theme('colors.lumina.500');
     cursor: pointer;
     border: 2px solid theme('colors.dark.900');
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
@@ -127,7 +195,7 @@
   }
 
   .slider::-webkit-slider-thumb:hover {
-    background: #60a5fa;
+    background: theme('colors.lumina.400');
     transform: scale(1.1);
   }
 
@@ -135,7 +203,7 @@
     width: 20px;
     height: 20px;
     border-radius: 50%;
-    background: #3b82f6;
+    background: theme('colors.lumina.500');
     cursor: pointer;
     border: 2px solid theme('colors.dark.900');
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
@@ -143,7 +211,7 @@
   }
 
   .slider::-moz-range-thumb:hover {
-    background: #60a5fa;
+    background: theme('colors.lumina.400');
     transform: scale(1.1);
   }
 
@@ -262,19 +330,19 @@
   /* Discord-like pulsing red highlight */
   .unsaved-changes-pulse {
     animation: unsaved-pulse 2s infinite;
-    border-color: #ef4444 !important;
-    box-shadow: 0 0 0 1px #ef4444, 0 0 20px rgba(239, 68, 68, 0.3);
+    border-color: theme('colors.danger.solid') !important;
+    box-shadow: 0 0 0 1px theme('colors.danger.solid'), 0 0 20px theme('colors.danger.solid / 30%');
   }
 
   @keyframes unsaved-pulse {
 
     0%,
     100% {
-      box-shadow: 0 0 0 1px #ef4444, 0 0 20px rgba(239, 68, 68, 0.3);
+      box-shadow: 0 0 0 1px theme('colors.danger.solid'), 0 0 20px theme('colors.danger.solid / 30%');
     }
 
     50% {
-      box-shadow: 0 0 0 2px #ef4444, 0 0 30px rgba(239, 68, 68, 0.6);
+      box-shadow: 0 0 0 2px theme('colors.danger.solid'), 0 0 30px theme('colors.danger.solid / 60%');
     }
   }
 }
@@ -447,7 +515,7 @@
 .animate-shimmer {
   background: linear-gradient(90deg,
       transparent,
-      rgba(101, 163, 13, 0.4),
+      theme('colors.lumina.400 / 40%'),
       transparent);
   background-size: 200px 100%;
   animation: shimmer 2s infinite;

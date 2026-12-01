@@ -3,9 +3,11 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, HardDrive, Shield, ShieldOff, X, ChevronDown, ChevronUp, Wrench, RefreshCcw } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
-import { appDataDir } from '@tauri-apps/api/path';
 import toast from 'react-hot-toast';
 import { useLauncher } from '../../contexts/LauncherContext';
+import { JVM_PROFILES } from '../../utils/jvmProfile';
+import WorldBackups from './WorldBackups';
+import { INSTANCE_JAVA_DISTRIBUTIONS, instanceJavaDistribution, type InstanceJavaDistribution } from '../../utils/javaRuntime';
 
 interface ProfileOptionsModalProps {
   modpackId: string;
@@ -23,6 +25,8 @@ interface ProfileOptionsModalProps {
     allow_custom_resourcepacks?: boolean;
     custom_protected_paths?: string[];
     category?: string;
+    jvmProfile?: string; // 'global' (or missing) | JvmProfile
+    javaDistribution?: string; // 'global' (or missing) | 'mojang' | 'temurin'
   };
 }
 
@@ -51,6 +55,10 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
   const [customRamValue, setCustomRamValue] = useState<number>(
     metadata?.customRam || userSettings.allocatedRam || 4096
   );
+  const savedJvmProfile = metadata?.jvmProfile ?? 'global';
+  const [jvmProfile, setJvmProfile] = useState<string>(savedJvmProfile);
+  const savedJavaDistribution = instanceJavaDistribution(metadata?.javaDistribution);
+  const [javaDistribution, setJavaDistribution] = useState<InstanceJavaDistribution>(savedJavaDistribution);
   const [isSaving, setIsSaving] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
@@ -91,7 +99,8 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
         setMaxAllocatableRam(totalMB); // Allow allocating up to total RAM (or maybe slightly less?)
 
         if (!appDataDirRef.current) {
-          const appData = await appDataDir();
+          // The data folder can be moved by the player (Settings), so ask the backend
+          const appData = await invoke<string>('get_launcher_data_dir_path');
           appDataDirRef.current = appData.endsWith('/') ? appData.slice(0, -1) : appData;
         }
 
@@ -144,6 +153,8 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
 
       setAllowCustomMods(metadata.allow_custom_mods ?? true);
       setAllowCustomResourcepacks(metadata.allow_custom_resourcepacks ?? true);
+      setJvmProfile(metadata.jvmProfile ?? 'global');
+      setJavaDistribution(instanceJavaDistribution(metadata.javaDistribution));
     }
   }, [metadata, userSettings.allocatedRam]);
 
@@ -290,6 +301,19 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
         allowCustomResourcepacks,
       });
 
+      // Java profile: only written when the player changed it
+      if (jvmProfile !== savedJvmProfile) {
+        await invoke('update_instance_jvm_settings', { modpackId, jvmProfile });
+      }
+
+      // Java distribution: also only when changed ("global" is stored as missing)
+      if (javaDistribution !== savedJavaDistribution) {
+        await invoke('update_instance_java_settings', {
+          modpackId,
+          javaDistribution: javaDistribution === 'global' ? null : javaDistribution,
+        });
+      }
+
       toast.success(t('settings.saved'));
 
       // Notify parent about updates
@@ -379,7 +403,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
         {isLocalModpack && (
           <div className="mb-6">
             <label className="block text-dark-300 text-sm font-medium mb-3">
-              {t('profileOptions.images', 'Imágenes personalizadas')}
+              {t('profileOptions.images')}
             </label>
             <div className="flex items-center gap-4">
               {/* Logo */}
@@ -714,6 +738,54 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                 </div>
               </label>
             </div>
+          </div>
+
+          {/* Java performance profile for this instance */}
+          <div className="mt-4">
+            <label htmlFor="jvm-profile-instance" className="block text-white font-medium mb-1">
+              {t('settings.jvmProfile.title')}
+            </label>
+            <p className="text-dark-400 text-xs mb-2">{t('settings.jvmProfile.desc')}</p>
+            <select
+              id="jvm-profile-instance"
+              value={jvmProfile}
+              onChange={(e) => setJvmProfile(e.target.value)}
+              className="input-field w-full cursor-pointer"
+            >
+              <option value="global" className="bg-dark-800 text-white">
+                {t('settings.jvmProfile.global')}
+              </option>
+              {JVM_PROFILES.map((profile) => (
+                <option key={profile} value={profile} className="bg-dark-800 text-white">
+                  {t(`settings.jvmProfile.${profile}`)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Java distribution for this instance */}
+          <div className="mt-4">
+            <label htmlFor="java-distribution-instance" className="block text-white font-medium mb-1">
+              {t('settings.javaDistributionInstance.title')}
+            </label>
+            <p className="text-dark-400 text-xs mb-2">{t('settings.javaDistributionInstance.desc')}</p>
+            <select
+              id="java-distribution-instance"
+              value={javaDistribution}
+              onChange={(e) => setJavaDistribution(instanceJavaDistribution(e.target.value))}
+              className="input-field w-full cursor-pointer"
+            >
+              {INSTANCE_JAVA_DISTRIBUTIONS.map((value) => (
+                <option key={value} value={value} className="bg-dark-800 text-white">
+                  {t(`settings.javaDistributionInstance.${value}`)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* World backups made before updates/reinstalls */}
+          <div className="mt-4">
+            <WorldBackups modpackId={modpackId} />
           </div>
         </div>
 

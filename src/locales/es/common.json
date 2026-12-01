@@ -26,6 +26,8 @@
     "backToList": "Volver a la Lista",
     "home": "Inicio",
     "homeDesc": "Modpacks destacados y próximos",
+    "settingsDesc": "Ajustes del launcher",
+    "aboutDesc": "Información del launcher",
     "explore": "Explorar",
     "exploreDesc": "Explora todos los modpacks disponibles",
     "myModpacks": "Mis Modpacks",
@@ -37,7 +39,10 @@
   },
   "sidebar": {
     "expand": "Expandir barra lateral",
-    "collapse": "Contraer barra lateral"
+    "collapse": "Contraer barra lateral",
+    "pin": "Fijar barra lateral",
+    "unpin": "Soltar barra lateral",
+    "accountMenu": "Menú de la cuenta"
   },
   "status": {
     "offlineMode": "Modo sin conexión"
@@ -123,6 +128,8 @@
     "refreshDisabledDuringInstall": "No se puede actualizar mientras se instala un modpack",
     "availableCount": "{{count}} modpacks disponibles",
     "availableCount_plural": "{{count}} modpacks disponibles",
+    "availableCount_one": "{{count}} modpack disponible",
+    "availableCount_other": "{{count}} modpacks disponibles",
     "descriptionNotAvailable": "Descripción no disponible",
     "recommendedRAM": "RAM Recomendada",
     "ramMinRecommended": "Mínimo: {{min}}GB / Recomendado: {{recommended}}GB",
@@ -164,6 +171,7 @@
     "copyLogs": "Copiar logs al portapapeles",
     "logsCopied": "Logs copiados al portapapeles",
     "logsCopyFailed": "Error al copiar logs",
+    "logsCopiedHidden": "Logs copiados. Se ha ocultado: {{list}}",
     "download": "Descargar",
     "downloadLogs": "Descargar logs como archivo",
     "logsDownloaded": "Logs descargados",
@@ -184,6 +192,7 @@
     },
     "versions": {
       "title": "Versiones",
+      "lockedToServer": "Modpack del servidor: usa la última versión para jugar",
       "loadFailed": "Error al cargar versiones",
       "noVersions": "No se encontraron versiones",
       "noHistoryAvailable": "No hay historial de versiones disponible para este modpack",
@@ -192,9 +201,15 @@
       "confirmChange": "¿Estás seguro de que quieres cambiar a la versión {{version}}? Esto podría afectar tus mundos guardados.",
       "install": "Instalar",
       "installed": "Instalado"
-    }
+    },
+    "retryInstall": "Reintentar instalación",
+    "cancelInstall": "Cancelar",
+    "installCancelled": "Instalación cancelada",
+    "updateFailed": "No se pudo actualizar el modpack: {{error}}",
+    "noScreenshots": "Este modpack no tiene capturas"
   },
   "progress": {
+    "backingUpWorlds": "Haciendo copia de tus mundos...",
     "prefix": "Progreso:",
     "downloadingModpack": "Descargando modpack...",
     "preparing": "Preparando instalación...",
@@ -290,9 +305,31 @@
     "downloadingFiles": "Descargando archivos...",
     "allFilesReady": "Todos los archivos listos",
     "downloadComplete": "Descarga completada",
-    "installingModLoader": "Instalando mod loader..."
+    "installingModLoader": "Instalando mod loader...",
+    "downloadingManifest": "Descargando información del modpack...",
+    "downloadingOverrides": "Descargando archivos del modpack...",
+    "extractingOverrides": "Copiando archivos del modpack...",
+    "complete": "Instalación completada"
   },
   "settings": {
+    "dataLocation": {
+      "title": "Carpeta del launcher",
+      "description": "Dónde se guardan los modpacks y los archivos de Minecraft. Muévela si tu usuario de Windows tiene tildes o caracteres especiales, o si este disco está lleno.",
+      "change": "Cambiar carpeta",
+      "reset": "Volver a la carpeta por defecto",
+      "pick": "Elige la nueva carpeta del launcher",
+      "copying": "Copiando tus modpacks a la nueva carpeta... puede tardar varios minutos",
+      "changed": "Datos copiados ({{size}} GB). Cierra y vuelve a abrir el launcher para usar la nueva carpeta. La carpeta antigua se conserva: puedes borrarla cuando todo funcione.",
+      "restartNeeded": "Al reiniciar, el launcher usará: {{path}}",
+      "busy": "Cierra el juego y espera a que terminen las instalaciones antes de cambiar la carpeta.",
+      "invalid": "Esa carpeta no se puede usar. Elige una carpeta vacía fuera de la actual. ({{details}})",
+      "failed": "No se pudo cambiar la carpeta. No se ha cambiado nada. ({{details}})",
+      "note": "Primero se copian tus datos, así que no se pierde nada si algo falla."
+    },
+    "ramWarning": {
+      "recommendedAdjusted": "Este modpack recomienda {{recommended}} GB de RAM, más de lo que tu PC puede dar. Se usará tu ajuste global ({{ram}} GB). Puedes cambiarlo en las opciones del modpack.",
+      "choiceTooHigh": "Tienes {{ram}} GB de RAM asignados a Minecraft, pero tu PC tiene {{system}} GB. Windows podría quedarse sin memoria: bájalo en Ajustes si el juego o el PC se congelan."
+    },
     "title": "Ajustes",
     "general": "General",
     "minecraft": "Minecraft",
@@ -307,7 +344,48 @@
     "animations": "Animaciones y Transiciones",
     "enableAnimations": "Habilitar animaciones",
     "enableAnimationsDesc": "Desactiva las animaciones para mejor rendimiento en dispositivos de bajos recursos o preferencia personal",
+    "lowPowerMode": "Modo bajo consumo",
+    "lowPowerModeDesc": "Desactiva animaciones y desenfoques para gastar menos CPU y GPU. Consejo: activa también \"Esconder el launcher al jugar\".",
+    "jvmProfile": {
+      "title": "Perfil de rendimiento de Java",
+      "desc": "Argumentos de Java ajustados para Minecraft. \"Desactivado\" lanza igual que antes.",
+      "off": "Desactivado",
+      "low": "Bajo (PCs antiguos)",
+      "balanced": "Equilibrado (recomendado)",
+      "high": "Alto (16 GB de RAM o más)",
+      "global": "Usar el ajuste global"
+    },
+    "javaRuntime": {
+      "temurin": "Usar Java Eclipse Temurin (más reciente)",
+      "temurinDesc": "Descarga Eclipse Temurin y lo usa cuando está listo. Si algo falla, se usa el Java estándar.",
+      "downloading": "Descargando Java {{major}}: {{percent}} %",
+      "installed": "Instalado: {{list}}",
+      "remove": "Borrar Temurin ({{size}} MB)",
+      "removeConfirm": "¿Borrar el Java Temurin descargado? Se usará el Java estándar.",
+      "busy": "Cierra el juego y espera a que terminen las descargas.",
+      "failed": "No se pudo descargar Temurin. Se usará el Java estándar."
+    },
+    "worldBackups": {
+      "title": "Copia de mundos antes de actualizar",
+      "desc": "Antes de actualizar o reinstalar, guarda una copia de los mundos de este modpack (las 3 últimas). Puedes restaurarlas desde las opciones del modpack."
+    },
+    "javaDistributionInstance": {
+      "title": "Java de este modpack",
+      "desc": "Eclipse Temurin se descarga la primera vez que juegas y se usa desde el siguiente lanzamiento. Si algo falla, se usa el Java estándar.",
+      "global": "Usar el ajuste global",
+      "mojang": "Java estándar (Mojang)",
+      "temurin": "Eclipse Temurin (más reciente)"
+    },
     "animationsEnabled": "Las animaciones están habilitadas",
+    "discordPresence": {
+      "title": "Mostrar actividad en Discord",
+      "desc": "Tu perfil de Discord muestra el modpack al que juegas y el tiempo de partida."
+    },
+    "tray": {
+      "hideOnLaunch": "Esconder el launcher al jugar",
+      "hideOnLaunchDesc": "El launcher pasa a la bandeja del sistema al abrir el juego. Vuelve solo cuando cierras el juego.",
+      "openLauncher": "Abrir launcher"
+    },
     "animationsDisabled": "Las animaciones están deshabilitadas",
     "resourceManagement": "Gestión de Recursos",
     "maxConcurrentDownloads": "Máximas descargas concurrentes",
@@ -399,7 +477,24 @@
     "uploadCustomAvatar": "Subir una foto de perfil personalizada",
     "profileUpdated": "Perfil actualizado",
     "uploading": "Subiendo...",
-    "chooseImage": "Elegir Imagen"
+    "chooseImage": "Elegir Imagen",
+    "supportLogs": {
+      "title": "Soporte",
+      "description": "Si el launcher o una instalación falla, abre esta carpeta y envía a soporte launcher.log (sesión actual) y launcher.old.log (sesión anterior).",
+      "openFolder": "Abrir carpeta de logs",
+      "openFailed": "No se pudo abrir la carpeta de logs",
+      "descriptionShare": "Si el launcher o una instalación falla, comparte o copia el log del launcher para soporte. Antes se ocultan los tokens, las IPs, los correos y el nombre de usuario de tu PC. La sesión anterior sirve si el launcher se cerró solo.",
+      "whichLog": "Qué log del launcher",
+      "currentSession": "Sesión actual (launcher.log)",
+      "previousSession": "Sesión anterior (launcher.old.log)",
+      "copyRedacted": "Copiar log censurado",
+      "copied": "Log censurado copiado",
+      "copiedHidden": "Log censurado copiado. Se ha ocultado: {{list}}",
+      "copyFailed": "No se pudo copiar el log",
+      "noLog": "Ese log del launcher todavía no existe."
+    },
+    "displayNamePlaceholder": "Nombre visible",
+    "profileImageAlt": "Imagen de perfil"
   },
   "onboarding": {
     "welcome": {
@@ -513,7 +608,23 @@
     "confirmDeleteAccount": "¿Estás seguro de que quieres eliminar tu cuenta? Esta acción no se puede deshacer.",
     "accountDeleted": "Cuenta eliminada exitosamente",
     "deleteAccountFailed": "Error al eliminar la cuenta",
-    "cannotUnlinkOnlyProvider": "No puedes desvincular tu único método de inicio de sesión"
+    "cannotUnlinkOnlyProvider": "No puedes desvincular tu único método de inicio de sesión",
+    "authDenied": "Has denegado el permiso. Para jugar en el servidor necesitas aceptar el inicio de sesión de Microsoft.",
+    "noMinecraftProfile": "Esta cuenta de Microsoft no tiene Minecraft Java. Si lo tienes por Game Pass, abre una vez el launcher oficial de Minecraft para crear tu perfil y vuelve a intentarlo.",
+    "noXboxAccount": "Esta cuenta de Microsoft no tiene perfil de Xbox. Entra en xbox.com con ella para crearlo y vuelve a intentarlo.",
+    "childAccount": "Esta cuenta es de un menor y necesita permiso del adulto de la familia en Microsoft para jugar.",
+    "authNetwork": "No se pudo conectar con Microsoft. Revisa tu conexión a internet e inténtalo de nuevo.",
+    "confirmSignOutMicrosoft": "¿Seguro que quieres cerrar la sesión? Se quitarán los datos de tu cuenta de Microsoft.",
+    "signOutFailed": "No se pudo cerrar la sesión",
+    "signInMicrosoft": "Iniciar sesión con Microsoft",
+    "authenticated": "Sesión iniciada con Microsoft",
+    "confirmUnlinkDiscord": "¿Seguro que quieres desvincular tu cuenta de Discord? No podrás publicar modpacks hasta que la vuelvas a vincular.",
+    "discordUnlinked": "Cuenta de Discord desvinculada",
+    "discordUnlinkFailed": "No se pudo desvincular la cuenta de Discord",
+    "notLinked": "Sin vincular",
+    "unlinkFailed": "No se pudo desvincular la cuenta de {{provider}}",
+    "unlinked": "Cuenta de {{provider}} desvinculada",
+    "discordAuthorizeInBrowser": "Autoriza Discord en tu navegador. El launcher se abrirá automáticamente después."
   },
   "about": {
     "title": "Acerca de",
@@ -596,7 +707,15 @@
     "loading": "Obteniendo información de los archivos...",
     "error": "No se pudo obtener la información de los archivos",
     "fileName": "Archivo:",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "verifyingUploads": "Comprobando los archivos con CurseForge...",
+    "uploadsRejected": "Algunos archivos no se pudieron instalar. Deben ser exactamente el archivo de CurseForge. Detalles: {{details}}",
+    "rejectReason": {
+      "not_pending": "{{file}}: este archivo no es uno de los que le faltan a este modpack",
+      "no_data": "{{file}}: CurseForge no devolvió información de este archivo",
+      "bad_name": "{{file}}: CurseForge devolvió un nombre de archivo no válido",
+      "hash_mismatch": "{{file}}: no es exactamente el archivo oficial de CurseForge"
+    }
   },
   "metaStorage": {
     "title": "Almacenamiento Meta",
@@ -607,13 +726,17 @@
     "cleanup": "Limpiar Caché",
     "cleanupSuccess": "Se limpiaron {{count}} elementos",
     "cleanupDescription": "Eliminar archivos en caché que ya no se utilizan",
-    "cacheSize": "Tamaño de la caché"
+    "cacheSize": "Tamaño de la caché",
+    "loadFailed": "No se pudo leer el espacio usado"
   },
   "launcher": {
     "launchFailed": "Error al iniciar: {{error}}",
     "launchSuccess": "Lanzamiento exitoso"
   },
   "common": {
+    "retry": "Reintentar",
+    "showDetails": "Ver detalles",
+    "hideDetails": "Ocultar detalles",
     "showMore": "Mostrar Más",
     "showLess": "Mostrar Menos",
     "loading": "Cargando...",
@@ -624,7 +747,8 @@
     "save": "Guardar",
     "delete": "Eliminar",
     "edit": "Editar",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "or": "o"
   },
   "update": {
     "alphaTitle": "Actualización Alpha disponible",
@@ -667,11 +791,12 @@
     "importing": {
       "name": "Importando modpack...",
       "description": "Por favor espera mientras se importa el modpack",
-      "shortDescription": "Importado desde archivo ZIP local"
+      "shortDescription": "Importado desde archivo ZIP local",
+      "named": "Importando {{name}}..."
     },
     "empty": {
       "title": "Aún no hay modpacks locales",
-      "description": "Importa un modpack de CurseForge para comenzar",
+      "description": "Importa un modpack de CurseForge o Modrinth para empezar",
       "button": "Importa Tu Primer Modpack"
     },
     "downloadDialog": {
@@ -679,7 +804,8 @@
       "message": "Has subido {{count}} archivo(s) que faltaban en este modpack. ¿Te gustaría descargar una versión actualizada del archivo ZIP con estos archivos incluidos en la carpeta overrides?",
       "downloadButton": "Descargar ZIP Actualizado",
       "skipButton": "Continuar Sin Descargar"
-    }
+    },
+    "fileDialogFailed": "No se pudo abrir el selector de archivos"
   },
   "rateLimit": {
     "exceeded": "Límite de Descargas Alcanzado",
@@ -720,7 +846,14 @@
       "joinServer": {
         "title": "Únete a Nuestro Servidor de Discord",
         "description": "Necesitas ser miembro del servidor de Discord de LuminaKraft para publicar modpacks. ¡Únete a nuestra comunidad para comenzar!",
-        "button": "Unirse al Servidor"
+        "button": "Unirse al Servidor",
+        "descriptionCta": "¡Únete a nuestra comunidad para poder publicar modpacks!",
+        "refreshButton": "Ya me he unido: comprobar de nuevo"
+      },
+      "communityComingSoon": {
+        "title": "La publicación de la comunidad llega pronto",
+        "description": "La publicación de modpacks de la comunidad está desactivada mientras terminamos la función.",
+        "descriptionPartners": "Por ahora solo los <strong>Partners</strong> y los <strong>Admins</strong> pueden publicar modpacks. ¡Atento a las novedades!"
       }
     },
     "communityComingSoon": {
@@ -802,7 +935,9 @@
       "confirmTitle": "¿Estás seguro de que quieres reinstalar esta instancia?",
       "confirmDescription": "Reinstalar restablecerá todo el contenido instalado o modificado a lo que proporciona el modpack, eliminando cualquier mod o contenido que hayas añadido encima de la instalación original. Esto puede arreglar comportamiento inesperado si se han hecho cambios a la instancia, pero si tus mundos ahora dependen de contenido adicional instalado, puede romper mundos existentes.",
       "confirm": "Reinstalar modpack",
-      "reinstalling": "Reinstalando..."
+      "reinstalling": "Reinstalando...",
+      "pickFileTitle": "Este modpack se importó desde un archivo: elige el mismo archivo (.mrpack o .zip) para reinstalarlo",
+      "wrongFile": "Ese archivo es de otro modpack. Elige el archivo con el que importaste este."
     },
     "stability": {
       "title": "Estabilidad y Protección del Modpack",
@@ -825,9 +960,11 @@
       "managedByCreator": "Estos ajustes son gestionados por el creador del modpack para asegurar la estabilidad.",
       "customPaths": {
         "hint": "Protege solo rutas que no cambien durante el juego normal.",
-        "volatileWarn": "Esta ruta suele cambiar simplemente jugando o ajustando opciones in-game — se detectará como modificada por el usuario. Prefiere proteger subrutas concretas que sepas que no cambian."
+        "volatileWarn": "Esta ruta suele cambiar simplemente jugando o ajustando opciones in-game — se detectará como modificada por el usuario. Prefiere proteger subrutas concretas que sepas que no cambian.",
+        "blocked": "El launcher ignora esta ruta: el juego la cambia al jugar (o no es una carpeta válida de la instancia), así que protegerla bloquearía a todos los jugadores."
       }
-    }
+    },
+    "images": "Imágenes personalizadas"
   },
   "publishModpack": {
     "title": "Publicar Modpack",
@@ -1298,6 +1435,59 @@
       "title": "Error de Configuración",
       "message": "Faltan las variables de entorno de Supabase. Por favor crea un archivo <1>.env.local</1> basado en <3>.env.example</3>.",
       "retry": "Reintentar"
+    },
+    "repairFailed": "La reparación ha fallado: {{error}}",
+    "reinstallFailed": "La reinstalación ha fallado: {{error}}",
+    "actionFailedWithReason": "No se pudo {{action}}: {{reason}}",
+    "actionVerb": {
+      "install": "instalar el modpack",
+      "update": "actualizar el modpack",
+      "repair": "reparar el modpack",
+      "reinstall": "reinstalar el modpack",
+      "launch": "abrir el juego",
+      "stop": "detener el juego"
+    },
+    "reason": {
+      "rateLimit": "has alcanzado el límite de descargas. Inicia sesión en LuminaKraft para aumentarlo.",
+      "diskSpace": "no queda espacio suficiente en el disco.",
+      "permission": "no hay permisos para escribir en la carpeta del launcher. Revisa el antivirus.",
+      "curseforgeAuth": "CurseForge rechazó la autenticación.",
+      "curseforgeForbidden": "CurseForge denegó el acceso.",
+      "curseforgeApi": "no se pudo conectar con CurseForge.",
+      "corruptFile": "un archivo descargado está corrupto. Vuelve a intentarlo.",
+      "extractFailed": "no se pudo extraer el modpack (¿antivirus o disco lleno?).",
+      "copyFailed": "no se pudieron copiar algunos archivos del modpack (¿antivirus o disco lleno?).",
+      "zipNotFound": "no se encontró el archivo del modpack.",
+      "java": "no se encontró o no se pudo iniciar Java.",
+      "network": "problema de conexión a internet.",
+      "download": "falló una descarga.",
+      "modifiedFile": "Archivo modificado o no autorizado",
+      "corruptDownload": "La descarga del modpack está corrupta. Vuelve a intentar la instalación.",
+      "installInProgress": "este modpack ya se está instalando. Espera a que termine.",
+      "noDownloadFile": "este modpack aún no tiene un archivo para descargar. Inténtalo más tarde o contacta con su creador.",
+      "serverOnly": "esto es un servidor, no un modpack. Entra directamente desde Minecraft.",
+      "modpackDataMissing": "no se pudo cargar la información del modpack. Reinicia el launcher y vuelve a intentarlo.",
+      "invalidModpack": "el archivo del modpack no es válido o está incompleto. Contacta con su creador."
+    },
+    "downloadCorrupt": "Descarga dañada",
+    "connectionTitle": "Error de conexión",
+    "connectionHelp": "No se pudo conectar con LuminaKraft. Comprueba tu conexión a internet y vuelve a intentarlo."
+  },
+  "worldBackups": {
+    "title": "Copias de mundos",
+    "desc": "Copias hechas antes de actualizar o reinstalar. Al restaurar, tus mundos actuales se guardan en una carpeta \"saves.before-restore\".",
+    "none": "Aún no hay copias. Se hará una antes de la próxima actualización o reinstalación.",
+    "restore": "Restaurar",
+    "confirm": "¿Cambiar los mundos actuales por esta copia? Los actuales se guardan en una carpeta \"saves.before-restore\" dentro de la instancia.",
+    "confirmButton": "Restaurar copia",
+    "restoring": "Restaurando...",
+    "restored": "Mundos restaurados",
+    "failed": "No se pudo hacer la copia de tus mundos antes de actualizar. La actualización ha seguido.",
+    "errors": {
+      "noSpace": "No hay espacio libre suficiente para copiar tus mundos.",
+      "busy": "Cierra el juego y espera a que terminen las instalaciones.",
+      "notFound": "Esa copia ya no existe.",
+      "generic": "Algo ha fallado con la copia de mundos."
     }
   },
   "knownErrors": {
@@ -1307,6 +1497,9 @@
     "openFolder": "Abrir Carpeta",
     "needHelp": "¿Necesitas más ayuda?",
     "openTicket": "Abre un ticket en Discord",
+    "jvmProfileOff": "Volver a Desactivado",
+    "jvmProfileOffDone": "Perfil de Java desactivado en este modpack",
+    "jvmProfileOffFailed": "No se pudo cambiar el perfil de Java. Cámbialo en las opciones del modpack.",
     "eocd": {
       "title": "Descarga Corrupta",
       "solution": "El archivo descargado está corrupto o incompleto.\n\n1. Haz clic en 'Reintentar' para volver a descargar\n2. Asegúrate de tener una conexión a internet estable\n3. Si el problema persiste, elimina el modpack y vuelve a intentarlo"
@@ -1338,6 +1531,58 @@
     "sha256Mismatch": {
       "title": "Verificación de Descarga Fallida",
       "solution": "El archivo descargado no coincide con el hash esperado.\n\n1. Haz clic en 'Reintentar' para volver a descargar\n2. Asegúrate de tener una conexión a internet estable\n3. Si el problema persiste, tu conexión puede ser inestable"
+    }
+  },
+  "integrity": {
+    "title": "Verificación Fallida",
+    "subtitle": "Los archivos locales no coinciden con la versión del servidor.",
+    "subtitleWithModpack": "Se han detectado problemas de integridad en \"{{modpack}}\".",
+    "repairAction": "Reparar",
+    "issue": {
+      "modified": "Archivo modificado: {{path}}",
+      "unauthorized": "Archivo no permitido: {{path}}",
+      "missing": "Archivo que falta: {{path}}",
+      "invalidSignature": "Los datos de integridad están dañados o se han editado",
+      "readError": "No se pudieron leer algunos archivos (puede que el antivirus los esté analizando). Espera un momento y vuelve a intentarlo.",
+      "outdated": "Tu versión del modpack no coincide con la del servidor"
+    }
+  },
+  "richPresence": {
+    "inMenu": "En el menú",
+    "playing": "Jugando a {{name}}",
+    "getLauncher": "Descargar launcher"
+  },
+  "shareLog": {
+    "button": "Compartir log",
+    "tooltip": "Sube el log a mclo.gs y copia el enlace para soporte",
+    "confirmText": "Tu log se subirá a mclo.gs, una web pública. Cualquiera con el enlace puede verlo. Se ocultan tu IP y el nombre de usuario de tu PC.",
+    "confirmButton": "Subir y copiar enlace",
+    "uploading": "Subiendo…",
+    "copied": "Enlace copiado. Pégalo en el ticket de Discord.",
+    "linkReady": "Enlace:",
+    "noLog": "No hay log. Abre el juego una vez y vuelve a probar.",
+    "failed": "No se pudo subir el log. Revisa tu conexión.",
+    "checking": "Revisando el log…",
+    "confirmTextRedacted": "Tu log se subirá a mclo.gs, una web pública. Cualquiera con el enlace puede verlo. Antes se ocultan tokens, IPs, correos y el nombre de usuario de tu PC.",
+    "hiddenSummary": "Se ocultará: {{list}}",
+    "nothingHidden": "No se han encontrado tokens, IPs ni correos.",
+    "truncated": "El log es largo: solo se enviarán el principio y el final.",
+    "preview": "Ver qué se envía",
+    "hidePreview": "Ocultar vista previa",
+    "previewTitle": "Últimas 300 líneas, tal como se enviarán",
+    "count": {
+      "tokens_one": "{{count}} token",
+      "tokens_many": "{{count}} tokens",
+      "tokens_other": "{{count}} tokens",
+      "ips_one": "{{count}} IP",
+      "ips_many": "{{count}} IPs",
+      "ips_other": "{{count}} IPs",
+      "emails_one": "{{count}} correo",
+      "emails_many": "{{count}} correos",
+      "emails_other": "{{count}} correos",
+      "paths_one": "{{count}} ruta de usuario",
+      "paths_many": "{{count}} rutas de usuario",
+      "paths_other": "{{count}} rutas de usuario"
     }
   }
 }

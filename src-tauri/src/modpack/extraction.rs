@@ -50,6 +50,12 @@ pub fn extract_zip(zip_path: &PathBuf, extract_to: &PathBuf) -> Result<()> {
         return Err(anyhow!("No valid files found in ZIP archive"));
     }
 
+    let failures = std::sync::Mutex::new(Vec::<String>::new());
+    let record = |msg: String| {
+        eprintln!("❌ {}", msg);
+        if let Ok(mut f) = failures.lock() { f.push(msg); }
+    };
+
     file_info.into_par_iter().for_each(|(index, name)| {
         // Open the file independently in each thread to avoid shared cursor issues
         if let Ok(file_handle) = std::fs::File::open(zip_path) {
@@ -67,29 +73,49 @@ pub fn extract_zip(zip_path: &PathBuf, extract_to: &PathBuf) -> Result<()> {
                         }
 
                         if file.is_dir() {
-                            let _ = std::fs::create_dir_all(&output_path);
+                            if let Err(e) = std::fs::create_dir_all(&output_path) {
+                                record(format!("{}: {}", name, e));
+                            }
                         } else {
                             if let Some(parent) = output_path.parent() {
-                                let _ = std::fs::create_dir_all(parent);
+                                if let Err(e) = std::fs::create_dir_all(parent) {
+                                    record(format!("{}: {}", name, e));
+                                    return;
+                                }
                             }
-                            
-                            if let Ok(mut output_file) = std::fs::File::create(&output_path) {
-                                let _ = std::io::copy(&mut file, &mut output_file);
+
+                            match std::fs::File::create(&output_path) {
+                                Ok(mut output_file) => {
+                                    if let Err(e) = std::io::copy(&mut file, &mut output_file) {
+                                        drop(output_file);
+                                        let _ = std::fs::remove_file(&output_path);
+                                        record(format!("{}: {}", name, e));
+                                    }
+                                }
+                                Err(e) => record(format!("{}: {}", name, e)),
                             }
                         }
                     },
-                    Err(e) => {
-                        eprintln!("⚠️ Warning: Failed to extract file at index {} ({}) from ZIP: {}", index, name, e);
-                    }
+                    Err(e) => record(format!("{} (index {}): {}", name, index, e)),
                 }
             } else {
-                eprintln!("⚠️ Warning: Failed to open ZIP archive in thread for file {}", name);
+                record(format!("{}: could not open ZIP archive", name));
             }
         } else {
-            eprintln!("⚠️ Warning: Failed to open ZIP file in thread for file {}", name);
+            record(format!("{}: could not open ZIP file", name));
         }
     });
-    
+
+    // A file that failed to extract would leave the modpack incomplete with no warning
+    let failures = failures.into_inner().unwrap_or_default();
+    if !failures.is_empty() {
+        return Err(anyhow!(
+            "Failed to extract {} modpack file(s) (antivirus or full disk?): {}",
+            failures.len(),
+            failures.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+        ));
+    }
+
     // Verify extraction worked
     match std::fs::read_dir(extract_to) {
         Ok(entries) => {
@@ -104,4 +130,54 @@ pub fn extract_zip(zip_path: &PathBuf, extract_to: &PathBuf) -> Result<()> {
     }
     
     Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn make_zip(path: &PathBuf, files: &[(&str, &[u8])]) {
+        let file = std::fs::File::create(path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        for (name, data) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    #[test]
+    fn extracts_nested_files() {
+        let dir = std::env::temp_dir().join(format!("lk-extract-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let zip_path = dir.join("pack.zip");
+        make_zip(&zip_path, &[("manifest.json", b"{}"), ("overrides/config/a.toml", b"x=1")]);
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+
+        extract_zip(&zip_path, &out).unwrap();
+
+        assert_eq!(std::fs::read(out.join("overrides/config/a.toml")).unwrap(), b"x=1");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unwritable_target_fails_instead_of_reporting_success() {
+        let dir = std::env::temp_dir().join(format!("lk-extract-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let zip_path = dir.join("pack.zip");
+        make_zip(&zip_path, &[("manifest.json", b"{}"), ("overrides/config/a.toml", b"x=1")]);
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        // A *file* named "overrides" makes creating overrides/config impossible,
+        // the same way an antivirus lock or a full disk would make a write fail.
+        std::fs::write(out.join("overrides"), b"blocker").unwrap();
+
+        let result = extract_zip(&zip_path, &out);
+
+        assert!(result.is_err(), "extraction must fail when a file can't be written");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

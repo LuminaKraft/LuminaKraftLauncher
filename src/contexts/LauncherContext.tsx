@@ -45,7 +45,15 @@ import { listen } from '@tauri-apps/api/event';
 import { supabase, getUserProfile } from '../services/supabaseClient';
 import RateLimitDialog from '../components/RateLimitDialog';
 import { KnownErrorModal } from '../components/KnownErrorModal';
+import { updateService } from '../services/updateService';
 import { matchKnownError, initKnownErrors, type KnownError } from '../utils/knownErrors';
+import { showMenuPresence, showPlayingPresence, clearPresence, playingNameFor } from '../services/discordPresence';
+import { shouldRunPeriodicRefresh } from '../utils/periodicRefresh';
+import { listenJvmProfileFallback, turnOffInstanceJvmProfile } from '../utils/jvmProfile';
+import { createProgressThrottle } from '../utils/progressThrottle';
+import { listenWorldBackupFailed } from '../utils/worldBackups';
+import { listenJavaRuntimeFailed } from '../utils/javaRuntime';
+import { canRunWithoutCatalog, importedModpackId, importedModpackName } from '../utils/importedModpack';
 
 interface LauncherContextType {
   modpacksData: ModpacksData | null;
@@ -254,6 +262,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(launcherReducer, initialState);
   const [failedMods, setFailedMods] = useState<FailedMod[]>([]);
   const [showFailedModsDialog, setShowFailedModsDialog] = useState(false);
+  const [failedModsModpackId, setFailedModsModpackId] = useState<string | undefined>(undefined);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [showUsernameDialog, setShowUsernameDialog] = useState(false);
   const [rateLimitDialog, setRateLimitDialog] = useState<{
@@ -274,6 +283,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     modpackId: string;
     knownError: KnownError | null;
     originalError: string;
+    /** Extra fix button shown in the dialog */
+    action?: 'jvm_profile_off';
   }>({ isOpen: false, modpackId: '', knownError: null, originalError: '' });
   const refreshDataRef = useRef<(() => Promise<void>) | null>(null);
   const launcherService = LauncherService.getInstance();
@@ -283,6 +294,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const initializeApp = async () => {
       try {
+        // Microsoft tokens live in the OS credential store: load them before anything uses them
+        await launcherService.loadSecureSettings();
+        // First start: size the default RAM to this PC before the settings are shown
+        await launcherService.applyAutomaticRamDefault();
         const settings = launcherService.getUserSettings();
         const authService = AuthService.getInstance();
 
@@ -301,15 +316,19 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           ModpackManagementService.getInstance().setMicrosoftAccount(settings.microsoftAccount);
         }
 
-        // Sync Discord roles if needed (last sync > 6 hours ago)
-        const shouldSyncDiscord = await authService.shouldSyncDiscordRoles();
-        if (shouldSyncDiscord) {
-          console.log('🔄 Syncing Discord roles on app launch...');
-          await authService.syncDiscordRoles();
-        }
-
-        // Load initial data - cache will be used if valid (TTL-based)
+        // Load initial data first - cache will be used if valid (TTL-based)
         await refreshData();
+
+        // Then sync Discord roles if needed (last sync > 6 hours ago). It used to run
+        // before the catalog and delayed the first screen; the sync emits a profile
+        // update when done, so the UI picks up new roles by itself.
+        authService.shouldSyncDiscordRoles()
+          .then(shouldSync => {
+            if (!shouldSync) return;
+            console.log('🔄 Syncing Discord roles on app launch...');
+            return authService.syncDiscordRoles();
+          })
+          .catch(err => console.warn('Discord role sync failed:', err));
       } catch (error) {
         console.error('Error initializing app:', error);
         dispatch({ type: 'SET_ERROR', payload: 'Error initializing application' });
@@ -446,10 +465,37 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   // ---------------------------------------------------------------------------
   // Periodic data refresh (every 5 minutes) - uses stale-while-revalidate pattern
   // ---------------------------------------------------------------------------
+  // Eclipse Temurin could not be downloaded: the standard Java keeps working; tell once per session
+  useEffect(() => {
+    const unlisten = listenJavaRuntimeFailed(() => {
+      toast.error(t('settings.javaRuntime.failed'));
+    });
+    return () => {
+      void unlisten.then((fn) => fn()).catch(() => {});
+    };
+  }, [t]);
+
+  // The world backup before an update/reinstall failed: the install went on, tell the player
+  useEffect(() => {
+    const unlisten = listenWorldBackupFailed((_modpackId, errorKey) => {
+      toast.error(`${t('worldBackups.failed')} ${t(errorKey)}`, { duration: 8000 });
+    });
+    return () => {
+      void unlisten.then((fn) => fn()).catch(() => {});
+    };
+  }, [t]);
+
+  const periodicRefreshSkippedRef = useRef(false);
   useEffect(() => {
     // Set up interval to refresh data every 5 minutes
     // The cache TTL handles staleness - no need to clear cache
     const refreshInterval = setInterval(() => {
+      if (!shouldRunPeriodicRefresh(playingCountRef.current, document.visibilityState)) {
+        // Playing or hidden: skip; if a game is running, it refreshes when the last one closes
+        periodicRefreshSkippedRef.current = true;
+        return;
+      }
+      periodicRefreshSkippedRef.current = false;
       console.log('🔄 Periodic data refresh (cache TTL handles staleness)...');
       refreshData().catch(error => {
         console.error('Error in periodic data refresh:', error);
@@ -512,6 +558,16 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       clearTimeout(timeoutId);
     };
   }, [state.userSettings.authMethod, state.userSettings.microsoftAccount?.exp]);
+
+  // Discord Rich Presence: "In the menu" while idle (the launch flow switches it to playing)
+  const playingCountRef = useRef(0);
+  useEffect(() => {
+    if (state.userSettings.discordRichPresence === false) {
+      clearPresence();
+    } else if (playingCountRef.current === 0) {
+      showMenuPresence();
+    }
+  }, [state.userSettings.discordRichPresence]);
 
   // ---------------------------------------------------------------------------
   // Listen for Microsoft token refresh events from backend
@@ -787,6 +843,15 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   };
 
   const installModpackVersion = async (id: string, versionData: any): Promise<boolean> => {
+    const progressThrottle = createProgressThrottle<ProgressInfo>((progress) => {
+      dispatch({
+        type: 'UPDATE_MODPACK_PROGRESS',
+        payload: {
+          id,
+          progress
+        }
+      });
+    });
     try {
       // Create a temporary modpack ID for checking rate limits of the correct modpack
       const rateLimitCheck = await launcherService.checkDownloadRateLimit(id, state.userSettings.clientToken);
@@ -808,15 +873,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         }
       });
 
-      await launcherService.installModpackVersion(id, versionData, (progress) => {
-        dispatch({
-          type: 'UPDATE_MODPACK_PROGRESS',
-          payload: {
-            id,
-            progress
-          }
-        });
-      });
+      await launcherService.installModpackVersion(id, versionData, progressThrottle.push);
+      progressThrottle.cancel();
 
       // Update state to installed
       const status = await launcherService.getModpackStatus(id);
@@ -830,6 +888,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
       return true;
     } catch (error) {
+      progressThrottle.cancel();
       console.error('Error installing modpack version:', error);
       dispatch({
         type: 'SET_MODPACK_STATE',
@@ -844,7 +903,58 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // Modpacks with an action in flight. A ref (not state) so it is updated synchronously:
+  // the busy status is only dispatched after the rate-limit await, so a double click
+  // used to start two installs writing to the same temp ZIP and mods/ folder.
+  const busyModpacksRef = useRef<Set<string>>(new Set());
+  // Installs keep running after the action returns (they run in the background)
+  const backgroundInstallsRef = useRef<Set<string>>(new Set());
+
+  // Don't let a launcher auto-update restart the app in the middle of an install
+  useEffect(() => {
+    updateService.setBusyChecker(() => busyModpacksRef.current.size > 0 || backgroundInstallsRef.current.size > 0);
+    return () => updateService.setBusyChecker(() => false);
+  }, []);
+
+  /**
+   * Show the friendly "known error" dialog (translated title + steps) for an action error.
+   * Each action catches its own errors, so without this the player only ever saw raw
+   * backend text like "Failed to read chunk: error decoding response body".
+   * Returns true when a dialog was shown.
+   */
+  const presentActionError = (modpackId: string, err: unknown): boolean => {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.includes('INSTALL_CANCELLED')) {
+      // The player pressed Cancel: not an error
+      toast(t('modpacks.installCancelled'));
+      return true;
+    }
+    const knownError = matchKnownError(message);
+    if (!knownError) return false;
+    setKnownErrorDialog({ isOpen: true, modpackId, knownError, originalError: message });
+    return true;
+  };
+
   const performModpackAction = async (
+    action: 'install' | 'update' | 'launch' | 'repair' | 'reinstall' | 'stop',
+    modpackId: string
+  ): Promise<boolean> => {
+    if (action === 'stop') {
+      return runModpackAction(action, modpackId);
+    }
+    if (busyModpacksRef.current.has(modpackId) || backgroundInstallsRef.current.has(modpackId)) {
+      console.warn(`⏳ Ignoring ${action} for ${modpackId}: another action is already running`);
+      return false;
+    }
+    busyModpacksRef.current.add(modpackId);
+    try {
+      return await runModpackAction(action, modpackId);
+    } finally {
+      busyModpacksRef.current.delete(modpackId);
+    }
+  };
+
+  const runModpackAction = async (
     action: 'install' | 'update' | 'launch' | 'repair' | 'reinstall' | 'stop',
     modpackId: string
   ): Promise<boolean> => {
@@ -852,18 +962,18 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       id: string
     }) => m.id === modpackId);
 
-    // For launch and stop actions, we don't need the modpack data from server
-    // These actions work with locally installed modpacks
-    if (!modpack && action !== 'launch' && action !== 'stop') {
-      throw new Error('Modpack no encontrado');
+    // Some actions work from the installed instance alone (e.g. a modpack imported
+    // from a file, which is never in the catalog)
+    if (!modpack && !canRunWithoutCatalog(action)) {
+      throw new Error('MODPACK_DATA_MISSING: modpack not found in the catalog');
     }
 
     // Verificar si el modpack requiere ZIP (no es vanilla/paper)
     // Only check for actions that need download from catalog (not reinstall - reads from instance metadata)
     if (modpack && !modpack.urlModpackZip && (action === 'install' || action === 'update')) {
       if (modpack.ip) {
-        // Es un servidor vanilla/paper, solo se puede "conectar"
-        throw new Error(`Este es un servidor ${modpack.modloader}. IP: ${modpack.ip}`);
+        // Vanilla/Paper server: there is nothing to install, the player joins it from Minecraft
+        throw new Error(`SERVER_ONLY: ${modpack.modloader} server at ${modpack.ip}`);
       } else {
         // Check if it's a community modpack that might not have been fully configured
         console.error('Modpack missing urlModpackZip:', {
@@ -873,15 +983,43 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           modpack
         });
         if (modpack.category === 'community') {
-          throw new Error('Este modpack de comunidad aún no tiene un archivo disponible para descarga. Por favor contacta al creador del modpack. Intenta refrescar el launcher (Cmd+R).');
+          throw new Error('NO_DOWNLOAD_FILE: this community modpack has no file available for download yet');
         } else {
-          throw new Error('Este modpack no tiene archivo disponible para descarga. Intenta refrescar el launcher (Cmd+R).');
+          throw new Error('NO_DOWNLOAD_FILE: this modpack has no file available for download');
         }
       }
     }
 
-    // Check rate limit BEFORE changing state for install action
-    if (action === 'install') {
+    // Check disk, Java and network before downloading anything, so the player gets the
+    // reason and the fix up front instead of a download that fails half way
+    if ((action === 'install' || action === 'update') && modpack) {
+      const issues = await launcherService.runPreflight(modpack.urlModpackZip ? [modpack.urlModpackZip] : []);
+      if (issues.length > 0) {
+        const issue = issues[0];
+        const knownError = matchKnownError(`preflight:${issue.code}`);
+        if (knownError) {
+          const lang = (i18n.language?.startsWith('es') ? 'es' : 'en') as 'es' | 'en';
+          // Fill {{detail}} in the translated text with what was found
+          const fill = (text: string) => text.replace('{{detail}}', issue.detail);
+          setKnownErrorDialog({
+            isOpen: true,
+            modpackId,
+            knownError: {
+              ...knownError,
+              [lang]: { title: knownError[lang].title, solution: fill(knownError[lang].solution) },
+            },
+            originalError: issues.map(i => `${i.code}: ${i.detail}`).join('\n'),
+          });
+          return false;
+        }
+      }
+    }
+
+    // Check rate limit BEFORE changing state for install action.
+    // A retry after a failed first install is not a new download: counting it locked
+    // players out after a couple of network errors.
+    const isRetryAfterFailure = state.modpackStates[modpackId]?.failedFirstInstall === true;
+    if (action === 'install' && !isRetryAfterFailure) {
       try {
         const rateLimitCheck = await launcherService.checkDownloadRateLimit(modpackId, state.userSettings.clientToken);
 
@@ -923,6 +1061,16 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     });
 
     try {
+      // At most one progress re-render every 250 ms; a delayed update is dropped once the
+      // action is over so it can't overwrite the final state
+      const progressThrottle = createProgressThrottle<ProgressInfo>((progress) => {
+        dispatch({
+          type: 'UPDATE_MODPACK_PROGRESS',
+          payload: { id: modpackId, progress },
+        });
+      }, {
+        isActive: () => busyModpacksRef.current.has(modpackId) || backgroundInstallsRef.current.has(modpackId),
+      });
       const onProgress = (progress: ProgressInfo) => {
         // Customize messages for repair action
         let generalMessage = translateBackendMessage(progress.generalMessage || '');
@@ -936,31 +1084,29 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        dispatch({
-          type: 'UPDATE_MODPACK_PROGRESS',
-          payload: {
-            id: modpackId,
-            progress: {
-              percentage: progress.percentage,
-              currentFile: progress.currentFile,
-              downloadSpeed: progress.downloadSpeed,
-              eta: progress.eta,
-              step: progress.step,
-              generalMessage: generalMessage,
-              detailMessage: progress.detailMessage
-            }
-          },
+        progressThrottle.push({
+          percentage: progress.percentage,
+          currentFile: progress.currentFile,
+          downloadSpeed: progress.downloadSpeed,
+          eta: progress.eta,
+          step: progress.step,
+          generalMessage: generalMessage,
+          detailMessage: progress.detailMessage
         });
       };
 
       switch (action) {
         case 'install':
-          // Start install in background - don't await so we can return immediately
+          // Start install in background - don't await so we can return immediately.
+          // Tracked separately because performModpackAction's busy guard is released as
+          // soon as this returns, while the install keeps running.
+          backgroundInstallsRef.current.add(modpackId);
           (async () => {
             try {
               const failedModsResult = await launcherService.installModpackWithFailedTracking(modpackId, onProgress);
               if (failedModsResult && failedModsResult.length > 0) {
                 setFailedMods(failedModsResult);
+                setFailedModsModpackId(modpackId);
                 setShowFailedModsDialog(true);
               }
               // Update state after completion
@@ -985,9 +1131,9 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
                 setIntegrityErrorDialog({
                   isOpen: true,
                   modpackId,
-                  issues: [errorMessage],
+                  issues: [t('errors.reason.corruptDownload')],
                   modpackName,
-                  title: t('errors.downloadCorrupt', 'Descarga Corrupta')
+                  title: t('errors.downloadCorrupt')
                 });
                 // Reset state to not_installed so user can retry cleanly
                 dispatch({
@@ -1000,13 +1146,31 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
                 return;
               }
 
+              // A failed first install has no instance.json yet: offer "Retry installation", not Repair
+              const previousState = state.modpackStates[modpackId];
+              const failedFirstInstall = !previousState || previousState.status === 'not_installed' || previousState.failedFirstInstall === true;
+
+              // Cancelled by the player: back to the state before, no error shown
+              if (errorMessage.includes('INSTALL_CANCELLED')) {
+                const statusAfterCancel = failedFirstInstall ? 'not_installed' : await launcherService.getModpackStatus(modpackId);
+                dispatch({
+                  type: 'SET_MODPACK_STATE',
+                  payload: { id: modpackId, state: createModpackState(statusAfterCancel) },
+                });
+                presentActionError(modpackId, error);
+                return;
+              }
+
               dispatch({
                 type: 'SET_MODPACK_STATE',
                 payload: {
                   id: modpackId,
-                  state: createModpackState('error', { error: errorMessage }),
+                  state: createModpackState('error', { error: errorMessage, failedFirstInstall }),
                 },
               });
+              presentActionError(modpackId, error);
+            } finally {
+              backgroundInstallsRef.current.delete(modpackId);
             }
           })();
           return true; // Return immediately - install continues in background
@@ -1015,11 +1179,14 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
             const updateFailedModsResult = await launcherService.updateModpack(modpackId, onProgress);
             if (updateFailedModsResult && updateFailedModsResult.length > 0) {
               setFailedMods(updateFailedModsResult);
-              setShowFailedModsDialog(true);
+              setFailedModsModpackId(modpackId);
+                setShowFailedModsDialog(true);
             }
           } catch (error: any) {
             console.error('Update failed:', error);
-            toast.error(t('modpacks.updateFailed', { error: error.message || String(error) }));
+            if (!presentActionError(modpackId, error)) {
+              toast.error(t('modpacks.updateFailed', { error: error.message || String(error) }));
+            }
           } finally {
             // Always update status after completion or failure
             const finalStatus = await launcherService.getModpackStatus(modpackId);
@@ -1061,6 +1228,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
           let unlistenStart: (() => void) | null = null;
           let unlistenExit: (() => void) | null = null;
+          let unlistenJvmFallback: (() => void) | null = null;
           let startTime: number | null = null;
           let activeStatusInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -1081,6 +1249,20 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
                 },
               });
 
+              playingCountRef.current += 1;
+              if (state.userSettings.discordRichPresence !== false) {
+                const playing = state.modpacksData?.modpacks.find(m => m.id === modpackId);
+                playingNameFor(modpackId, playing?.name, async () =>
+                  (await launcherService.getInstanceMetadata(modpackId))?.name
+                ).then((name) => showPlayingPresence(name, playing?.logo));
+              }
+
+              // Get the launcher out of the way while playing; Rust brings it back on exit
+              if (state.userSettings.hideToTrayOnLaunch) {
+                invoke('hide_to_tray_for_game', { modpackId, showLabel: t('settings.tray.openLauncher') })
+                  .catch((err) => console.error('Failed to hide to tray', err));
+              }
+
               // Update active status immediately
               launcherService.updateActiveStatus(modpackId);
 
@@ -1090,7 +1272,39 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
               }, 2 * 60 * 1000); // 2 minutes
             });
 
-            unlistenExit = await listen(exitEvent, () => {
+            unlistenExit = await listen<{
+              crashed?: boolean; exitCode?: number | null; crashReport?: string | null;
+              shortSession?: boolean; cause?: string | null; causeLine?: string | null;
+            }>(exitEvent, (event) => {
+              // The game died on its own (not closed by the player, not Stop): explain it,
+              // with the specific cause found in the crash report / latest.log when there is one
+              const exitInfo = event.payload;
+              if (exitInfo && typeof exitInfo === 'object' && exitInfo.crashed) {
+                const knownError = (exitInfo.cause ? matchKnownError(`crash_cause:${exitInfo.cause}`) : null)
+                  ?? matchKnownError('game_crashed');
+                if (knownError) {
+                  const details = [
+                    `Exit code: ${exitInfo.exitCode ?? 'unknown'}${exitInfo.shortSession ? ' (closed while loading)' : ''}`,
+                    exitInfo.causeLine ? `Log: ${exitInfo.causeLine}` : null,
+                    exitInfo.crashReport ? `Crash report: ${exitInfo.crashReport}` : 'No crash report was written',
+                  ].filter(Boolean).join('\n');
+                  setKnownErrorDialog({ isOpen: true, modpackId, knownError, originalError: details });
+                }
+              }
+
+              playingCountRef.current = Math.max(0, playingCountRef.current - 1);
+              if (playingCountRef.current === 0 && state.userSettings.discordRichPresence !== false) {
+                showMenuPresence();
+              }
+
+              // Catch up on the periodic refresh that was skipped while playing
+              if (playingCountRef.current === 0 && periodicRefreshSkippedRef.current) {
+                periodicRefreshSkippedRef.current = false;
+                refreshDataRef.current?.().catch((error) => {
+                  console.error('Error refreshing data after game exit:', error);
+                });
+              }
+
               // Clear active status interval
               if (activeStatusInterval) {
                 clearInterval(activeStatusInterval);
@@ -1120,6 +1334,15 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
               // Cleanup listeners once exited
               if (unlistenStart) unlistenStart();
               if (unlistenExit) unlistenExit();
+              if (unlistenJvmFallback) unlistenJvmFallback();
+            });
+
+            // Java rejected the Java profile: the game still launches without it; explain once per session
+            unlistenJvmFallback = await listenJvmProfileFallback(modpackId, (details) => {
+              const knownError = matchKnownError('crash_cause:jvm_args');
+              if (knownError) {
+                setKnownErrorDialog({ isOpen: true, modpackId, knownError, originalError: details, action: 'jvm_profile_off' });
+              }
             });
           } catch (err) {
             console.error('Error setting up runtime listeners', err);
@@ -1130,12 +1353,17 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
             await launcherService.launchModpack(modpackId);
           } catch (err: any) {
             console.error(`Failed to launch modpack ${modpackId}:`, err);
+            if (unlistenJvmFallback) unlistenJvmFallback();
+
+            // A newer version was published: go back to 'outdated' so the button offers Update
+            const launchErrorText = String(err?.message ?? err);
+            const isOutdated = launchErrorText.includes('MODPACK_OUTDATED');
 
             dispatch({
               type: 'SET_MODPACK_STATE',
               payload: {
                 id: modpackId,
-                state: createModpackState('installed', {
+                state: createModpackState(isOutdated ? 'outdated' : 'installed', {
                   translations: state.modpackStates[modpackId]?.translations,
                   features: state.modpackStates[modpackId]?.features,
                 }),
@@ -1154,9 +1382,12 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
               return false; // Indicate failure
             }
 
-            toast.error(t('launcher.launchFailed', {
-              error: err.message
-            }));
+            // Expired Microsoft session, outdated modpack, network... get the friendly dialog
+            if (!presentActionError(modpackId, err)) {
+              toast.error(t('launcher.launchFailed', {
+                error: err.message
+              }));
+            }
             return false; // Indicate failure
           }
           break;
@@ -1167,11 +1398,14 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
             const repairFailedModsResult = await launcherService.repairModpack(modpackId, onProgress);
             if (repairFailedModsResult && repairFailedModsResult.length > 0) {
               setFailedMods(repairFailedModsResult);
-              setShowFailedModsDialog(true);
+              setFailedModsModpackId(modpackId);
+                setShowFailedModsDialog(true);
             }
           } catch (error: any) {
             console.error('Repair failed:', error);
-            toast.error(`Repair failed: ${error.message || String(error)}`);
+            if (!presentActionError(modpackId, error)) {
+              toast.error(t('errors.repairFailed', { error: error.message || String(error) }));
+            }
           } finally {
             const finalStatus = await launcherService.getModpackStatus(modpackId);
             dispatch({
@@ -1189,14 +1423,25 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         case 'reinstall':
           // Aggressive reinstall - resets instance to clean state (removes added mods)
           try {
-            const reinstallFailedModsResult = await launcherService.reinstallModpack(modpackId, onProgress);
-            if (reinstallFailedModsResult && reinstallFailedModsResult.length > 0) {
-              setFailedMods(reinstallFailedModsResult);
-              setShowFailedModsDialog(true);
+            if (!modpack) {
+              // Imported from a file: not in the catalog, so the player picks the file again.
+              // Closing the picker just leaves the instance as it was.
+              await launcherService.reinstallImportedModpack(modpackId, onProgress);
+            } else {
+              const reinstallFailedModsResult = await launcherService.reinstallModpack(modpackId, onProgress);
+              if (reinstallFailedModsResult && reinstallFailedModsResult.length > 0) {
+                setFailedMods(reinstallFailedModsResult);
+                setFailedModsModpackId(modpackId);
+                setShowFailedModsDialog(true);
+              }
             }
           } catch (error: any) {
             console.error('Reinstall failed:', error);
-            toast.error(`Reinstall failed: ${error.message || String(error)}`);
+            if (String(error?.message ?? error).includes('IMPORT_FILE_MISMATCH')) {
+              toast.error(t('profileOptions.reinstall.wrongFile'));
+            } else if (!presentActionError(modpackId, error)) {
+              toast.error(t('errors.reinstallFailed', { error: error.message || String(error) }));
+            }
           } finally {
             const finalStatus = await launcherService.getModpackStatus(modpackId);
             dispatch({
@@ -1309,15 +1554,30 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         errorMessage = String(error).toLowerCase();
       }
 
-      // Add context for repair actions
-      const isRepairAction = action === 'repair';
-      const repairPrefix = isRepairAction ? 'reparación' : (action === 'install' ? 'instalación' : action === 'update' ? 'actualización' : action);
+      // Outdated install: back to 'outdated' so the main button offers Update, and explain why
+      if (errorMessage.includes('modpack_outdated')) { // errorMessage is lowercased above
+        dispatch({
+          type: 'SET_MODPACK_STATE',
+          payload: {
+            id: modpackId,
+            state: {
+              ...(state.modpackStates[modpackId] || createModpackState('outdated')),
+              status: 'outdated'
+            },
+          },
+        });
+        const knownError = matchKnownError(errorMessage);
+        if (knownError) {
+          setKnownErrorDialog({ isOpen: true, modpackId, knownError, originalError: errorMessage });
+        }
+        return false;
+      }
 
       // Check for integrity errors (anti-cheat)
       if (errorMessage.includes('verificación de integridad') || errorMessage.includes('modificaciones no autorizadas')) {
         // Parse issues from error message
         const issuesMatch = errorMessage.match(/• ([^\n]+)/g);
-        const issues = issuesMatch ? issuesMatch.map(i => i.replace('• ', '')) : ['Archivo modificado o no autorizado'];
+        const issues = issuesMatch ? issuesMatch.map(i => i.replace('• ', '')) : [t('errors.reason.modifiedFile')];
 
         setIntegrityErrorDialog({
           isOpen: true,
@@ -1340,11 +1600,11 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       }
 
       // Check for download corruption errors
-      if (errorMessage.includes('descarga corrupta') || errorMessage.includes('sha256 no coincide')) {
+      if (errorMessage.includes('corrupted download') || errorMessage.includes('sha256 mismatch')) {
         setIntegrityErrorDialog({
           isOpen: true,
           modpackId,
-          issues: ['La descarga del modpack está corrupta. Vuelve a intentar la instalación.']
+          issues: [t('errors.reason.corruptDownload')]
         });
 
         dispatch({
@@ -1360,63 +1620,56 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         return false;
       }
 
-      if (errorMessage.includes('429') || errorMessage.includes('rate limit') || errorMessage.includes('too many requests')) {
-        userFriendlyError = `Error durante la ${repairPrefix}: Límite de solicitudes alcanzado. Crea una cuenta de LuminaKraft para aumentar tus límites.`;
-      } else if (errorMessage.includes('failed to extract zip file') || errorMessage.includes('no such file or directory')) {
-        userFriendlyError = `Error durante la ${repairPrefix}: No se pudo extraer el archivo ZIP`;
-      } else if (errorMessage.includes('java') || errorMessage.includes('No such file or directory') || errorMessage.includes('exec format error')) {
-        userFriendlyError = `Error durante la ${repairPrefix}: Java no válido o no encontrado`;
-      } else if (errorMessage.includes('zip file not found') || errorMessage.includes('file not found')) {
-        userFriendlyError = `Error durante la ${repairPrefix}: Archivo ZIP no encontrado`;
-      } else if (errorMessage.includes('permission denied')) {
-        userFriendlyError = `Error durante la ${repairPrefix}: Permisos insuficientes`;
-      } else if (errorMessage.includes('no space left') || errorMessage.includes('disk space')) {
-        userFriendlyError = `Error durante la ${repairPrefix}: Espacio en disco insuficiente`;
-      } else if (errorMessage.includes('corrupted') || errorMessage.includes('invalid zip')) {
-        userFriendlyError = `Error durante la ${repairPrefix}: Archivo corrupto o inválido`;
-      } else if (errorMessage.includes('network') || errorMessage.includes('connection')) {
-        userFriendlyError = `Error durante la ${repairPrefix}: Problema de conexión de red`;
-      } else if (errorMessage.includes('failed to download')) {
-        userFriendlyError = `Error durante la ${repairPrefix}: Fallo en la descarga`;
-      } else if (errorMessage.includes('authentication failed (401)') ||
-        errorMessage.includes('not authorized') ||
-        errorMessage.includes('curseforge api authentication failed')) {
-        userFriendlyError = `Error durante la ${repairPrefix}: Autenticación fallida con CurseForge`;
-      } else if (errorMessage.includes('access forbidden (403)') ||
-        errorMessage.includes('curseforge api access forbidden')) {
-        userFriendlyError = `Error durante la ${repairPrefix}: Acceso prohibido a CurseForge`;
-      } else if (errorMessage.includes('curseforge api') || errorMessage.includes('failed to retrieve any mod file information')) {
-        userFriendlyError = `Error durante la ${repairPrefix}: Problema con la API de CurseForge`;
-      } else {
-        // Use the original error message as fallback, but add context for repair
-        let originalError = '';
-        if (error instanceof Error) {
-          originalError = error.message;
-        } else if (typeof error === 'string') {
-          originalError = error;
-        } else if (error && typeof error === 'object' && 'message' in error) {
-          originalError = String(error.message);
-        } else {
-          originalError = String(error);
-        }
+      // Ordered from most specific to most general; every message is translated.
+      // (The old chain matched any text containing "java" as "invalid Java" and
+      // "no such file" as a ZIP extraction error.)
+      const reasonKey =
+        (errorMessage.includes('429') || errorMessage.includes('rate limit') || errorMessage.includes('too many requests')) ? 'rateLimit'
+        : (errorMessage.includes('no space left') || errorMessage.includes('disk space') || errorMessage.includes('os error 112') || errorMessage.includes('os error 28')) ? 'diskSpace'
+        : (errorMessage.includes('permission denied') || errorMessage.includes('access is denied') || errorMessage.includes('os error 5)')) ? 'permission'
+        : (errorMessage.includes('authentication failed (401)') || errorMessage.includes('curseforge api authentication failed')) ? 'curseforgeAuth'
+        : (errorMessage.includes('access forbidden (403)') || errorMessage.includes('curseforge api access forbidden')) ? 'curseforgeForbidden'
+        : (errorMessage.includes('curseforge api') || errorMessage.includes('failed to retrieve any mod file information')) ? 'curseforgeApi'
+        : (errorMessage.includes('invalid zip') || errorMessage.includes('could not find eocd') || errorMessage.includes('corrupted')) ? 'corruptFile'
+        : (errorMessage.includes('install_in_progress')) ? 'installInProgress'
+        : (errorMessage.includes('no_download_file')) ? 'noDownloadFile'
+        : (errorMessage.includes('server_only')) ? 'serverOnly'
+        : (errorMessage.includes('modpack_data_missing')) ? 'modpackDataMissing'
+        : (errorMessage.includes('invalid_modpack')) ? 'invalidModpack'
+        : (errorMessage.includes('failed to extract')) ? 'extractFailed'
+        : (errorMessage.includes('could not copy')) ? 'copyFailed'
+        : (errorMessage.includes('zip file not found')) ? 'zipNotFound'
+        : (errorMessage.includes('java') && (errorMessage.includes('not found') || errorMessage.includes('no such file') || errorMessage.includes('exec format error') || errorMessage.includes('failed to start'))) ? 'java'
+        : (errorMessage.includes('network') || errorMessage.includes('connection') || errorMessage.includes('error sending request') || errorMessage.includes('timed out')) ? 'network'
+        : (errorMessage.includes('failed to download')) ? 'download'
+        : null;
 
-        // If the error already mentions repair context, keep it as is
-        if (originalError.toLowerCase().includes('reparación') ||
-          originalError.toLowerCase().includes('repair')) {
-          userFriendlyError = originalError;
-        } else {
-          userFriendlyError = `Error durante la ${repairPrefix}: ${originalError}`;
-        }
+      const actionLabel = t(`errors.actionVerb.${action}`, { defaultValue: action });
+      if (reasonKey) {
+        userFriendlyError = t('errors.actionFailedWithReason', { action: actionLabel, reason: t(`errors.reason.${reasonKey}`) });
+      } else {
+        // Unknown error: keep the original text so support can see what happened
+        const originalError = error instanceof Error ? error.message
+          : typeof error === 'string' ? error
+          : (error && typeof error === 'object' && 'message' in error) ? String((error as { message: unknown }).message)
+          : String(error);
+        userFriendlyError = t('errors.actionFailedWithReason', { action: actionLabel, reason: originalError });
       }
+
+      // state.modpackStates still holds the status from before this action started
+      const previousState = state.modpackStates[modpackId];
+      const failedFirstInstall = action === 'install' &&
+        (!previousState || previousState.status === 'not_installed' || previousState.failedFirstInstall === true);
 
       dispatch({
         type: 'SET_MODPACK_STATE',
         payload: {
           id: modpackId,
           state: {
-            ...(state.modpackStates[modpackId] || createModpackState('not_installed')),
+            ...(previousState || createModpackState('not_installed')),
             status: 'error',
-            error: userFriendlyError
+            error: userFriendlyError,
+            failedFirstInstall
           },
         },
       });
@@ -1629,12 +1882,9 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         throw new Error('No manifest found in ZIP file (expected manifest.json or modrinth.index.json)');
       }
 
-      // Create a safe ID for event names (alphanumeric, -, /, :, _ only)
-      const fileName = filePath.split('/').pop() || 'modpack';
-      const safeName = (manifest.name || fileName.replace(/\.(zip|mrpack)$/, ''))
-        .replace(/[^a-zA-Z0-9\-/:_]/g, '_')
-        .replace(/_{2,}/g, '_')
-        .toLowerCase();
+      // Same id as the service gives the backend install, so Cancel can find it
+      const safeName = importedModpackId(manifest.name, filePath);
+      const modpackName = importedModpackName(manifest.name, filePath);
 
       // Parse modloader info based on manifest type
       let modloaderInfo = { loader: 'forge', version: '' };
@@ -1667,7 +1917,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       try {
         const modpackData = {
           id: safeName,
-          name: manifest.name || fileName.replace(/\.(zip|mrpack)$/, ''),
+          name: modpackName,
           version: manifest.version || manifest.versionId || '',
           minecraftVersion,
           modloader: modloaderInfo.loader,
@@ -1687,40 +1937,58 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           state: createModpackState('installing', {
             progress: {
               percentage: 0,
-              currentFile: 'Preparing import...',
+              currentFile: t('progress.preparing'),
               downloadSpeed: '',
               eta: '',
               step: 'initializing',
-              generalMessage: `Importing ${manifest.name || fileName.replace(/\.(zip|mrpack)$/, '')}...`,
+              generalMessage: t('myModpacks.importing.named', { name: modpackName }),
               detailMessage: ''
             }
           })
         }
       });
 
-      // Create progress callback
+      // Create progress callback (at most one re-render every 250 ms)
+      const progressThrottle = createProgressThrottle<ProgressInfo>((progress) => {
+        dispatch({
+          type: 'UPDATE_MODPACK_PROGRESS',
+          payload: { id: safeName, progress },
+        });
+      });
       const onProgress = (progress: ProgressInfo) => {
         const generalMessage = translateBackendMessage(progress.generalMessage || '');
 
-        dispatch({
-          type: 'UPDATE_MODPACK_PROGRESS',
-          payload: {
-            id: safeName,
-            progress: {
-              percentage: progress.percentage,
-              currentFile: progress.currentFile,
-              downloadSpeed: progress.downloadSpeed,
-              eta: progress.eta,
-              step: progress.step,
-              generalMessage: generalMessage,
-              detailMessage: progress.detailMessage
-            }
-          },
+        progressThrottle.push({
+          percentage: progress.percentage,
+          currentFile: progress.currentFile,
+          downloadSpeed: progress.downloadSpeed,
+          eta: progress.eta,
+          step: progress.step,
+          generalMessage: generalMessage,
+          detailMessage: progress.detailMessage
         });
       };
 
       // Install the modpack
-      await launcherService.installModpackFromZip(filePath, onProgress);
+      try {
+        await launcherService.installModpackFromZip(filePath, onProgress);
+      } catch (installError) {
+        // Failed or cancelled: leave "installing", or the card stays stuck with a
+        // Cancel button that has nothing left to stop
+        try {
+          localStorage.removeItem(`installing_modpack_${safeName}`);
+        } catch (_e) {
+          // Ignore cleanup errors
+        }
+        dispatch({
+          type: 'SET_MODPACK_STATE',
+          payload: { id: safeName, state: createModpackState('not_installed') },
+        });
+        await loadModpackStates();
+        throw installError;
+      } finally {
+        progressThrottle.cancel();
+      }
 
       // Update state to installed
       dispatch({
@@ -1741,7 +2009,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       // Reload instance states to reflect the new installation
       await loadModpackStates();
     } catch (error) {
-      console.error('Error installing modpack from ZIP:', error);
+      // A cancel asked for by the player is not an error; the caller reports it
+      if (!String(error instanceof Error ? error.message : error).includes('INSTALL_CANCELLED')) {
+        console.error('Error installing modpack from ZIP:', error);
+      }
       throw error;
     }
   };
@@ -1787,6 +2058,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         isOpen={showFailedModsDialog}
         onClose={() => setShowFailedModsDialog(false)}
         failedMods={failedMods}
+        modpackId={failedModsModpackId}
       />
       <RateLimitDialog
         isOpen={rateLimitDialog.isOpen}
@@ -1842,6 +2114,16 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         }}
         knownError={knownErrorDialog.knownError!}
         modpackId={knownErrorDialog.modpackId}
+        extraAction={knownErrorDialog.action === 'jvm_profile_off' && knownErrorDialog.modpackId
+          ? {
+            label: t('knownErrors.jvmProfileOff'),
+            onClick: () => {
+              turnOffInstanceJvmProfile(knownErrorDialog.modpackId)
+                .then(() => toast.success(t('knownErrors.jvmProfileOffDone')))
+                .catch(() => toast.error(t('knownErrors.jvmProfileOffFailed')));
+            },
+          }
+          : undefined}
         originalError={knownErrorDialog.originalError}
       />
     </LauncherContext.Provider>

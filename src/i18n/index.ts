@@ -69,4 +69,13 @@ i18n
     }
   });
 
+// Keep <html lang> on the chosen language so screen readers pronounce the UI correctly
+// (index.html ships lang="es", which was wrong for English players). L-09.
+const syncHtmlLang = (lng?: string) => {
+  if (typeof document === 'undefined' || !lng) return;
+  document.documentElement.lang = lng.startsWith('es') ? 'es' : 'en';
+};
+syncHtmlLang(i18n.language);
+i18n.on('languageChanged', syncHtmlLang);
+
 export default i18n; 

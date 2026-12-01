@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { Modal } from './Modal';
+import { Button } from './Button';
 
 interface LoadingModalProps {
   isOpen: boolean;
@@ -12,7 +14,7 @@ interface LoadingModalProps {
 
 export const LoadingModal: React.FC<LoadingModalProps> = ({
   isOpen,
-  message = 'Loading...',
+  message,
   submessage,
   onCancel,
   cancelDelay = 3000
@@ -35,48 +37,34 @@ export const LoadingModal: React.FC<LoadingModalProps> = ({
     return () => clearTimeout(timer);
   }, [isOpen, onCancel, cancelDelay]);
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-dark-800 border border-dark-600 rounded-xl p-8 shadow-2xl max-w-md w-full mx-4 animate-in zoom-in-95 duration-200">
-        <div className="flex flex-col items-center space-y-4">
-          {/* Spinner */}
-          <div className="relative">
-            <Loader2 className="w-12 h-12 text-lumina-400 animate-spin" />
-            {/* Glow effect */}
-            <div className="absolute inset-0 blur-xl bg-lumina-400/30 animate-pulse"></div>
-          </div>
-
-          {/* Message */}
-          <div className="text-center space-y-2">
-            <h3 className="text-lg font-semibold text-white">
-              {message}
-            </h3>
-            {submessage && (
-              <p className="text-sm text-dark-300">
-                {submessage}
-              </p>
-            )}
-          </div>
-
-          {/* Progress indicator */}
-          <div className="w-full bg-dark-700 rounded-full h-1.5 overflow-hidden">
-            <div className="h-full bg-gradient-to-r from-lumina-500 to-lumina-300 animate-loading-bar"></div>
-          </div>
-
-          {/* Cancel button - appears after delay */}
-          {showCancel && onCancel && (
-            <button
-              onClick={onCancel}
-              className="mt-2 flex items-center gap-2 px-4 py-2 text-sm text-dark-300 hover:text-white transition-colors"
-            >
-              <X className="w-4 h-4" />
-              {t('common.cancel')}
-            </button>
-          )}
+    <Modal open={isOpen} onClose={() => {}} dismiss="none" title={message ?? t('common.loading')} size="sm">
+      <div className="flex flex-col items-center space-y-4 pt-2">
+        {/* Spinner */}
+        <div className="relative">
+          <Loader2 className="w-12 h-12 text-accent animate-spin" aria-hidden="true" />
+          {/* Glow effect */}
+          <div className="absolute inset-0 blur-xl bg-lumina-400/30 animate-pulse" aria-hidden="true"></div>
         </div>
+
+        {submessage && (
+          <p className="text-sm text-fg-secondary text-center">
+            {submessage}
+          </p>
+        )}
+
+        {/* Progress indicator */}
+        <div className="w-full bg-surface-raised rounded-full h-1.5 overflow-hidden" aria-hidden="true">
+          <div className="h-full bg-gradient-to-r from-lumina-500 to-lumina-300 animate-loading-bar"></div>
+        </div>
+
+        {/* Cancel button - appears after delay */}
+        {showCancel && onCancel && (
+          <Button type="button" variant="ghost" size="sm" icon={X} onClick={onCancel}>
+            {t('common.cancel')}
+          </Button>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 };

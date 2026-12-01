@@ -1,22 +1,22 @@
 use anyhow::{Result, anyhow, Context};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::fs;
 use super::types::CurseForgeManifest;
 
 
 
 /// Read manifest from extracted directory
-pub fn read_manifest(temp_dir: &PathBuf) -> Result<CurseForgeManifest> {
+pub fn read_manifest(temp_dir: &Path) -> Result<CurseForgeManifest> {
     let manifest_path = temp_dir.join("manifest.json");
     if !manifest_path.exists() {
-        return Err(anyhow!("El archivo manifest.json no existe en el modpack"));
+        return Err(anyhow!("INVALID_MODPACK: manifest.json not found in the modpack"));
     }
     
     let manifest_content = fs::read_to_string(&manifest_path)
-        .context("No se pudo leer el archivo manifest.json")?;
+        .context("Could not read manifest.json")?;
     
     let manifest: CurseForgeManifest = serde_json::from_str(&manifest_content)
-        .context("Error al parsear manifest.json")?;
+        .context("INVALID_MODPACK: could not parse manifest.json")?;
     
     Ok(manifest)
 }
@@ -35,7 +35,7 @@ pub fn get_modloader_info(manifest: &CurseForgeManifest) -> Result<(String, Stri
         return parse_loader_id(&loader.id);
     }
     
-    Err(anyhow!("No se encontró información del modloader en el manifest"))
+    Err(anyhow!("INVALID_MODPACK: no modloader information in the manifest"))
 }
 
 fn parse_loader_id(loader_id: &str) -> Result<(String, String)> {
@@ -53,8 +53,8 @@ fn parse_loader_id(loader_id: &str) -> Result<(String, String)> {
 /// Process overrides from the manifest
 pub fn process_overrides<F>(
     manifest: &CurseForgeManifest, 
-    temp_dir: &PathBuf, 
-    instance_dir: &PathBuf,
+    temp_dir: &Path, 
+    instance_dir: &Path,
     emit_progress: F
 ) -> Result<()> 
 where
@@ -78,7 +78,7 @@ where
         );
     } else {
         emit_progress(
-            "No se encontraron archivos adicionales en el modpack".to_string(),
+            "progress.noModpackFiles".to_string(),
             99.0,
             "no_overrides_found".to_string()
         );
@@ -93,7 +93,7 @@ fn copy_dir_recursively(src: &Path, dst: &Path) -> Result<()> {
     use walkdir::WalkDir;
 
     if !src.is_dir() {
-        return Err(anyhow!("{} no es un directorio", src.display()));
+        return Err(anyhow!("{} is not a directory", src.display()));
     }
     
     let entries: Vec<_> = WalkDir::new(src)
@@ -101,25 +101,42 @@ fn copy_dir_recursively(src: &Path, dst: &Path) -> Result<()> {
         .filter_map(|e| e.ok())
         .collect();
 
-    entries.into_par_iter().for_each(|entry| {
+    // Collect failures instead of ignoring them: a config or mod that silently fails to copy
+    // (antivirus lock, full disk, OneDrive placeholder) leaves the player with a broken install.
+    let failures: Vec<String> = entries.into_par_iter().filter_map(|entry| {
         let src_path = entry.path();
-        if src_path.is_file() {
-            if let Ok(relative) = src_path.strip_prefix(src) {
-                let dst_path = dst.join(relative);
-                if let Some(parent) = dst_path.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                let _ = std::fs::copy(src_path, dst_path);
+        if !src_path.is_file() {
+            return None;
+        }
+        let relative = src_path.strip_prefix(src).ok()?;
+        let dst_path = dst.join(relative);
+        if dst_path.exists() && crate::modpack::is_player_settings_file(relative) {
+            return None; // keep the player's own settings on updates
+        }
+        if let Some(parent) = dst_path.parent() {
+            if let Err(e) = std::fs::create_dir_all(parent) {
+                return Some(format!("{}: {}", relative.display(), e));
             }
         }
-    });
-    
+        std::fs::copy(src_path, &dst_path)
+            .err()
+            .map(|e| format!("{}: {}", relative.display(), e))
+    }).collect();
+
+    if !failures.is_empty() {
+        return Err(anyhow!(
+            "Could not copy {} modpack file(s) (antivirus or full disk?): {}",
+            failures.len(),
+            failures.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+        ));
+    }
+
     Ok(())
 } 
 
 /// Get relative paths from the overrides folder recursively
 /// NOTE: Always uses forward slashes for cross-platform consistency
-pub fn get_override_relative_paths(_manifest: &CurseForgeManifest, temp_dir: &PathBuf) -> std::collections::HashSet<String> {
+pub fn get_override_relative_paths(_manifest: &CurseForgeManifest, temp_dir: &Path) -> std::collections::HashSet<String> {
     use walkdir::WalkDir;
     let mut paths = std::collections::HashSet::new();
     let overrides_dir = temp_dir.join("overrides"); // Standard CurseForge overrides folder
@@ -137,8 +154,8 @@ pub fn get_override_relative_paths(_manifest: &CurseForgeManifest, temp_dir: &Pa
                 
                 // RESTRICTION: Only track mods/ and resourcepacks/ for integrity
                 // This avoids tracking config/, scripts/, etc. which are allowed to change
-                let is_managed_path = (normalized_path.starts_with("mods/") && normalized_path.ends_with(".jar"))
-                    || (normalized_path.starts_with("resourcepacks/") && normalized_path.ends_with(".zip"));
+                let is_managed_path = (normalized_path.starts_with("mods/") && normalized_path.to_lowercase().ends_with(".jar"))
+                    || (normalized_path.starts_with("resourcepacks/") && normalized_path.to_lowercase().ends_with(".zip"));
                 
                 if is_managed_path {
                     paths.insert(normalized_path);

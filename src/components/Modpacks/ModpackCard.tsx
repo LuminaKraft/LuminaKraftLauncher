@@ -5,7 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { Modpack, ModpackState, ProgressInfo } from '../../types/launcher';
 import { useLauncher } from '../../contexts/LauncherContext';
 import { useAnimation } from '../../contexts/AnimationContext';
-import ConfirmDialog from '../ConfirmDialog';
+import { ConfirmDialog } from '../Common/ConfirmDialog';
 import ProfileOptionsModal from './ProfileOptionsModal';
 import LauncherService from '../../services/launcherService';
 import { UnknownErrorModal } from '../UnknownErrorModal';
@@ -18,7 +18,7 @@ interface ModpackCardProps {
   onSelect: () => void;
   index?: number;
   hideServerBadges?: boolean; // Hide category and status badges for local modpacks
-  isReadOnly?: boolean; // Read-only mode: only show Install/Installed buttons (for Home/Explore)
+  isReadOnly?: boolean; // Home/Explore: no management menu; Install also navigates to My Modpacks
   onNavigateToMyModpacks?: () => void; // Callback to navigate to My Modpacks after install
   onModpackUpdated?: (_updates: { name?: string; logo?: string; backgroundImage?: string }) => void; // Called when modpack is updated
 }
@@ -37,14 +37,14 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
     // Priority: New > Coming Soon (don't show Active if it's New or Coming Soon)
     if (modpack.isNew) {
       return (
-        <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-600/40 text-green-300 border border-green-600/60">
+        <span className="badge rounded-full bg-app/80 border border-success-solid/60 text-success">
           {t('modpacks.status.new')}
         </span>
       );
     }
     if (modpack.isComingSoon) {
       return (
-        <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-blue-600/40 text-blue-300 border border-blue-600/60">
+        <span className="badge rounded-full bg-app/80 border border-lumina-500/60 text-accent">
           {t('modpacks.status.coming_soon')}
         </span>
       );
@@ -94,42 +94,10 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
       };
     }
 
-    // Read-only mode (Home/Explore): Show Install or Installed (disabled) only
-    if (isReadOnly) {
-      // Show installing/updating/reinstalling state
-      if (['installing', 'updating', 'reinstalling'].includes(state.status)) {
-        return {
-          text: state.status === 'installing' ? t('modpacks.installing')
-            : state.status === 'reinstalling' ? t('modpacks.reinstalling', 'Reinstalling...')
-              : t('modpacks.updating'),
-          icon: Loader2,
-          onClick: () => { },
-          className: 'btn-secondary',
-          disabled: true
-        };
-      }
-
-      if (['installed', 'outdated', 'error'].includes(state.status)) {
-        // Show Repair for error state, Installed for others
-        if (state.status === 'error') {
-          return {
-            text: t('modpacks.repair'),
-            icon: Wrench,
-            onClick: () => repairModpack(modpack.id),
-            className: 'btn-warning',
-            disabled: false
-          };
-        }
-        return {
-          text: t('modpacks.installed'),
-          icon: Download,
-          onClick: () => { },
-          className: 'btn-secondary',
-          disabled: true
-        };
-      }
-
-      // Not installed in read-only mode: Show Install with navigation
+    // Home/Explore: installing from here also takes the player to My Modpacks.
+    // Every other state uses the same buttons as My Modpacks, so an installed
+    // modpack shows Play (or Update) instead of a grey "Installed" label.
+    if (isReadOnly && state.status === 'not_installed' && requiresModpack) {
       return {
         text: t('modpacks.install'),
         icon: Download,
@@ -209,6 +177,15 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
           disabled: true
         };
       case 'error':
+        if (state.failedFirstInstall) {
+          return {
+            text: t('modpacks.retryInstall'),
+            icon: Download,
+            onClick: () => installModpack(modpack.id),
+            className: 'btn-primary',
+            disabled: false
+          };
+        }
         return {
           text: t('modpacks.repair'),
           icon: Wrench,
@@ -433,7 +410,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
 
   // Special styling for coming soon items
   const isComingSoon = modpack.isComingSoon;
-  const cardClasses = `card cursor-pointer group flex flex-col h-full relative transition-all duration-75 ${getAnimationClass('hover:bg-dark-700', 'hover:border-lumina-400/40')
+  const cardClasses = `card card-interactive cursor-pointer group flex flex-col h-full relative transition-all duration-75 ${getAnimationClass('hover:bg-surface-raised', 'hover:border-lumina-400/40')
     } ${isComingSoon
       ? `border-2 border-blue-500/50 shadow-blue-500/20 shadow-lg ${getAnimationClass('', 'hover:border-blue-400/70 hover:shadow-blue-400/30 hover:shadow-xl')
       }`
@@ -452,7 +429,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
     >
       {/* Status Badge - Top right corner of entire card */}
       {!hideServerBadges && (
-        <div className="absolute top-2 right-2 z-20 transition-all duration-75">
+        <div className="absolute top-6 right-6 z-20 transition-all duration-75">
           {getServerStatusBadge()}
         </div>
       )}
@@ -463,10 +440,10 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
           }`} />
       )}
 
-      <div onClick={onSelect} className="flex-1 flex flex-col">
+      <div className="flex-1 flex flex-col">
         <div className="space-y-3 flex-1">
           {/* Modpack Icon with API Background - Reduced height */}
-          <div className={`w-full h-24 rounded-lg overflow-hidden flex items-center justify-center p-3 relative group-hover:bg-dark-600 transition-all duration-75 ${!modpack.backgroundImage ? 'bg-gradient-to-br from-blue-500 to-purple-600' : ''}`}>
+          <div className={`pointer-events-none w-full h-24 rounded-lg overflow-hidden flex items-center justify-center p-3 relative group-hover:bg-surface-hover transition-all duration-75 ${!modpack.backgroundImage ? 'bg-gradient-to-br from-lumina-700 to-lumina-900' : ''}`}>
             {/* API backgroundImage */}
             {modpack.backgroundImage && (
               <div
@@ -495,6 +472,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
                 src={modpack.logo}
                 alt={displayName}
                 loading="lazy"
+                decoding="async"
                 className={`relative z-10 max-w-full max-h-full object-contain transition-transform duration-75 ${getAnimationClass('', 'group-hover:scale-105')
                   }`}
                 onError={(e) => {
@@ -512,12 +490,18 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
 
           {/* Modpack Info */}
           <div className="space-y-2 flex-1">
-            <h3 className={`text-white font-semibold text-base truncate transition-colors duration-75 pr-2 ${getAnimationClass('', 'group-hover:text-lumina-300')
+            <h3 className={`text-fg font-semibold text-base truncate transition-colors duration-75 pr-2 ${getAnimationClass('', 'group-hover:text-lumina-300')
               }`}>
-              {displayName}
+              <button
+                type="button"
+                onClick={onSelect}
+                className="max-w-full truncate text-left focus-visible:outline-none after:absolute after:inset-0 after:rounded-xl after:content-['']"
+              >
+                {displayName}
+              </button>
             </h3>
 
-            <p className={`text-dark-300 text-sm line-clamp-2 transition-colors duration-75 ${getAnimationClass('', 'group-hover:text-dark-200')
+            <p className={`text-fg-secondary text-sm line-clamp-2 transition-colors duration-75 ${getAnimationClass('', 'group-hover:text-fg')
               }`}>
               {displayDescription}
             </p>
@@ -525,7 +509,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
             {/* Partner Name Display */}
             {!hideServerBadges && modpack.category === 'partner' && modpack.partnerName && (
               <div className="mb-1">
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-600/20 text-blue-300 border border-blue-600/30">
+                <span className="badge badge-brand rounded-full">
                   {modpack.partnerName}
                 </span>
               </div>
@@ -534,24 +518,28 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
             {/* Author Name Display for Community Modpacks */}
             {!hideServerBadges && modpack.category === 'community' && modpack.authorName && (
               <div className="mb-1">
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-600/20 text-green-300 border border-green-600/30">
+                <span className="badge badge-success rounded-full">
                   {modpack.authorName}
                 </span>
               </div>
             )}
 
-            <div className={`flex items-center space-x-2 text-xs text-dark-400 transition-colors duration-75 ${getAnimationClass('', 'group-hover:text-dark-300')
+            <div className={`flex flex-wrap items-center gap-2 text-xs text-fg-secondary transition-colors duration-75 ${getAnimationClass('', 'group-hover:text-fg')
               }`}>
-              <span className={`bg-dark-700/50 px-2 py-0.5 rounded-full transition-all duration-75 ${getAnimationClass('', 'group-hover:bg-lumina-600/20')
-                }`}>
-                MC {modpack.minecraftVersion}
-              </span>
-              <span className={`capitalize bg-dark-700/50 px-2 py-0.5 rounded-full transition-all duration-75 ${getAnimationClass('', 'group-hover:bg-lumina-600/20')
-                }`}>
-                {modpack.modloader} {modpack.modloaderVersion}
-              </span>
+              {modpack.minecraftVersion && (
+                <span className={`bg-surface-raised px-2 py-0.5 rounded-full transition-all duration-75 ${getAnimationClass('', 'group-hover:bg-lumina-600/20')
+                  }`}>
+                  MC {modpack.minecraftVersion}
+                </span>
+              )}
+              {modpack.modloader && (
+                <span className={`capitalize bg-surface-raised px-2 py-0.5 rounded-full transition-all duration-75 ${getAnimationClass('', 'group-hover:bg-lumina-600/20')
+                  }`}>
+                  {modpack.modloader} {modpack.modloaderVersion}
+                </span>
+              )}
               {modpack.gamemode && (
-                <span className={`text-lumina-400 bg-lumina-600/20 px-2 py-0.5 rounded-full transition-all duration-75 ${getAnimationClass('', 'group-hover:bg-lumina-600/30')
+                <span className={`text-accent bg-lumina-600/20 px-2 py-0.5 rounded-full transition-all duration-75 ${getAnimationClass('', 'group-hover:bg-lumina-600/30')
                   }`}>
                   {modpack.gamemode}
                 </span>
@@ -563,7 +551,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
         {/* Progress Bar - Simplified */}
         {isLoading && state.progress && (
           <div className="mt-4">
-            <div className="flex justify-between text-sm text-dark-300 mb-1">
+            <div className="flex justify-between text-sm text-fg-secondary mb-1">
               <span className="truncate">
                 {(() => {
                   const { translatedMessage } = parseGeneralMessage(state.progress.generalMessage);
@@ -572,7 +560,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
               </span>
               <span className="font-mono">{Math.round(displayedPercentage)}%</span>
             </div>
-            <div className="w-full bg-dark-700 rounded-full h-2 overflow-hidden shadow-inner">
+            <div className="w-full bg-surface-raised rounded-full h-2 overflow-hidden shadow-inner" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(displayedPercentage)}>
               <div
                 className="bg-gradient-to-r from-lumina-600 to-lumina-500 h-2 rounded-full transition-all duration-200 ease-out shadow-[0_0_10px_rgba(59,130,246,0.3)]"
                 style={{ width: `${displayedPercentage}%` }}
@@ -584,26 +572,28 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
         {/* Error Message - Clickable to show modal */}
         {state.status === 'error' && state.error && (
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               setShowErrorModal(true);
             }}
-            className="mt-3 p-2 bg-red-600/20 border border-red-600/30 rounded-lg w-full text-left hover:bg-red-600/30 transition-colors cursor-pointer group"
+            className="relative z-10 mt-3 p-2 bg-danger-solid/10 border border-danger-solid/30 rounded-lg w-full text-left hover:bg-danger-solid/20 transition-colors cursor-pointer group"
           >
             <div className="flex items-center space-x-2">
-              <AlertTriangle className="w-4 h-4 text-red-500 flex-shrink-0" />
-              <span className="text-red-400 text-sm flex-1 line-clamp-2">{state.error}</span>
-              <Info className="w-4 h-4 text-red-400 opacity-50 group-hover:opacity-100 transition-opacity flex-shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-danger flex-shrink-0" aria-hidden="true" />
+              <span className="text-danger text-sm flex-1 line-clamp-2">{state.error}</span>
+              <Info className="w-4 h-4 text-danger opacity-50 group-hover:opacity-100 transition-opacity flex-shrink-0" aria-hidden="true" />
             </div>
           </button>
         )}
       </div>
 
       {/* Action Buttons */}
-      <div className={`mt-3 pt-3 border-t border-dark-700 transition-colors duration-75 ${getAnimationClass('', 'group-hover:border-lumina-400/30')
+      <div className={`relative z-10 mt-3 pt-3 border-t border-line transition-colors duration-75 ${getAnimationClass('', 'group-hover:border-lumina-400/30')
         }`}>
         <div className="flex gap-2">
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               buttonConfig.onClick();
@@ -612,6 +602,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
             className={`${buttonConfig.className} flex-1 flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-75 ${getAnimationClass('', !buttonConfig.disabled ? 'hover:scale-[1.02]' : '')} group`}
           >
             <ButtonIcon
+              aria-hidden="true"
               className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''} transition-transform duration-75 ${getAnimationClass('', !isLoading && !buttonConfig.disabled ? 'group-hover:scale-110' : '')}`}
             />
             <span>{buttonConfig.text}</span>
@@ -620,13 +611,15 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
           {/* Settings/Profile Options button - only in full management mode */}
           {!isReadOnly && ['installed', 'outdated', 'error'].includes(state.status) && (
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 setShowProfileOptionsModal(true);
               }}
               disabled={isLoading}
               className={`btn-secondary px-3 py-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02]')} group`}
-              title="Profile Options"
+              title={t('profileOptions.title')}
+              aria-label={t('profileOptions.title')}
             >
               <Settings className={`w-4 h-4 transition-transform duration-75 ${getAnimationClass('', 'group-hover:rotate-90')}`} />
             </button>
@@ -635,6 +628,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
           {/* Open folder button - only in full management mode */}
           {!isReadOnly && ['installed', 'outdated', 'error'].includes(state.status) && (
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 handleOpenInstanceFolder();
@@ -642,6 +636,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
               disabled={isLoading}
               className={`btn-secondary px-3 py-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02]')} group`}
               title={t('modpacks.openFolderTooltip')}
+              aria-label={t('modpacks.openFolderTooltip')}
             >
               <FolderOpen className={`w-4 h-4 transition-transform duration-75 ${getAnimationClass('', 'group-hover:scale-110')}`} />
             </button>
@@ -650,6 +645,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
           {/* Remove button - only in full management mode */}
           {!isReadOnly && ['installed', 'outdated', 'error'].includes(state.status) && (
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 console.log('🔴 Remove button clicked for instance:', modpack.id);
@@ -658,6 +654,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
               disabled={isLoading}
               className={`btn-danger px-3 py-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02]')} group`}
               title={t('modpacks.removeTooltip')}
+              aria-label={t('modpacks.removeTooltip')}
             >
               <Trash2 className={`w-4 h-4 transition-transform duration-75 ${getAnimationClass('', 'group-hover:scale-110')}`} />
             </button>
@@ -666,18 +663,17 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
       </div>
 
       {/* Remove Confirmation Dialog */}
-      {showRemoveDialog && (
-        <ConfirmDialog
-          title={t('modpacks.removeConfirmTitle')}
-          message={t('modpacks.removeConfirmMessage', { name: displayName })}
-          confirmText={t('modpacks.removeButton')}
-          cancelText={t('app.cancel')}
-          onConfirm={handleRemoveModpack}
-          onCancel={() => setShowRemoveDialog(false)}
-          isLoading={isRemoving}
-          type="danger"
-        />
-      )}
+      <ConfirmDialog
+        open={showRemoveDialog}
+        title={t('modpacks.removeConfirmTitle')}
+        message={t('modpacks.removeConfirmMessage', { name: displayName })}
+        confirmLabel={t('modpacks.removeButton')}
+        cancelLabel={t('app.cancel')}
+        onConfirm={handleRemoveModpack}
+        onCancel={() => setShowRemoveDialog(false)}
+        loading={isRemoving}
+        variant="danger"
+      />
 
       {/* Profile Options Modal */}
       <ProfileOptionsModal

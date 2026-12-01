@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Home, Settings, Info, AlertCircle, Pin, PinOff, FolderOpen, UploadCloud, User, Compass } from 'lucide-react';
 import { useLauncher } from '../../contexts/LauncherContext';
 import PlayerHeadLoader from '../PlayerHeadLoader';
-import { check } from '@tauri-apps/plugin-updater';
+import { updateService } from '../../services/updateService';
 import MinecraftAccountDropdown from './AccountDropdown'; // Using the file we just refactored
 
 interface SidebarProps {
@@ -13,7 +13,9 @@ interface SidebarProps {
 
 const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => {
   const { t } = useTranslation();
-  const { userSettings, updateUserSettings } = useLauncher(); // Added updateUserSettings
+  const { userSettings, updateUserSettings, userPermissions } = useLauncher();
+  // Publishing is for admins/partners only: players don't see a menu entry that leads to a "Discord required" wall
+  const canManage = userPermissions?.canManage === true;
   const [isExpanded, setIsExpanded] = useState(false);
   const [isPinned, setIsPinned] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -40,23 +42,18 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
     hasCheckedUpdates.current = true;
     const checkUpdates = async () => {
       try {
-        const enablePrereleases = userSettings?.enablePrereleases ?? false;
-
-        const update = await check();
-        if (update?.available) {
-          const isPrerelease = update.version.includes('alpha') || update.version.includes('beta') || update.version.includes('rc');
-
-          if (!isPrerelease || enablePrereleases) {
-            setHasUpdate(true);
-            setLatestVersion(update.version);
-          }
+        // Same checker as the auto-updater (it already honours the prerelease setting)
+        const info = await updateService.checkForUpdates();
+        if (info.hasUpdate) {
+          setHasUpdate(true);
+          setLatestVersion(info.latestVersion);
         }
       } catch (error) {
         console.error('Error checking for updates:', error);
       }
     };
     checkUpdates();
-    // Intentionally empty deps — runs once. enablePrereleases read fresh inside the async fn.
+    // Intentionally empty deps — runs once.
   }, []);
 
   // Version is automatically updated by release.js
@@ -68,17 +65,25 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
     { id: 'my-modpacks', label: t('navigation.myModpacks'), icon: FolderOpen, description: t('navigation.myModpacksDesc') },
     { id: 'published-modpacks', label: t('navigation.publishedModpacks'), icon: UploadCloud, description: t('navigation.publishedModpacksDesc') },
     { id: 'account', label: t('navigation.account'), icon: User, description: t('navigation.accountDesc') },
-    { id: 'settings', label: t('navigation.settings'), icon: Settings, description: 'Ajustes del launcher' },
-    { id: 'about', label: t('navigation.about'), icon: Info, description: 'Información del launcher' }
-  ], [t]);
+    { id: 'settings', label: t('navigation.settings'), icon: Settings, description: t('navigation.settingsDesc') },
+    { id: 'about', label: t('navigation.about'), icon: Info, description: t('navigation.aboutDesc') }
+  ].filter(item => item.id !== 'published-modpacks' || canManage), [t, canManage]);
 
   const handleAvatarClick = () => {
     setIsAccountDropdownOpen(!isAccountDropdownOpen);
   };
 
+  // The avatar is a role="button" div: Enter and Space must open it like a real button
+  const handleAvatarKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleAvatarClick();
+    }
+  };
+
   return (
     <div
-      className={`${isExpanded ? 'w-64' : 'w-20'} bg-dark-800 border-r border-dark-700 flex flex-col transition-all duration-200 ease-in-out select-none relative`}
+      className={`${isExpanded ? 'w-64' : 'w-20'} bg-surface border-r border-line flex flex-col transition-all duration-200 ease-in-out select-none relative`}
       style={{
         animation: 'fadeInLeft 0.4s ease-out'
       }}
@@ -99,7 +104,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
       />
 
       {/* Header - consistent positioning */}
-      <div ref={playerSectionRef} className="p-4 h-20 border-b border-dark-700 flex items-center">
+      <div ref={playerSectionRef} className="p-4 h-20 border-b border-line flex items-center">
         <div className="flex items-center space-x-3 w-full pl-[0.25rem]">
           {/* Player info when logged in with Microsoft */}
           {userSettings.authMethod === 'microsoft' && userSettings.microsoftAccount ? (
@@ -108,7 +113,11 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
                 className="w-10 h-10 rounded-lg overflow-hidden flex-shrink-0 flex items-center justify-center cursor-pointer relative group"
                 role="button"
                 tabIndex={0}
+                aria-label={t('sidebar.accountMenu')}
+                aria-haspopup="menu"
+                aria-expanded={isAccountDropdownOpen}
                 onClick={handleAvatarClick}
+                onKeyDown={handleAvatarKeyDown}
                 onMouseEnter={() => {
                   if (!isPinned) setIsExpanded(true);
                 }}
@@ -134,14 +143,14 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
                 <div className="absolute inset-0 rounded-lg bg-gradient-to-tr from-lumina-400/20 to-lumina-300/20 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none"></div>
               </div>
               <div className={`min-w-0 transition-opacity duration-200 ${isExpanded ? 'opacity-100 ml-3' : 'opacity-0 w-0 ml-0'}`}>
-                <h1 className="text-white font-bold text-lg truncate">{userSettings.microsoftAccount.username}</h1>
-                <p className="text-lumina-400 text-sm truncate whitespace-nowrap">{t('auth.microsoftAccount')}</p>
+                <p className="text-fg font-bold text-lg truncate">{userSettings.microsoftAccount.username}</p>
+                <p className="text-accent text-sm truncate whitespace-nowrap">{t('auth.microsoftAccount')}</p>
               </div>
             </>
           ) : (
             /* Offline mode - show loader */
             <>
-              <div className="w-10 h-10 rounded-lg overflow-hidden flex-shrink-0 flex items-center justify-center cursor-pointer group relative" role="button" tabIndex={0} onClick={handleAvatarClick} onMouseEnter={() => { if (!isPinned) setIsExpanded(true); }}>
+              <div className="w-10 h-10 rounded-lg overflow-hidden flex-shrink-0 flex items-center justify-center cursor-pointer group relative" role="button" tabIndex={0} aria-label={t('sidebar.accountMenu')} aria-haspopup="menu" aria-expanded={isAccountDropdownOpen} onClick={handleAvatarClick} onKeyDown={handleAvatarKeyDown} onMouseEnter={() => { if (!isPinned) setIsExpanded(true); }}>
                 <div className="transition-all duration-200 group-hover:scale-110 group-hover:rotate-6 group-active:scale-125 group-active:rotate-12">
                   <PlayerHeadLoader />
                 </div>
@@ -155,8 +164,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
                 <div className="absolute inset-0 rounded-lg bg-gradient-to-tr from-gray-400/20 to-gray-300/20 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none"></div>
               </div>
               <div className={`min-w-0 transition-opacity duration-200 ${isExpanded ? 'opacity-100 ml-3' : 'opacity-0 w-0 ml-0'}`}>
-                <h1 className="text-white font-bold text-lg truncate">{userSettings.username}</h1>
-                <p className="text-dark-400 text-sm truncate whitespace-nowrap">{t('auth.offlineMode')}</p>
+                <p className="text-fg font-bold text-lg truncate">{userSettings.username}</p>
+                <p className="text-fg-muted text-sm truncate whitespace-nowrap">{t('auth.offlineMode')}</p>
               </div>
             </>
           )}
@@ -165,14 +174,14 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
 
       {/* Update notification */}
       {hasUpdate && isExpanded && (
-        <div className="m-4 p-3 bg-yellow-600/20 border border-yellow-600/30 rounded-lg">
+        <div className="m-4 p-3 bg-warning/10 border border-warning/30 rounded-lg">
           <div className="flex items-center space-x-2">
-            <AlertCircle className="w-4 h-4 text-yellow-500" />
-            <span className="text-yellow-400 text-sm font-medium">
+            <AlertCircle className="w-4 h-4 text-warning" aria-hidden="true" />
+            <span className="text-warning text-sm font-medium">
               {t('notifications.updateAvailable')}
             </span>
           </div>
-          <p className="text-yellow-300 text-xs mt-1">
+          <p className="text-fg-secondary text-xs mt-1">
             {t('about.updateAvailable', { version: latestVersion })}
           </p>
         </div>
@@ -190,6 +199,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
             return (
               <button
                 key={item.id}
+                type="button"
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => onSectionChange(item.id)}
                 className={`sidebar-item w-full flex items-center pl-[0.875rem] ${isActive ? 'active' : ''} transition-all duration-200 group`}
                 style={{
@@ -197,8 +208,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
                 }}
                 title={!isExpanded ? item.label : undefined}
               >
-                <Icon className={`w-5 h-5 flex-shrink-0 transition-all duration-200 ${isActive ? 'text-white' : ''} group-hover:text-lumina-300`} />
-                <span className={`font-medium truncate transition-all duration-150 ${isExpanded ? 'opacity-100 ml-3' : 'opacity-0 w-0 ml-0'} ${isActive ? 'text-white' : ''} group-hover:text-lumina-200`}>
+                <Icon aria-hidden="true" className={`w-5 h-5 flex-shrink-0 transition-all duration-200 ${isActive ? 'text-fg' : ''} group-hover:text-lumina-300`} />
+                <span className={`font-medium truncate transition-all duration-150 ${isExpanded ? 'opacity-100 ml-3' : 'opacity-0 w-0 ml-0'} ${isActive ? 'text-fg' : ''} group-hover:text-lumina-200`}>
                   {item.label}
                 </span>
               </button>
@@ -210,27 +221,30 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
       {/* Footer - consistent height to prevent jumping */}
       <div className="p-4">
         {/* Border with opacity transition */}
-        <div className={`border-t border-dark-700 mb-4 transition-opacity duration-150 ${isExpanded ? 'opacity-100' : 'opacity-0'}`}></div>
+        <div className={`border-t border-line mb-4 transition-opacity duration-150 ${isExpanded ? 'opacity-100' : 'opacity-0'}`}></div>
 
         {/* Copyright and version - fade in/out with opacity */}
         <div className={`text-center mb-4 transition-opacity duration-150 ${isExpanded ? 'opacity-100' : 'opacity-0'}`}>
-          <p className="text-dark-400 text-xs truncate whitespace-nowrap">
+          <p className="text-fg-muted text-xs truncate whitespace-nowrap">
             © 2025 LuminaKraft Studios
           </p>
-          <p className="text-dark-500 text-xs mt-1 truncate whitespace-nowrap">
+          <p className="text-fg-muted text-xs mt-1 truncate whitespace-nowrap">
             {t('app.version', { version: currentVersion })}
           </p>
         </div>
 
         {/* Pin Button with better UX */}
         <button
+          type="button"
+          aria-pressed={isPinned}
+          aria-label={isPinned ? t('sidebar.unpin') : t('sidebar.pin')}
           onClick={() => {
             const newPinned = !isPinned;
             setIsPinned(newPinned);
           }}
           className={`w-full flex items-center justify-center p-3 rounded-lg transition-all duration-200 border group relative ${isPinned
-              ? 'text-lumina-400 bg-lumina-600/10 border-lumina-500/40 hover:bg-lumina-600/20 hover:border-lumina-400/60'
-              : 'text-dark-400 hover:text-lumina-400 hover:bg-lumina-600/10 border-dark-600 hover:border-lumina-500/30'
+              ? 'text-accent bg-lumina-600/10 border-lumina-500/40 hover:bg-lumina-600/20 hover:border-lumina-400/60'
+              : 'text-fg-muted hover:text-accent hover:bg-lumina-600/10 border-line-strong hover:border-lumina-500/30'
             }`}
           style={{
             animation: 'fadeInUp 0.4s ease-out 0.3s backwards'
@@ -238,13 +252,13 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
           title={isPinned ? t('sidebar.unpin') : t('sidebar.pin')}
         >
           {isPinned ? (
-            <PinOff className="w-5 h-5 transform group-hover:rotate-12 transition-transform duration-200" />
+            <PinOff aria-hidden="true" className="w-5 h-5 transform group-hover:rotate-12 transition-transform duration-200" />
           ) : (
-            <Pin className="w-5 h-5 transform group-hover:-rotate-12 transition-transform duration-200" />
+            <Pin aria-hidden="true" className="w-5 h-5 transform group-hover:-rotate-12 transition-transform duration-200" />
           )}
 
           {/* Tooltip indicator */}
-          <div className={`absolute -top-2 -right-1 w-2 h-2 rounded-full transition-all duration-200 ${isPinned ? 'bg-green-500 opacity-100' : 'bg-gray-500 opacity-40'
+          <div aria-hidden="true" className={`absolute -top-2 -right-1 w-2 h-2 rounded-full transition-all duration-200 ${isPinned ? 'bg-success opacity-100' : 'bg-gray-500 opacity-40'
             }`} />
         </button>
       </div>

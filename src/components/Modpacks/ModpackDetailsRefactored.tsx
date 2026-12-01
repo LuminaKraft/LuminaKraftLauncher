@@ -10,6 +10,7 @@ import type { Modpack, ModpackState, ProgressInfo } from '../../types/launcher';
 import { useLauncher } from '../../contexts/LauncherContext';
 import { useAnimation } from '../../contexts/AnimationContext';
 import LauncherService from '../../services/launcherService';
+import { useBatchedLogs } from '../../hooks/useBatchedLogs';
 
 import ModpackActions from './Details/ModpackActions';
 import ModpackInfo from './Details/ModpackInfo';
@@ -40,8 +41,10 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
   const liveState = modpackStates[modpack.id] || state;
 
   // Logs state
-  const [logs, setLogs] = React.useState<string[]>([]);
+  const { logs, push: pushLog, clear: clearLogs } = useBatchedLogs(500, 250);
   const [activeTab, setActiveTab] = useState<'content' | 'logs' | 'screenshots' | 'versions'>('content');
+  // Logo URL that failed to load: show the letter fallback instead (reset when the logo changes)
+  const [failedLogo, setFailedLogo] = useState<string | null>(null);
 
   // Stats state
   const [stats, setStats] = useState({
@@ -108,20 +111,16 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
     let unlistenStart: (() => void) | null = null;
     const setup = async () => {
       try {
-        unlisten = await listen<string>(`minecraft-log-${modpack.id}`, (event) => {
-          setLogs((prev) => {
-            // keep last 500 lines
-            const next = [...prev, event.payload];
-            if (next.length > 500) {
-              return next.slice(next.length - 500);
-            }
-            return next;
-          });
+        // Rust sends the game's lines in groups (minecraft-log-batch-<id>); the page keeps the
+        // last 500 and re-renders at most every 250 ms
+        unlisten = await listen<string[]>(`minecraft-log-batch-${modpack.id}`, (event) => {
+          if (!Array.isArray(event.payload)) return;
+          for (const line of event.payload) pushLog(line);
         });
 
         // Clear logs when the instance (re)starts
         unlistenStart = await listen(`minecraft-started-${modpack.id}`, () => {
-          setLogs([]);
+          clearLogs();
         });
       } catch (err) {
         console.error('Failed to listen logs', err);
@@ -136,7 +135,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
         unlistenStart();
       }
     };
-  }, [modpack.id]);
+  }, [modpack.id, pushLog, clearLogs]);
 
   // Use modpack fields directly (translations/features are now in modpack details)
   // Use modpack.name as source of truth - it's updated immediately when edited
@@ -221,19 +220,19 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
         {statsDisplay.map((stat, index) => (
           <div
             key={index}
-            className={`bg-dark-800 rounded-xl p-4 border border-dark-700 group ${getAnimationClass('hover:border-lumina-400/50 transition-all duration-75', 'hover:scale-105')
+            className={`bg-surface rounded-xl p-4 border border-line group ${getAnimationClass('hover:border-lumina-400/50 transition-all duration-75', 'hover:scale-105')
               }`}
             style={getAnimationStyle({
               animation: `fadeInUp 0.15s ease-out ${index * 0.02}s backwards`
             })}
           >
-            <stat.icon className={`w-5 h-5 text-lumina-400 mb-2 ${getAnimationClass('transition-transform duration-150', 'group-hover:scale-105')
+            <stat.icon aria-hidden="true" className={`w-5 h-5 text-accent mb-2 ${getAnimationClass('transition-transform duration-150', 'group-hover:scale-105')
               }`} />
-            <div className={`text-2xl font-bold text-white ${getAnimationClass('transition-colors duration-150', 'group-hover:text-lumina-300')
+            <div className={`text-2xl font-bold text-fg ${getAnimationClass('transition-colors duration-150', 'group-hover:text-lumina-300')
               }`}>
               {stat.value}
             </div>
-            <div className="text-sm text-dark-400">{stat.label}</div>
+            <div className="text-sm text-fg-muted">{stat.label}</div>
           </div>
         ))}
       </div>
@@ -253,15 +252,16 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
   );
 
   return (
-    <div className="h-full w-full bg-dark-900 flex flex-col relative">
+    <div className="h-full w-full bg-app flex flex-col relative">
       {/* Back button - Fixed position */}
       <button
+        type="button"
         onClick={onBack}
-        className={`absolute top-6 left-6 z-40 flex items-center space-x-2 px-3 py-2 bg-dark-800/80 backdrop-blur-sm text-dark-400 hover:text-white rounded-lg border border-dark-700/50 ${getAnimationClass('transition-all duration-75', 'hover:scale-105 hover:bg-dark-700/90')
+        className={`absolute top-6 left-6 z-dropdown flex items-center space-x-2 px-3 py-2 bg-app/80 backdrop-blur-sm text-fg-secondary hover:text-fg rounded-lg border border-line ${getAnimationClass('transition-all duration-75', 'hover:scale-105 hover:bg-surface-raised')
           }`}
         style={getAnimationStyle({})}
       >
-        <ArrowLeft className="w-4 h-4" />
+        <ArrowLeft className="w-4 h-4" aria-hidden="true" />
         <span className="text-sm font-medium">{t('navigation.backToList')}</span>
       </button>
 
@@ -270,7 +270,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
 
         {/* Hero Section with banner or fallback gradient */}
         <div
-          className={`relative h-80 flex flex-col justify-end p-8 text-white ${!modpack.backgroundImage ? 'bg-gradient-to-br from-blue-500 to-purple-600' : ''
+          className={`relative h-80 flex flex-col justify-end p-8 text-white ${!modpack.backgroundImage ? 'bg-gradient-to-br from-lumina-700 to-lumina-900' : ''
             }`}
         >
           {/* Banner / fallback image */}
@@ -291,8 +291,8 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
             {/* Logo */}
             <div className="flex-shrink-0">
               <div
-                className={`w-40 h-40 rounded-lg overflow-hidden flex items-center justify-center ${!modpack.logo || (modpack.logo && modpack.logo.length === 1)
-                  ? 'bg-gradient-to-br from-blue-500 to-purple-600'
+                className={`w-40 h-40 rounded-lg overflow-hidden flex items-center justify-center ${!modpack.logo || modpack.logo.length === 1 || failedLogo === modpack.logo
+                  ? 'bg-gradient-to-br from-lumina-700 to-lumina-900'
                   : ''
                   }`}
                 style={getAnimationStyle({
@@ -304,17 +304,13 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
                   <div className="text-7xl font-bold text-white opacity-30">
                     {modpack.logo}
                   </div>
-                ) : modpack.logo ? (
+                ) : modpack.logo && failedLogo !== modpack.logo ? (
                   // Show logo image
                   <img
                     src={modpack.logo}
                     alt={displayName}
                     className="w-full h-full object-contain object-top"
-                    onError={(e) => {
-                      const target = e.target as HTMLImageElement;
-                      target.style.display = 'none';
-                      target.parentElement!.innerHTML = `<div class="text-7xl font-bold text-white opacity-30">${displayName.charAt(0).toUpperCase()}</div>`;
-                    }}
+                    onError={() => setFailedLogo(modpack.logo ?? null)}
                   />
                 ) : (
                   // Show first letter when no logo
@@ -329,7 +325,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
               <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                 <div className="min-w-0 flex-1">
                   <h1
-                    className={`text-4xl font-bold text-white mb-2 ${getAnimationClass('transition-all duration-75')
+                    className={`text-4xl font-bold text-fg mb-2 ${getAnimationClass('transition-all duration-75')
                       }`}
                     style={getAnimationStyle({
                       animation: `fadeInUp 0.15s ease-out 0.05s backwards`
@@ -338,12 +334,12 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
                     <div className="flex items-center space-x-3">
                       <span>{displayName}</span>
                       {isLoadingDetails && (
-                        <Loader2 className="w-5 h-5 text-lumina-400 animate-spin" />
+                        <Loader2 className="w-5 h-5 text-accent animate-spin" aria-hidden="true" />
                       )}
                     </div>
                   </h1>
                   <p
-                    className={`text-lg text-dark-300 leading-relaxed ${getAnimationClass('transition-all duration-75')
+                    className={`text-lg text-fg-secondary leading-relaxed ${getAnimationClass('transition-all duration-75')
                       }`}
                     style={getAnimationStyle({
                       animation: `fadeInUp 0.15s ease-out 0.1s backwards`
@@ -389,17 +385,19 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
             <div className="lg:col-span-2 space-y-8">
               {/* Tab Navigation */}
               <div
-                className={`flex space-x-1 bg-dark-800 p-1 rounded-lg ${getAnimationClass('transition-all duration-75')
+                className={`flex flex-wrap gap-1 bg-surface p-1 rounded-lg ${getAnimationClass('transition-all duration-75')
                   }`}
                 style={getAnimationStyle({
                   animation: `fadeInUp 0.15s ease-out 0.05s backwards`
                 })}
               >
                 <button
+                  type="button"
+                  aria-pressed={activeTab === 'content'}
                   onClick={() => setActiveTab('content')}
                   className={`flex items-center space-x-2 px-4 py-2 rounded-md font-medium transition-all duration-75 ${activeTab === 'content'
-                    ? 'bg-lumina-600 text-white shadow-lg'
-                    : 'text-dark-300 hover:text-white hover:bg-dark-700'
+                    ? 'bg-primary text-fg shadow-lg'
+                    : 'text-fg-secondary hover:text-fg hover:bg-surface-raised'
                     }`}
                 >
                   <Info className="w-4 h-4" />
@@ -408,10 +406,12 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
                 {/* Screenshots Tab Button - Only show in read-only mode */}
                 {isReadOnly && (
                   <button
+                    type="button"
+                    aria-pressed={activeTab === 'screenshots'}
                     onClick={() => setActiveTab('screenshots')}
                     className={`flex items-center space-x-2 px-4 py-2 rounded-md font-medium transition-all duration-75 ${activeTab === 'screenshots'
-                      ? 'bg-lumina-600 text-white shadow-lg'
-                      : 'text-dark-300 hover:text-white hover:bg-dark-700'
+                      ? 'bg-primary text-fg shadow-lg'
+                      : 'text-fg-secondary hover:text-fg hover:bg-surface-raised'
                       }`}
                   >
                     <Image className="w-4 h-4" />
@@ -426,10 +426,12 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
                 {/* Logs Tab - Only show when NOT in read-only mode */}
                 {!isReadOnly && (
                   <button
+                    type="button"
+                    aria-pressed={activeTab === 'logs'}
                     onClick={() => setActiveTab('logs')}
                     className={`flex items-center space-x-2 px-4 py-2 rounded-md font-medium transition-all duration-75 ${activeTab === 'logs'
-                      ? 'bg-lumina-600 text-white shadow-lg'
-                      : 'text-dark-300 hover:text-white hover:bg-dark-700'
+                      ? 'bg-primary text-fg shadow-lg'
+                      : 'text-fg-secondary hover:text-fg hover:bg-surface-raised'
                       }`}
                   >
                     <Terminal className="w-4 h-4" />
@@ -444,10 +446,12 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
                 {/* Versions Tab - Only show in Explore mode (read-only) */}
                 {isReadOnly && (
                   <button
+                    type="button"
+                    aria-pressed={activeTab === 'versions'}
                     onClick={() => setActiveTab('versions')}
                     className={`flex items-center space-x-2 px-4 py-2 rounded-md font-medium transition-all duration-75 ${activeTab === 'versions'
-                      ? 'bg-lumina-600 text-white shadow-lg'
-                      : 'text-dark-300 hover:text-white hover:bg-dark-700'
+                      ? 'bg-primary text-fg shadow-lg'
+                      : 'text-fg-secondary hover:text-fg hover:bg-surface-raised'
                       }`}
                   >
                     <History className="w-4 h-4" />
@@ -465,6 +469,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
                   <VersionsSection
                     modpackId={modpack.id}
                     currentVersion={liveState.installed ? (instanceMetadata?.version || modpack.version) : undefined}
+                    allowOtherVersions={modpack.category !== 'official' && modpack.category !== 'partner'}
                   />
                 )}
               </div>

@@ -64,7 +64,7 @@ export default function DiscordAuth({
       const success = await authService.linkDiscordAccount();
       if (success) {
         // Show info toast that OAuth was opened in browser
-        toast('Autoriza Discord en tu navegador. El launcher se abrirá automáticamente después.', {
+        toast(t('auth.discordAuthorizeInBrowser'), {
           duration: 5000,
         });
         setShowManualInput(true);
@@ -275,7 +275,7 @@ export default function DiscordAuth({
                       {t('auth.discordJoinRequired')}
                     </p>
                     <a
-                      href="https://discord.gg/UJZRrcUFMj"
+                      href="https://discord.gg/5wwpdpu83K"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-sm text-yellow-700 dark:text-yellow-300 underline hover:text-yellow-900 dark:hover:text-yellow-100 mt-1 inline-block"

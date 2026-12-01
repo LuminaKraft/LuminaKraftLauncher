@@ -174,3 +174,6 @@ dist/
 *.njsproj
 *.sln
 *.sw?
+
+# Local preview config for the Claude desktop app
+.claude/launch.json

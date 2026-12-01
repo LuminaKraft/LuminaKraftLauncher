@@ -1,10 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Download, FolderOpen, Loader } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
-import { appDataDir, tempDir } from '@tauri-apps/api/path';
+import { tempDir } from '@tauri-apps/api/path';
 import { remove, readFile, writeFile } from '@tauri-apps/plugin-fs';
 import { open } from '@tauri-apps/plugin-dialog';
 import JSZip from 'jszip';
@@ -13,7 +12,11 @@ import ModpackValidationDialog from './ModpackValidationDialog';
 import ModpackCard from './ModpackCard';
 import ModpackDetailsRefactored from './ModpackDetailsRefactored';
 import { useLauncher } from '../../contexts/LauncherContext';
-import { ConfirmDialog } from '../Common/ConfirmDialog';
+import { LegacyConfirmDialog as ConfirmDialog } from '../Common/ConfirmDialog';
+import { Modal } from '../Common/Modal';
+import { Button } from '../Common/Button';
+import { KnownErrorModal } from '../KnownErrorModal';
+import { matchImportError, type KnownError } from '../../utils/knownErrors';
 import LauncherService from '../../services/launcherService';
 import type { Modpack } from '../../types/launcher';
 
@@ -47,6 +50,17 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   const [loading, setLoading] = useState(true);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [validating, setValidating] = useState(false);
+  // Known import error (e.g. damaged ZIP) shown with its explanation instead of a generic toast (L-03)
+  const [importError, setImportError] = useState<{ knownError: KnownError; originalError: string } | null>(null);
+
+  /** Opens the known-error window when the import error is recognised; false otherwise. */
+  const showKnownImportError = (err: unknown): boolean => {
+    const message = err instanceof Error ? err.message : String(err ?? '');
+    const knownError = matchImportError(message);
+    if (!knownError) return false;
+    setImportError({ knownError, originalError: message });
+    return true;
+  };
   const [showValidationProgress, setShowValidationProgress] = useState(false);
   const [_validationProgressMessage, setValidationProgressMessage] = useState('');
   const [importingModpackId, setImportingModpackId] = useState<string | null>(null);
@@ -58,9 +72,8 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   const resolveImagePaths = async (modpack: Modpack): Promise<Modpack> => {
     if (!launcherDataDirRef.current) {
       try {
-        const appData = await appDataDir();
-        // appDataDir() already returns the full app data directory including app name
-        // It returns /Users/.../Library/Application Support/LKLauncher
+        // The data folder can be moved by the player (Settings), so ask the backend
+        const appData = await invoke<string>('get_launcher_data_dir_path');
         launcherDataDirRef.current = appData.endsWith('/') ? appData.slice(0, -1) : appData;
       } catch (error) {
         console.error('Failed to get app data directory:', error);
@@ -443,6 +456,26 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
     }, 50);
   };
 
+  // A first install cancelled (or failed) while its page is open leaves nothing behind:
+  // go back to the list instead of an "Importing modpack…" page with an Install button
+  const lastSelectedStatusRef = useRef<{ id: string; status?: string } | null>(null);
+  useEffect(() => {
+    if (!selectedModpackId) {
+      lastSelectedStatusRef.current = null;
+      return;
+    }
+    const status = modpackStates[selectedModpackId]?.status;
+    const previous = lastSelectedStatusRef.current;
+    lastSelectedStatusRef.current = { id: selectedModpackId, status };
+    const stoppedInstalling =
+      previous?.id === selectedModpackId &&
+      previous.status === 'installing' &&
+      (status === undefined || status === 'not_installed');
+    if (stoppedInstalling && !instances.some(i => i.id === selectedModpackId)) {
+      handleBackToList();
+    }
+  });
+
   /**
    * Update modpack in cache when edited
    */
@@ -497,7 +530,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       await handleFileSelected(filePath as string);
     } catch (error) {
       console.error('[Import] Failed to open file dialog:', error);
-      toast.error('Failed to open file dialog');
+      toast.error(t('myModpacks.fileDialogFailed'));
     }
   };
 
@@ -520,7 +553,10 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
 
       if (!result.success) {
         setShowValidationProgress(false);
-        toast.error(result.error || t('errors.failedValidateModpack'));
+        console.error('Modpack validation failed:', result.error);
+        if (!showKnownImportError(result.error)) {
+          toast.error(t('errors.failedValidateModpack'));
+        }
         return;
       }
 
@@ -546,7 +582,9 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       }
     } catch (error) {
       console.error('Error validating modpack:', error);
-      toast.error('Failed to validate modpack', { id: 'validation' });
+      if (!showKnownImportError(error)) {
+        toast.error(t('errors.failedValidateModpack'), { id: 'validation' });
+      }
     } finally {
       setValidating(false);
     }
@@ -566,8 +604,16 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       // Refresh launcher data to update modpack states from backend
       await refreshData();
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('INSTALL_CANCELLED')) {
+        // Cancelled by the player: nothing went wrong, no error toast
+        console.log('[Import] Import cancelled by the player');
+        return;
+      }
       console.error('[Import] Error installing modpack from ZIP:', error);
-      toast.error(error instanceof Error ? error.message : t('errors.failedInstallModpack'));
+      if (!showKnownImportError(error)) {
+        toast.error(t('errors.failedInstallModpack'));
+      }
     } finally {
       // Clean up temp ZIP file if it was created
       if (tempZipPath) {
@@ -618,7 +664,9 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
         setValidationData(null);
       } catch (error) {
         console.error('Error importing modpack:', error);
-        toast.error(error instanceof Error ? error.message : t('errors.failedInstallModpack'));
+        if (!showKnownImportError(error)) {
+          toast.error(t('errors.failedInstallModpack'));
+        }
       }
     }
   };
@@ -803,7 +851,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   // Main list view
   return (
     <div
-      className={`max-w-7xl mx-auto p-6 transition-opacity duration-75 ease-out ${isTransitioning ? 'opacity-0' : 'opacity-100'
+      className={`page transition-opacity duration-75 ease-out ${isTransitioning ? 'opacity-0' : 'opacity-100'
         }`}
     >
       {/* Validation Dialog */}
@@ -821,17 +869,12 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       {/* Header */}
       <div className="mb-6">
         <div className="flex justify-between items-center mb-2">
-          <h1 className="text-3xl font-bold text-white">{t('myModpacks.title')}</h1>
-          <button
-            onClick={handleImportModpack}
-            disabled={validating}
-            className="flex items-center gap-2 px-6 py-3 bg-lumina-600 hover:bg-lumina-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <Download className="w-5 h-5" />
+          <h1 className="page-title">{t('myModpacks.title')}</h1>
+          <Button type="button" icon={Download} onClick={handleImportModpack} loading={validating}>
             {validating ? t('myModpacks.validating') : t('myModpacks.import')}
-          </button>
+          </Button>
         </div>
-        <p className="text-dark-400">{t('myModpacks.subtitle')}</p>
+        <p className="page-subtitle">{t('myModpacks.subtitle')}</p>
       </div>
 
       {/* Modpacks List */}
@@ -845,18 +888,15 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
 
         if (!hasContent) {
           return (
-            <div className="bg-dark-800 rounded-lg p-12 border border-dark-700 text-center">
-              <FolderOpen className="w-16 h-16 mx-auto mb-4 text-dark-400" />
-              <h2 className="text-xl font-semibold text-white mb-2">
+            <div className="card empty-state p-12">
+              <FolderOpen className="w-16 h-16 mb-2 text-fg-muted" aria-hidden="true" />
+              <h2 className="text-xl font-semibold text-fg">
                 {t('myModpacks.empty.title')}
               </h2>
-              <p className="text-dark-400 mb-6">{t('myModpacks.empty.description')}</p>
-              <button
-                onClick={handleImportModpack}
-                className="px-6 py-3 bg-lumina-600 hover:bg-lumina-700 text-white rounded-lg font-medium transition-colors"
-              >
+              <p className="mb-4">{t('myModpacks.empty.description')}</p>
+              <Button type="button" onClick={handleImportModpack}>
                 {t('myModpacks.empty.button')}
-              </button>
+              </Button>
             </div>
           );
         }
@@ -993,20 +1033,29 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       />
 
       {/* Validation Progress Modal - only show during validation, not during import */}
-      {showValidationProgress && createPortal(
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[9998]">
-          <div className="bg-gradient-to-b from-gray-800 to-gray-900 rounded-lg shadow-2xl p-8 flex flex-col items-center gap-4 w-full max-w-sm">
-            <Loader className="w-12 h-12 text-blue-400 animate-spin" />
-            <h2 className="text-xl font-semibold text-white text-center">
-              {t('myModpacks.validating')}
-            </h2>
-            <p className="text-sm text-gray-400 text-center">
-              {t('myModpacks.validatingDescription')}
-            </p>
-          </div>
-        </div>,
-        document.body
+      {importError && (
+        <KnownErrorModal
+          isOpen
+          onClose={() => setImportError(null)}
+          knownError={importError.knownError}
+          originalError={importError.originalError}
+        />
       )}
+
+      <Modal
+        open={showValidationProgress}
+        onClose={() => {}}
+        dismiss="none"
+        title={t('myModpacks.validating')}
+        size="sm"
+      >
+        <div className="flex flex-col items-center gap-4 pt-2">
+          <Loader className="w-12 h-12 text-accent animate-spin" aria-hidden="true" />
+          <p className="text-sm text-fg-secondary text-center">
+            {t('myModpacks.validatingDescription')}
+          </p>
+        </div>
+      </Modal>
     </div>
   );
 }

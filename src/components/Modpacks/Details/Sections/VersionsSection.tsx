@@ -9,6 +9,8 @@ import { ConfirmDialog } from '../../../Common/ConfirmDialog';
 interface VersionsSectionProps {
     modpackId: string;
     currentVersion?: string;
+    /** false for server modpacks (official/partner): an older version can't join the server */
+    allowOtherVersions?: boolean;
 }
 
 interface VersionData {
@@ -22,7 +24,7 @@ interface VersionData {
     createdAt: string;
 }
 
-const VersionsSection: React.FC<VersionsSectionProps> = ({ modpackId, currentVersion }) => {
+const VersionsSection: React.FC<VersionsSectionProps> = ({ modpackId, currentVersion, allowOtherVersions = true }) => {
     const { t, i18n } = useTranslation();
     const { getAnimationClass, getAnimationStyle } = useAnimation();
     const { installModpackVersion, modpackStates } = useLauncher();
@@ -45,7 +47,7 @@ const VersionsSection: React.FC<VersionsSectionProps> = ({ modpackId, currentVer
                 setVersions(history);
             } catch (err) {
                 console.error('Failed to load version history:', err);
-                setError(t('modpacks.versions.loadFailed') || 'Failed to load versions');
+                setError(t('modpacks.versions.loadFailed'));
             } finally {
                 setIsLoading(false);
             }
@@ -143,42 +145,52 @@ const VersionsSection: React.FC<VersionsSectionProps> = ({ modpackId, currentVer
                                 return (
                                     <div
                                         key={version.version}
-                                        className={`bg-dark-800/60 backdrop-blur-sm border border-dark-700/50 rounded-xl p-5 transition-all duration-300 hover:border-lumina-500/30 group ${isCurrent ? 'ring-1 ring-green-500/30 bg-dark-800/80' : ''
+                                        className={`bg-surface border border-line rounded-xl p-5 transition-all duration-300 hover:border-lumina-500/30 group ${isCurrent ? 'ring-1 ring-success-solid/30' : ''
                                             }`}
                                     >
                                         {/* Header row with version info and button */}
                                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-3">
                                             <div className="flex-1 min-w-0 space-y-3">
                                                 <div className="flex flex-wrap items-center gap-3">
-                                                    <h4 className="text-xl font-bold text-white tracking-tight">
-                                                        {version.version}
+                                                    <h4 className="text-xl font-bold text-fg tracking-tight">
+                                                        v{version.version.replace(/^v/i, '')}
                                                     </h4>
 
                                                     {isCurrent && (
-                                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-green-500/10 text-green-400 text-[10px] font-bold border border-green-500/20">
-                                                            <CheckCircle className="w-3 h-3" />
+                                                        <span className="badge badge-success gap-1.5 rounded-full font-bold">
+                                                            <CheckCircle className="w-3 h-3" aria-hidden="true" />
                                                             {t('modpacks.versions.current').toUpperCase()}
                                                         </span>
                                                     )}
 
-                                                    <div className="flex items-center gap-1.5 text-xs text-dark-400 bg-dark-900/50 px-2 py-1 rounded-md border border-dark-700/30">
-                                                        <Calendar className="w-3.5 h-3.5" />
+                                                    <div className="badge badge-neutral gap-1.5">
+                                                        <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
                                                         {formatDate(version.createdAt)}
                                                     </div>
                                                 </div>
 
-                                                <div className="flex flex-wrap gap-2 text-[10px] sm:text-xs font-mono uppercase tracking-wider">
-                                                    <span className="px-2.5 py-1 bg-lumina-500/5 text-lumina-400 rounded border border-lumina-500/10">
-                                                        Minecraft {version.minecraftVersion}
-                                                    </span>
-                                                    <span className="px-2.5 py-1 bg-dark-900/60 text-dark-300 rounded border border-dark-700/50">
-                                                        {version.modloaderVersion}
-                                                    </span>
-                                                </div>
+                                                {(version.minecraftVersion || version.modloaderVersion) && (
+                                                    <div className="flex flex-wrap gap-2 font-mono uppercase tracking-wider">
+                                                        {version.minecraftVersion && (
+                                                            <span className="badge badge-brand">
+                                                                Minecraft {version.minecraftVersion}
+                                                            </span>
+                                                        )}
+                                                        {version.modloaderVersion && (
+                                                            <span className="badge badge-neutral">
+                                                                {version.modloaderVersion}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                )}
                                             </div>
 
                                             <div className="flex-shrink-0">
-                                                {!isCurrent ? (
+                                                {!isCurrent && !allowOtherVersions ? (
+                                                    <span className="text-xs text-fg-muted max-w-[10rem] text-right block">
+                                                        {t('modpacks.versions.lockedToServer')}
+                                                    </span>
+                                                ) : !isCurrent ? (
                                                     <button
                                                         onClick={() => handleInstallClick(version)}
                                                         disabled={isBusy || installingVersion !== null}
@@ -241,15 +253,14 @@ const VersionsSection: React.FC<VersionsSectionProps> = ({ modpackId, currentVer
 
             {/* Confirmation Modal */}
             <ConfirmDialog
-                isOpen={showConfirmDialog}
-                onClose={() => setShowConfirmDialog(false)}
-                onConfirm={handleConfirmInstall}
-                onCancel={handleCancelInstall}
-                title={t('modpacks.versions.changeVersionTitle', 'Change Version')}
+                open={showConfirmDialog}
+                onConfirm={() => { setShowConfirmDialog(false); handleConfirmInstall(); }}
+                onCancel={() => { setShowConfirmDialog(false); handleCancelInstall(); }}
+                title={t('modpacks.versions.changeVersionTitle')}
                 message={t('modpacks.versions.confirmChange', { version: pendingVersion?.version || '' })}
-                confirmText={t('modpacks.versions.install')}
-                cancelText={t('common.cancel')}
-                variant="warning"
+                confirmLabel={t('modpacks.versions.install')}
+                cancelLabel={t('common.cancel')}
+                variant="default"
             />
         </>
     );

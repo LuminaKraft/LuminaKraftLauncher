@@ -15,9 +15,10 @@ import ModpackManagementService from '../../services/modpackManagementService';
 import R2UploadService from '../../services/r2UploadService';
 import { useModpackValidation } from '../../hooks/useModpackValidation';
 import { ModpackValidationDialog } from './ModpackValidationDialog';
-import { ConfirmDialog } from '../Common/ConfirmDialog';
+import { LegacyConfirmDialog as ConfirmDialog } from '../Common/ConfirmDialog';
 import AuthService from '../../services/authService';
 import type { DiscordAccount } from '../../types/launcher';
+import { classifyProtectedPath, normalizeProtectedPath } from '../../utils/protectedPaths';
 
 interface Feature {
   title: { en: string; es: string };
@@ -976,7 +977,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                 {t('publishModpack.alerts.joinServerDesc')}
               </p>
               <a
-                href="https://discord.gg/UJZRrcUFMj"
+                href="https://discord.gg/5wwpdpu83K"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors"
@@ -1371,9 +1372,11 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                                 {(formData.customProtectedPaths?.length ?? 0) > 0 && (
                                   <div className="flex flex-wrap gap-1 justify-end">
                                     {formData.customProtectedPaths!.map((p, i) => {
-                                      const isVolatile = ['config', 'options.txt', 'saves', 'servers.dat'].includes(p);
+                                      const status = classifyProtectedPath(p);
+                                      const isVolatile = status !== 'ok';
+                                      const warnText = status === 'blocked' ? t('profileOptions.stability.customPaths.blocked') : t('profileOptions.stability.customPaths.volatileWarn');
                                       return (
-                                        <span key={i} title={isVolatile ? t('profileOptions.stability.customPaths.volatileWarn') : undefined} className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md font-medium ${isVolatile ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400 cursor-help' : 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300'}`}>
+                                        <span key={i} title={isVolatile ? warnText : undefined} className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md font-medium ${status === 'blocked' ? 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-400 line-through cursor-help' : isVolatile ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400 cursor-help' : 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300'}`}>
                                           {p}
                                           <button type="button" onClick={() => updateFormData('customProtectedPaths', formData.customProtectedPaths!.filter((_, j) => j !== i))} className="hover:text-red-500 transition-colors">×</button>
                                         </span>
@@ -1383,17 +1386,23 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                                 )}
                                 <PathAutocompleteInput
                                   suggestions={[...new Set([...zipPaths, ...COMMON_INSTANCE_PATHS])]}
-                                  onAdd={(p) => {
+                                  onAdd={(rawPath) => {
+                                    const p = normalizeProtectedPath(rawPath);
+                                    const status = classifyProtectedPath(p);
+                                    if (status === 'blocked') {
+                                      toast.error(t('profileOptions.stability.customPaths.blocked'), { duration: 6000 });
+                                      return;
+                                    }
                                     const merged = Array.from(new Set([...(formData.customProtectedPaths ?? []), p]));
                                     updateFormData('customProtectedPaths', merged);
-                                    if (['config', 'options.txt', 'saves', 'servers.dat'].includes(p)) {
+                                    if (status === 'risky') {
                                       toast(t('profileOptions.stability.customPaths.volatileWarn'), {
                                         style: { background: '#fffbeb', color: '#92400e', border: '1px solid #fde68a', fontSize: '13px' },
                                         duration: 6000,
                                       });
                                     }
                                   }}
-                                  placeholder="e.g. mods, config/mymod.json"
+                                  placeholder="e.g. kubejs/server_scripts, defaultconfigs"
                                 />
                                 <p className="text-[11px] text-gray-400 dark:text-gray-500 text-right">
                                   {t('profileOptions.stability.customPaths.hint')}

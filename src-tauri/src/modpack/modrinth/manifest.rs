@@ -1,5 +1,5 @@
 use anyhow::{Result, anyhow, Context};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::fs;
 use super::types::{
     ModrinthManifest, 
@@ -11,21 +11,21 @@ use super::types::{
 };
 
 /// Read manifest from extracted Modrinth modpack directory
-pub fn read_manifest(temp_dir: &PathBuf) -> Result<ModrinthManifest> {
+pub fn read_manifest(temp_dir: &Path) -> Result<ModrinthManifest> {
     let manifest_path = temp_dir.join("modrinth.index.json");
     if !manifest_path.exists() {
-        return Err(anyhow!("El archivo modrinth.index.json no existe en el modpack"));
+        return Err(anyhow!("INVALID_MODPACK: modrinth.index.json not found in the modpack"));
     }
     
     let manifest_content = fs::read_to_string(&manifest_path)
-        .context("No se pudo leer el archivo modrinth.index.json")?;
+        .context("Could not read modrinth.index.json")?;
     
     let manifest: ModrinthManifest = serde_json::from_str(&manifest_content)
-        .context("Error al parsear modrinth.index.json")?;
+        .context("INVALID_MODPACK: could not parse modrinth.index.json")?;
     
     // Validate that this is a Minecraft modpack
     if manifest.game != "minecraft" {
-        return Err(anyhow!("Este modpack no es para Minecraft (game: {})", manifest.game));
+        return Err(anyhow!("INVALID_MODPACK: this modpack is not for Minecraft (game: {})", manifest.game));
     }
     
     Ok(manifest)
@@ -51,7 +51,7 @@ pub fn get_modloader_info(manifest: &ModrinthManifest) -> Result<(String, String
         return Ok(("quilt".to_string(), version.clone()));
     }
     
-    Err(anyhow!("No se encontró información del modloader en el manifest de Modrinth"))
+    Err(anyhow!("INVALID_MODPACK: no modloader information in the Modrinth manifest"))
 }
 
 /// Get Minecraft version from manifest dependencies
@@ -59,14 +59,14 @@ pub fn get_minecraft_version(manifest: &ModrinthManifest) -> Result<String> {
     manifest.dependencies
         .get(DEPENDENCY_MINECRAFT)
         .cloned()
-        .ok_or_else(|| anyhow!("No se encontró la versión de Minecraft en el manifest"))
+        .ok_or_else(|| anyhow!("INVALID_MODPACK: no Minecraft version in the manifest"))
 }
 
 /// Process overrides from the Modrinth modpack
 /// Modrinth uses "overrides" and "client-overrides" folders
 pub fn process_overrides<F>(
-    temp_dir: &PathBuf, 
-    instance_dir: &PathBuf,
+    temp_dir: &Path, 
+    instance_dir: &Path,
     emit_progress: F
 ) -> Result<()> 
 where
@@ -111,7 +111,7 @@ fn copy_dir_recursively(src: &Path, dst: &Path) -> Result<()> {
     use walkdir::WalkDir;
 
     if !src.is_dir() {
-        return Err(anyhow!("{} no es un directorio", src.display()));
+        return Err(anyhow!("{} is not a directory", src.display()));
     }
     
     let entries: Vec<_> = WalkDir::new(src)
@@ -119,25 +119,42 @@ fn copy_dir_recursively(src: &Path, dst: &Path) -> Result<()> {
         .filter_map(|e| e.ok())
         .collect();
 
-    entries.into_par_iter().for_each(|entry| {
+    // Collect failures instead of ignoring them: a config or mod that silently fails to copy
+    // (antivirus lock, full disk, OneDrive placeholder) leaves the player with a broken install.
+    let failures: Vec<String> = entries.into_par_iter().filter_map(|entry| {
         let src_path = entry.path();
-        if src_path.is_file() {
-            if let Ok(relative) = src_path.strip_prefix(src) {
-                let dst_path = dst.join(relative);
-                if let Some(parent) = dst_path.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                let _ = std::fs::copy(src_path, dst_path);
+        if !src_path.is_file() {
+            return None;
+        }
+        let relative = src_path.strip_prefix(src).ok()?;
+        let dst_path = dst.join(relative);
+        if dst_path.exists() && crate::modpack::is_player_settings_file(relative) {
+            return None; // keep the player's own settings on updates
+        }
+        if let Some(parent) = dst_path.parent() {
+            if let Err(e) = std::fs::create_dir_all(parent) {
+                return Some(format!("{}: {}", relative.display(), e));
             }
         }
-    });
-    
+        std::fs::copy(src_path, &dst_path)
+            .err()
+            .map(|e| format!("{}: {}", relative.display(), e))
+    }).collect();
+
+    if !failures.is_empty() {
+        return Err(anyhow!(
+            "Could not copy {} modpack file(s) (antivirus or full disk?): {}",
+            failures.len(),
+            failures.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+        ));
+    }
+
     Ok(())
 }
 
 /// Get relative paths from overrides/ and client-overrides/ recursively
 /// NOTE: Always uses forward slashes for cross-platform consistency
-pub fn get_override_relative_paths(temp_dir: &PathBuf) -> std::collections::HashSet<String> {
+pub fn get_override_relative_paths(temp_dir: &Path) -> std::collections::HashSet<String> {
     use walkdir::WalkDir;
     let mut paths = std::collections::HashSet::new();
     
@@ -158,8 +175,8 @@ pub fn get_override_relative_paths(temp_dir: &PathBuf) -> std::collections::Hash
                     
                     // RESTRICTION: Only track mods/ and resourcepacks/ for integrity
                     // This avoids tracking config/, scripts/, etc. which are allowed to change
-                    let is_managed_path = (normalized_path.starts_with("mods/") && normalized_path.ends_with(".jar"))
-                        || (normalized_path.starts_with("resourcepacks/") && normalized_path.ends_with(".zip"));
+                    let is_managed_path = (normalized_path.starts_with("mods/") && normalized_path.to_lowercase().ends_with(".jar"))
+                        || (normalized_path.starts_with("resourcepacks/") && normalized_path.to_lowercase().ends_with(".zip"));
                     
                     if is_managed_path {
                         paths.insert(normalized_path);

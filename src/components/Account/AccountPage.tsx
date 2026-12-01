@@ -6,6 +6,7 @@ import AuthService from '../../services/authService';
 import ProfileEditor from '../Settings/ProfileEditor';
 import { ConfirmDialog } from '../Common/ConfirmDialog';
 import { LoadingModal } from '../Common/LoadingModal';
+import { Button } from '../Common/Button';
 import type { DiscordAccount } from '../../types/launcher';
 import toast from 'react-hot-toast';
 import { supabase } from '../../services/supabaseClient';
@@ -288,7 +289,7 @@ const AccountPage: React.FC = () => {
       setLinkedProviders([]);
     } catch (error) {
       console.error('Sign out error:', error);
-      toast.error('Failed to sign out');
+      toast.error(t('auth.signOutFailed'));
     }
   };
 
@@ -311,7 +312,7 @@ const AccountPage: React.FC = () => {
 
   const handleUnlinkProvider = async (provider: 'github' | 'google' | 'azure' | 'discord') => {
     if (!canUnlink) {
-      toast.error(t('auth.cannotUnlinkOnlyProvider') || 'Cannot unlink your only provider');
+      toast.error(t('auth.cannotUnlinkOnlyProvider'));
       return;
     }
 
@@ -319,7 +320,7 @@ const AccountPage: React.FC = () => {
     const success = await authService.unlinkProvider(provider);
 
     if (success) {
-      toast.success(`${provider.charAt(0).toUpperCase() + provider.slice(1)} account unlinked`);
+      toast.success(t('auth.unlinked', { provider: provider.charAt(0).toUpperCase() + provider.slice(1) }));
       // Reload providers after unlinking
       const providers = await authService.getLinkedProviders();
       setLinkedProviders(providers);
@@ -327,7 +328,7 @@ const AccountPage: React.FC = () => {
         setDiscordAccount(null);
       }
     } else {
-      toast.error(`Failed to unlink ${provider} account`);
+      toast.error(t('auth.unlinkFailed', { provider: provider.charAt(0).toUpperCase() + provider.slice(1) }));
     }
   };
 
@@ -341,46 +342,46 @@ const AccountPage: React.FC = () => {
       const success = await authService.deleteAccount();
 
       if (success) {
-        toast.success('Account deleted successfully');
+        toast.success(t('auth.accountDeleted'));
         setLuminaKraftUser(null);
       } else {
-        toast.error('Failed to delete account');
+        toast.error(t('auth.deleteAccountFailed'));
       }
     } catch (error) {
       console.error('Delete account error:', error);
-      toast.error('Failed to delete account');
+      toast.error(t('auth.deleteAccountFailed'));
     }
   };
 
   if (isLoadingLuminaKraft) {
     return (
-      <div className="p-6 max-w-4xl mx-auto">
+      <div className="page">
         {/* Title skeleton */}
-        <div className="h-9 w-32 bg-dark-700 rounded mb-6 animate-pulse" />
+        <div className="h-9 w-32 bg-surface-raised rounded animate-pulse" />
 
         {/* Account card skeleton */}
-        <div className="bg-dark-900 rounded-lg p-6 border border-dark-700 animate-pulse">
+        <div className="card p-6 animate-pulse">
           {/* Header skeleton */}
           <div className="flex items-center space-x-3 mb-6">
-            <div className="w-6 h-6 bg-dark-700 rounded" />
-            <div className="h-6 w-40 bg-dark-700 rounded" />
+            <div className="w-6 h-6 bg-surface-raised rounded" />
+            <div className="h-6 w-40 bg-surface-raised rounded" />
           </div>
 
           {/* Profile section skeleton */}
           <div className="flex items-center space-x-4 mb-6">
-            <div className="w-16 h-16 bg-dark-700 rounded-full" />
+            <div className="w-16 h-16 bg-surface-raised rounded-full" />
             <div className="flex-1">
-              <div className="h-5 w-32 bg-dark-700 rounded mb-2" />
-              <div className="h-4 w-48 bg-dark-700 rounded" />
+              <div className="h-5 w-32 bg-surface-raised rounded mb-2" />
+              <div className="h-4 w-48 bg-surface-raised rounded" />
             </div>
           </div>
 
           {/* Linked accounts skeleton */}
-          <div className="h-4 w-28 bg-dark-700 rounded mb-3" />
+          <div className="h-4 w-28 bg-surface-raised rounded mb-3" />
           <div className="space-y-2">
-            <div className="h-14 bg-dark-700/50 rounded-lg" />
-            <div className="h-14 bg-dark-700/50 rounded-lg" />
-            <div className="h-14 bg-dark-700/50 rounded-lg" />
+            <div className="h-14 bg-surface-raised/50 rounded-lg" />
+            <div className="h-14 bg-surface-raised/50 rounded-lg" />
+            <div className="h-14 bg-surface-raised/50 rounded-lg" />
           </div>
         </div>
       </div>
@@ -388,42 +389,43 @@ const AccountPage: React.FC = () => {
   }
 
   return (
-    <div className="p-6 max-w-4xl mx-auto">
+    <div className="page">
       <ConfirmDialog
-        isOpen={showDeleteConfirm}
-        onClose={() => setShowDeleteConfirm(false)}
-        onConfirm={performDeleteAccount}
+        open={showDeleteConfirm}
+        onCancel={() => setShowDeleteConfirm(false)}
+        onConfirm={() => { setShowDeleteConfirm(false); performDeleteAccount(); }}
         title={t('settings.deleteAccount')}
         message={t('auth.confirmDeleteAccount')}
-        confirmText={t('settings.deleteAccount')}
+        confirmLabel={t('settings.deleteAccount')}
         variant="danger"
       />
 
       <ConfirmDialog
-        isOpen={showSignOutConfirm}
-        onClose={() => setShowSignOutConfirm(false)}
-        onConfirm={performSignOut}
+        open={showSignOutConfirm}
+        onCancel={() => setShowSignOutConfirm(false)}
+        onConfirm={() => { setShowSignOutConfirm(false); performSignOut(); }}
         title={t('auth.signOut')}
         message={t('auth.confirmSignOut')}
-        confirmText={t('auth.signOut')}
+        confirmLabel={t('auth.signOut')}
+        variant="default"
       />
 
-      <h1 className="text-3xl font-bold text-white mb-6">Account</h1>
+      <h1 className="page-title">{t('navigation.account')}</h1>
 
       {/* LuminaKraft Account Section */}
-      <div className="bg-dark-900 rounded-lg p-6 border border-dark-700 mb-6">
+      <div className="card p-6">
         <div className="flex items-center space-x-3 mb-6">
-          <User className="w-6 h-6 text-lumina-500" />
-          <h2 className="text-white text-xl font-semibold">{t('settings.luminakraftAccount')}</h2>
+          <User className="w-6 h-6 text-accent" />
+          <h2 className="text-fg text-xl font-semibold">{t('settings.luminakraftAccount')}</h2>
         </div>
 
         {isLoadingLuminaKraft ? (
-          <div className="flex flex-col items-center justify-center p-12 bg-dark-700 rounded-lg border border-dark-600">
+          <div className="flex flex-col items-center justify-center p-12 bg-surface-raised rounded-lg border border-line-strong">
             <div className="relative w-12 h-12 mb-4">
-              <div className="absolute inset-0 rounded-full border-2 border-dark-600"></div>
+              <div className="absolute inset-0 rounded-full border-2 border-line-strong"></div>
               <div className="absolute inset-0 rounded-full border-2 border-t-primary-500 animate-spin"></div>
             </div>
-            <p className="text-dark-400 text-sm">{t('common.loading')}</p>
+            <p className="text-fg-secondary text-sm">{t('common.loading')}</p>
           </div>
         ) : luminaKraftUser ? (
           <>
@@ -434,37 +436,37 @@ const AccountPage: React.FC = () => {
             />
 
             <div className="mt-6">
-              <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3">{t('settings.linkedAccounts')}</h3>
+              <h3 className="text-xs font-bold text-fg-secondary uppercase tracking-wider mb-3">{t('settings.linkedAccounts')}</h3>
 
               <div className="space-y-2">
                 {/* Discord */}
                 {discordAccount ? (
                   <div className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between p-3 bg-dark-700/50 rounded-lg border border-dark-600">
+                    <div className="flex items-center justify-between p-3 bg-surface-raised/50 rounded-lg border border-line-strong">
                       <div className="flex items-center space-x-3">
                         <div className="w-8 h-8 rounded-full bg-[#5865F2] flex items-center justify-center">
-                          <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
+                          <svg className="w-5 h-5 text-fg" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037 3.42 3.42 0 0 0-.623 1.281 18.346 18.346 0 0 0-5.462 0 2.79 2.79 0 0 0-.623-1.281.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.086 2.176 2.419 0 1.334-.966 2.419-2.176 2.419zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.086 2.176 2.419 0 1.334-.966 2.419-2.176 2.419z" />
                           </svg>
                         </div>
                         <div>
-                          <p className="font-medium text-white">Discord</p>
-                          <p className="text-xs text-gray-400">{discordAccount.username}</p>
+                          <p className="font-medium text-fg">Discord</p>
+                          <p className="text-xs text-fg-secondary">{discordAccount.username}</p>
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
                         {discordAccount.isMember ? (
-                          <span className="text-xs px-2 py-1 rounded bg-green-500/20 text-green-400">{t('auth.discordMemberYes')}</span>
+                          <span className="text-xs px-2 py-1 rounded bg-green-500/20 text-success">{t('auth.discordMemberYes')}</span>
                         ) : (
-                          <span className="text-xs px-2 py-1 rounded bg-yellow-500/20 text-yellow-400">{t('auth.discordMemberNo')}</span>
+                          <span className="text-xs px-2 py-1 rounded bg-yellow-500/20 text-warning">{t('auth.discordMemberNo')}</span>
                         )}
                         <button
                           onClick={() => handleUnlinkProvider('discord')}
                           disabled={!canUnlink}
-                          title={!canUnlink ? (t('auth.cannotUnlinkOnlyProvider') || 'Cannot unlink only provider') : ''}
+                          title={!canUnlink ? t('auth.cannotUnlinkOnlyProvider') : ''}
                           className={`text-sm font-medium px-3 py-1 rounded transition-colors ${canUnlink
-                            ? 'text-red-400 hover:text-red-300 hover:bg-red-400/10'
-                            : 'text-gray-600 cursor-not-allowed'
+                            ? 'text-danger hover:text-danger hover:bg-red-400/10'
+                            : 'text-fg-secondary cursor-not-allowed'
                             }`}
                         >
                           Unlink
@@ -476,26 +478,26 @@ const AccountPage: React.FC = () => {
                       <button
                         onClick={async () => {
                           try {
-                            await invoke('open_url', { url: 'https://discord.gg/UJZRrcUFMj' });
+                            await invoke('open_url', { url: 'https://discord.gg/5wwpdpu83K' });
                           } catch (error) {
                             console.warn('Tauri command not available, using fallback:', error);
-                            window.open('https://discord.gg/UJZRrcUFMj', '_blank', 'noopener,noreferrer');
+                            window.open('https://discord.gg/5wwpdpu83K', '_blank', 'noopener,noreferrer');
                           }
                         }}
                         className="w-full p-3 bg-[#5865F2] hover:bg-[#4752C4] rounded-lg transition-colors flex items-center justify-center gap-2 group"
                       >
-                        <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
+                        <svg className="w-5 h-5 text-fg" viewBox="0 0 24 24" fill="currentColor">
                           <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037 3.42 3.42 0 0 0-.623 1.281 18.346 18.346 0 0 0-5.462 0 2.79 2.79 0 0 0-.623-1.281.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.086 2.176 2.419 0 1.334-.966 2.419-2.176 2.419zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.086 2.176 2.419 0 1.334-.966 2.419-2.176 2.419z" />
                         </svg>
-                        <span className="text-white font-medium">{t('auth.joinDiscordServer')}</span>
-                        <span className="text-xs text-white/70">(50 downloads/h)</span>
+                        <span className="text-fg font-medium">{t('auth.joinDiscordServer')}</span>
+                        <span className="text-xs text-fg/70">(50 downloads/h)</span>
                       </button>
                     )}
                   </div>
                 ) : (
                   <button
                     onClick={handleLinkDiscord}
-                    className="w-full p-3 border border-dashed border-dark-600 rounded-lg hover:border-dark-500 hover:bg-dark-700/50 transition-colors flex items-center justify-between group"
+                    className="w-full p-3 border border-dashed border-line-strong rounded-lg hover:border-line-strong hover:bg-surface-raised/50 transition-colors flex items-center justify-between group"
                   >
                     <div className="flex items-center space-x-3">
                       <div className="w-8 h-8 rounded-full bg-[#5865F2]/20 group-hover:bg-[#5865F2]/30 flex items-center justify-center transition-colors">
@@ -503,33 +505,33 @@ const AccountPage: React.FC = () => {
                           <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037 3.42 3.42 0 0 0-.623 1.281 18.346 18.346 0 0 0-5.462 0 2.79 2.79 0 0 0-.623-1.281.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.086 2.176 2.419 0 1.334-.966 2.419-2.176 2.419zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.086 2.176 2.419 0 1.334-.966 2.419-2.176 2.419z" />
                         </svg>
                       </div>
-                      <span className="text-dark-300 group-hover:text-white transition-colors font-medium">Discord</span>
+                      <span className="text-fg-secondary group-hover:text-fg transition-colors font-medium">Discord</span>
                     </div>
-                    <span className="text-xs text-gray-500">Not linked</span>
+                    <span className="text-xs text-fg-secondary">{t('auth.notLinked')}</span>
                   </button>
                 )}
 
                 {/* GitHub */}
                 {linkedProviders.find(p => p.provider === 'github') ? (
-                  <div className="flex items-center justify-between p-3 bg-dark-700/50 rounded-lg border border-dark-600">
+                  <div className="flex items-center justify-between p-3 bg-surface-raised/50 rounded-lg border border-line-strong">
                     <div className="flex items-center space-x-3">
-                      <div className="w-8 h-8 rounded-full bg-gray-900 flex items-center justify-center">
-                        <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
+                      <div className="w-8 h-8 rounded-full bg-app flex items-center justify-center">
+                        <svg className="w-5 h-5 text-fg" viewBox="0 0 24 24" fill="currentColor">
                           <path d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.865 8.17 6.839 9.49.5.092.682-.217.682-.482 0-.237-.008-.866-.013-1.7-2.782.603-3.369-1.34-3.369-1.34-.454-1.156-1.11-1.463-1.11-1.463-.908-.62.069-.608.069-.608 1.003.07 1.531 1.03 1.531 1.03.892 1.529 2.341 1.087 2.91.831.092-.646.35-1.086.636-1.336-2.22-.253-4.555-1.11-4.555-4.943 0-1.091.39-1.984 1.029-2.683-.103-.253-.446-1.27.098-2.647 0 0 .84-.269 2.75 1.025A9.578 9.578 0 0112 6.836c.85.004 1.705.114 2.504.336 1.909-1.294 2.747-1.025 2.747-1.025.546 1.377.203 2.394.1 2.647.64.699 1.028 1.592 1.028 2.683 0 3.842-2.339 4.687-4.566 4.935.359.309.678.919.678 1.852 0 1.336-.012 2.415-.012 2.743 0 .267.18.578.688.48C19.137 20.167 22 16.418 22 12c0-5.523-4.477-10-10-10z" />
                         </svg>
                       </div>
                       <div>
-                        <p className="font-medium text-white">GitHub</p>
-                        <p className="text-xs text-gray-400">{linkedProviders.find(p => p.provider === 'github')?.email || 'Connected'}</p>
+                        <p className="font-medium text-fg">GitHub</p>
+                        <p className="text-xs text-fg-secondary">{linkedProviders.find(p => p.provider === 'github')?.email || 'Connected'}</p>
                       </div>
                     </div>
                     <button
                       onClick={() => handleUnlinkProvider('github')}
                       disabled={!canUnlink}
-                      title={!canUnlink ? (t('auth.cannotUnlinkOnlyProvider') || 'Cannot unlink only provider') : ''}
+                      title={!canUnlink ? t('auth.cannotUnlinkOnlyProvider') : ''}
                       className={`text-sm font-medium px-3 py-1 rounded transition-colors ${canUnlink
-                        ? 'text-red-400 hover:text-red-300 hover:bg-red-400/10'
-                        : 'text-gray-600 cursor-not-allowed'
+                        ? 'text-danger hover:text-danger hover:bg-red-400/10'
+                        : 'text-fg-secondary cursor-not-allowed'
                         }`}
                     >
                       Unlink
@@ -538,23 +540,23 @@ const AccountPage: React.FC = () => {
                 ) : (
                   <button
                     onClick={() => handleLinkProvider('github')}
-                    className="w-full p-3 border border-dashed border-dark-600 rounded-lg hover:border-dark-500 hover:bg-dark-700/50 transition-colors flex items-center justify-between group"
+                    className="w-full p-3 border border-dashed border-line-strong rounded-lg hover:border-line-strong hover:bg-surface-raised/50 transition-colors flex items-center justify-between group"
                   >
                     <div className="flex items-center space-x-3">
-                      <div className="w-8 h-8 rounded-full bg-gray-900/20 group-hover:bg-gray-900/30 flex items-center justify-center transition-colors">
-                        <svg className="w-5 h-5 text-gray-400" viewBox="0 0 24 24" fill="currentColor">
+                      <div className="w-8 h-8 rounded-full bg-app/20 group-hover:bg-app/30 flex items-center justify-center transition-colors">
+                        <svg className="w-5 h-5 text-fg-secondary" viewBox="0 0 24 24" fill="currentColor">
                           <path d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.865 8.17 6.839 9.49.5.092.682-.217.682-.482 0-.237-.008-.866-.013-1.7-2.782.603-3.369-1.34-3.369-1.34-.454-1.156-1.11-1.463-1.11-1.463-.908-.62.069-.608.069-.608 1.003.07 1.531 1.03 1.531 1.03.892 1.529 2.341 1.087 2.91.831.092-.646.35-1.086.636-1.336-2.22-.253-4.555-1.11-4.555-4.943 0-1.091.39-1.984 1.029-2.683-.103-.253-.446-1.27.098-2.647 0 0 .84-.269 2.75 1.025A9.578 9.578 0 0112 6.836c.85.004 1.705.114 2.504.336 1.909-1.294 2.747-1.025 2.747-1.025.546 1.377.203 2.394.1 2.647.64.699 1.028 1.592 1.028 2.683 0 3.842-2.339 4.687-4.566 4.935.359.309.678.919.678 1.852 0 1.336-.012 2.415-.012 2.743 0 .267.18.578.688.48C19.137 20.167 22 16.418 22 12c0-5.523-4.477-10-10-10z" />
                         </svg>
                       </div>
-                      <span className="text-dark-300 group-hover:text-white transition-colors font-medium">GitHub</span>
+                      <span className="text-fg-secondary group-hover:text-fg transition-colors font-medium">GitHub</span>
                     </div>
-                    <span className="text-xs text-gray-500">Not linked</span>
+                    <span className="text-xs text-fg-secondary">{t('auth.notLinked')}</span>
                   </button>
                 )}
 
                 {/* Google */}
                 {linkedProviders.find(p => p.provider === 'google') ? (
-                  <div className="flex items-center justify-between p-3 bg-dark-700/50 rounded-lg border border-dark-600">
+                  <div className="flex items-center justify-between p-3 bg-surface-raised/50 rounded-lg border border-line-strong">
                     <div className="flex items-center space-x-3">
                       <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center">
                         <svg className="w-5 h-5" viewBox="0 0 24 24">
@@ -565,17 +567,17 @@ const AccountPage: React.FC = () => {
                         </svg>
                       </div>
                       <div>
-                        <p className="font-medium text-white">Google</p>
-                        <p className="text-xs text-gray-400">{linkedProviders.find(p => p.provider === 'google')?.email || 'Connected'}</p>
+                        <p className="font-medium text-fg">Google</p>
+                        <p className="text-xs text-fg-secondary">{linkedProviders.find(p => p.provider === 'google')?.email || 'Connected'}</p>
                       </div>
                     </div>
                     <button
                       onClick={() => handleUnlinkProvider('google')}
                       disabled={!canUnlink}
-                      title={!canUnlink ? (t('auth.cannotUnlinkOnlyProvider') || 'Cannot unlink only provider') : ''}
+                      title={!canUnlink ? t('auth.cannotUnlinkOnlyProvider') : ''}
                       className={`text-sm font-medium px-3 py-1 rounded transition-colors ${canUnlink
-                        ? 'text-red-400 hover:text-red-300 hover:bg-red-400/10'
-                        : 'text-gray-600 cursor-not-allowed'
+                        ? 'text-danger hover:text-danger hover:bg-red-400/10'
+                        : 'text-fg-secondary cursor-not-allowed'
                         }`}
                     >
                       Unlink
@@ -584,7 +586,7 @@ const AccountPage: React.FC = () => {
                 ) : (
                   <button
                     onClick={() => handleLinkProvider('google')}
-                    className="w-full p-3 border border-dashed border-dark-600 rounded-lg hover:border-dark-500 hover:bg-dark-700/50 transition-colors flex items-center justify-between group"
+                    className="w-full p-3 border border-dashed border-line-strong rounded-lg hover:border-line-strong hover:bg-surface-raised/50 transition-colors flex items-center justify-between group"
                   >
                     <div className="flex items-center space-x-3">
                       <div className="w-8 h-8 rounded-full bg-white/20 group-hover:bg-white/30 flex items-center justify-center transition-colors">
@@ -595,33 +597,33 @@ const AccountPage: React.FC = () => {
                           <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
                         </svg>
                       </div>
-                      <span className="text-dark-300 group-hover:text-white transition-colors font-medium">Google</span>
+                      <span className="text-fg-secondary group-hover:text-fg transition-colors font-medium">Google</span>
                     </div>
-                    <span className="text-xs text-gray-500">Not linked</span>
+                    <span className="text-xs text-fg-secondary">{t('auth.notLinked')}</span>
                   </button>
                 )}
 
                 {/* Microsoft/Azure */}
                 {linkedProviders.find(p => p.provider === 'azure') ? (
-                  <div className="flex items-center justify-between p-3 bg-dark-700/50 rounded-lg border border-dark-600">
+                  <div className="flex items-center justify-between p-3 bg-surface-raised/50 rounded-lg border border-line-strong">
                     <div className="flex items-center space-x-3">
                       <div className="w-8 h-8 rounded-full bg-[#00A4EF] flex items-center justify-center">
-                        <svg className="w-5 h-5 text-white" viewBox="0 0 23 23" fill="currentColor">
+                        <svg className="w-5 h-5 text-fg" viewBox="0 0 23 23" fill="currentColor">
                           <path d="M0 0h10.377v10.377H0zm12.623 0H23v10.377H12.623zM0 12.623h10.377V23H0zm12.623 0H23V23H12.623z" />
                         </svg>
                       </div>
                       <div>
-                        <p className="font-medium text-white">Microsoft</p>
-                        <p className="text-xs text-gray-400">{linkedProviders.find(p => p.provider === 'azure')?.email || 'Connected'}</p>
+                        <p className="font-medium text-fg">Microsoft</p>
+                        <p className="text-xs text-fg-secondary">{linkedProviders.find(p => p.provider === 'azure')?.email || 'Connected'}</p>
                       </div>
                     </div>
                     <button
                       onClick={() => handleUnlinkProvider('azure')}
                       disabled={!canUnlink}
-                      title={!canUnlink ? (t('auth.cannotUnlinkOnlyProvider') || 'Cannot unlink only provider') : ''}
+                      title={!canUnlink ? t('auth.cannotUnlinkOnlyProvider') : ''}
                       className={`text-sm font-medium px-3 py-1 rounded transition-colors ${canUnlink
-                        ? 'text-red-400 hover:text-red-300 hover:bg-red-400/10'
-                        : 'text-gray-600 cursor-not-allowed'
+                        ? 'text-danger hover:text-danger hover:bg-red-400/10'
+                        : 'text-fg-secondary cursor-not-allowed'
                         }`}
                     >
                       Unlink
@@ -630,7 +632,7 @@ const AccountPage: React.FC = () => {
                 ) : (
                   <button
                     onClick={() => handleLinkProvider('azure')}
-                    className="w-full p-3 border border-dashed border-dark-600 rounded-lg hover:border-dark-500 hover:bg-dark-700/50 transition-colors flex items-center justify-between group"
+                    className="w-full p-3 border border-dashed border-line-strong rounded-lg hover:border-line-strong hover:bg-surface-raised/50 transition-colors flex items-center justify-between group"
                   >
                     <div className="flex items-center space-x-3">
                       <div className="w-8 h-8 rounded-full bg-[#00A4EF]/20 group-hover:bg-[#00A4EF]/30 flex items-center justify-center transition-colors">
@@ -638,22 +640,22 @@ const AccountPage: React.FC = () => {
                           <path d="M0 0h10.377v10.377H0zm12.623 0H23v10.377H12.623zM0 12.623h10.377V23H0zm12.623 0H23V23H12.623z" />
                         </svg>
                       </div>
-                      <span className="text-dark-300 group-hover:text-white transition-colors font-medium">Microsoft</span>
+                      <span className="text-fg-secondary group-hover:text-fg transition-colors font-medium">Microsoft</span>
                     </div>
-                    <span className="text-xs text-gray-500">Not linked</span>
+                    <span className="text-xs text-fg-secondary">{t('auth.notLinked')}</span>
                   </button>
                 )}
               </div>
             </div>
 
-            <div className="mt-6 pt-6 border-t border-dark-700 flex flex-col gap-2">
+            <div className="mt-6 pt-6 border-t border-line flex flex-col gap-2">
               <button onClick={handleSignOutFromLuminaKraft} className="w-full btn-secondary text-sm">
                 {t('auth.signOut')}
               </button>
 
               <div className="pt-2">
-                <h3 className="text-xs font-bold text-red-400/70 uppercase tracking-wider mb-2">{t('settings.dangerZone')}</h3>
-                <button onClick={handleDeleteAccount} className="text-sm text-red-400 hover:text-red-300 transition-colors flex items-center space-x-2">
+                <h3 className="text-xs font-bold text-danger/70 uppercase tracking-wider mb-2">{t('settings.dangerZone')}</h3>
+                <button onClick={handleDeleteAccount} className="text-sm text-danger hover:text-danger transition-colors flex items-center space-x-2">
                   <Trash2 className="w-4 h-4" />
                   <span>{t('settings.deleteAccount')}</span>
                 </button>
@@ -661,25 +663,19 @@ const AccountPage: React.FC = () => {
             </div>
           </>
         ) : (
-          <div className="flex flex-col items-center justify-center p-6 bg-dark-700 rounded-lg border border-dark-600">
-            <User className="w-12 h-12 text-dark-400 mb-4" />
-            <h3 className="text-lg font-medium text-white mb-2">{t('settings.accountAccess')}</h3>
-            <p className="text-dark-400 text-center mb-6 max-w-sm">
+          <div className="flex flex-col items-center justify-center p-6 bg-surface-raised rounded-lg border border-line-strong">
+            <User className="w-12 h-12 text-fg-secondary mb-4" />
+            <h3 className="text-lg font-medium text-fg mb-2">{t('settings.accountAccess')}</h3>
+            <p className="text-fg-secondary text-center mb-6 max-w-sm">
               {t('settings.luminakraftAccountHelp')}
             </p>
             <div className="flex space-x-4 w-full max-w-xs">
-              <button
-                onClick={handleSignInToLuminaKraft}
-                className="flex-1 btn-primary"
-              >
+              <Button type="button" className="flex-1" onClick={handleSignInToLuminaKraft}>
                 {t('auth.signIn')}
-              </button>
-              <button
-                onClick={handleSignUpToLuminaKraft}
-                className="flex-1 btn-secondary"
-              >
+              </Button>
+              <Button type="button" variant="ghost" className="flex-1" onClick={handleSignUpToLuminaKraft}>
                 {t('auth.signUp')}
-              </button>
+              </Button>
             </div>
           </div>
         )}

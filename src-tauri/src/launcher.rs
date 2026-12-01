@@ -1,69 +1,10 @@
 use crate::{Modpack, InstanceMetadata, UserSettings, filesystem, minecraft, meta::{MetaDirectories, InstanceDirectories}};
 use tauri::AppHandle;
 use crate::modpack::{extract_zip, curseforge, modrinth};
-use crate::utils::{cleanup_temp_file, download_file};
+use crate::utils::cleanup_temp_file;
 use std::collections::HashSet;
 use anyhow::{Result, anyhow};
-use dirs::data_dir;
 
-use serde_json;
-
-/// Install a modpack to the instances directory
-pub async fn install_modpack(modpack: Modpack) -> Result<()> {
-    let app_data_dir = data_dir()
-        .ok_or_else(|| anyhow!("Failed to get app data directory"))?
-        .join("LKLauncher");
-
-    // Generate a unique, human-readable folder name based on the modpack name
-    let folder_name = filesystem::generate_instance_folder_name(&modpack.name)?;
-    let instance_dir = app_data_dir.join("instances").join(&folder_name);
-    
-    // Create instance directory
-    if instance_dir.exists() {
-        std::fs::remove_dir_all(&instance_dir)?;
-    }
-    std::fs::create_dir_all(&instance_dir)?;
-    
-    // Download modpack
-    let temp_zip_path = app_data_dir.join("temp").join(format!("{}.zip", modpack.id));
-    std::fs::create_dir_all(temp_zip_path.parent().unwrap())?;
-    
-    println!("Downloading instance files from: {}", modpack.url_modpack_zip);
-    download_file(&modpack.url_modpack_zip, &temp_zip_path).await?;
-    
-    // Extract modpack
-    println!("Extracting instance to: {}", instance_dir.display());
-    extract_zip(&temp_zip_path, &instance_dir)?;
-    
-    // Clean up temporary file
-    if temp_zip_path.exists() {
-        std::fs::remove_file(&temp_zip_path)?;
-    }
-    
-    // Create instance metadata
-    let metadata = InstanceMetadata {
-        id: modpack.id.clone(),
-        name: modpack.name.clone(),
-        version: modpack.version.clone(),
-        installed_at: chrono::Utc::now().to_rfc3339(),
-        modloader: modpack.modloader.clone(),
-        modloader_version: modpack.modloader_version.clone(),
-        minecraft_version: modpack.minecraft_version.clone(),
-        recommended_ram: None,
-        ram_allocation: Some("global".to_string()), // Use global RAM by default
-        custom_ram: None,
-        integrity: None, // No integrity tracking for this simple path
-        category: None,  // No category for basic installs
-        allow_custom_mods: Some(true),  // Allow custom mods by default for basic installs
-        allow_custom_resourcepacks: Some(true),  // Allow custom resourcepacks by default for basic installs
-        custom_protected_paths: None,
-    };
-    
-    filesystem::save_instance_metadata(&metadata).await?;
-    
-    println!("Instance installation completed successfully!");
-    Ok(())
-}
 
 /// Validate modpack configuration before installation
 pub fn validate_modpack(modpack: &Modpack) -> Result<()> {
@@ -73,8 +14,8 @@ pub fn validate_modpack(modpack: &Modpack) -> Result<()> {
     }
     
     // Check if Minecraft version is supported for the mod loader
-    if !modpack.modloader.is_empty() {
-        if !minecraft::is_version_supported(&modpack.minecraft_version, &modpack.modloader) {
+    if !modpack.modloader.is_empty()
+        && !minecraft::is_version_supported(&modpack.minecraft_version, &modpack.modloader) {
             return Err(anyhow!(
                 "Minecraft version {} is not supported for {} (minimum version: {})",
                 modpack.minecraft_version,
@@ -82,7 +23,6 @@ pub fn validate_modpack(modpack: &Modpack) -> Result<()> {
                 minecraft::get_min_forge_version()
             ));
         }
-    }
     
     // Validate that required fields are not empty
     if modpack.id.is_empty() {
@@ -96,7 +36,169 @@ pub fn validate_modpack(modpack: &Modpack) -> Result<()> {
     Ok(())
 }
 
+/// Modpack IDs with an install running. Two installs of the same modpack share the temp
+/// ZIP, the extraction folder and mods/, so a second one is rejected instead of corrupting both.
+fn installs_in_progress() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static INSTALLS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+    INSTALLS.get_or_init(Default::default)
+}
+
+/// Removes the modpack from `installs_in_progress` when the install ends, even on error
+struct InstallGuard(String);
+
+/// True while any modpack is being installed/updated
+pub fn any_install_running() -> bool {
+    installs_in_progress().lock().map(|set| !set.is_empty()).unwrap_or(true)
+        // Background Temurin downloads also write into the data folder
+        || crate::java_runtime::any_download_running()
+}
+
+impl InstallGuard {
+    fn acquire(modpack_id: &str) -> Result<Self> {
+        let mut set = installs_in_progress().lock().map_err(|_| anyhow!("Install lock poisoned"))?;
+        if !set.insert(modpack_id.to_string()) {
+            return Err(anyhow!("INSTALL_IN_PROGRESS: an install is already in progress for this modpack"));
+        }
+        Ok(Self(modpack_id.to_string()))
+    }
+}
+
+impl Drop for InstallGuard {
+    fn drop(&mut self) {
+        if let Ok(mut set) = installs_in_progress().lock() {
+            set.remove(&self.0);
+        }
+    }
+}
+
+/// Abort handles of running installs, so the player can cancel from the UI
+fn install_aborts() -> &'static std::sync::Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>> {
+    static ABORTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>> = std::sync::OnceLock::new();
+    ABORTS.get_or_init(Default::default)
+}
+
+/// Same as `install_modpack_with_shared_storage`, but the install can be stopped with
+/// `cancel_install`. It runs in its own task; aborting drops it at the next await, which
+/// stops every download in flight and releases the install lock.
+pub async fn install_modpack_cancellable<F>(
+    modpack: Modpack,
+    settings: UserSettings,
+    emit_progress: F,
+    force_clean_install: bool,
+) -> Result<Vec<serde_json::Value>>
+where
+    F: Fn(String, f32, String) + Send + Sync + 'static + Clone,
+{
+    let modpack_id = modpack.id.clone();
+    // Reject duplicates before registering, so a rejected second install can't
+    // replace the abort handle of the one that is really running
+    if installs_in_progress().lock().map(|s| s.contains(&modpack_id)).unwrap_or(false) {
+        return Err(anyhow!("INSTALL_IN_PROGRESS: an install is already in progress for this modpack"));
+    }
+
+    // Folder of a first install: a cancel removes it, so no empty instance is left behind
+    let new_instance_dir = filesystem::get_instance_dir(&modpack_id).ok().map(NewInstanceDir::before_install);
+
+    let task = tokio::spawn(install_modpack_with_shared_storage(modpack, settings, emit_progress, force_clean_install));
+    if let Ok(mut aborts) = install_aborts().lock() {
+        aborts.insert(modpack_id.clone(), task.abort_handle());
+    }
+    let result = task.await;
+    if let Ok(mut aborts) = install_aborts().lock() {
+        aborts.remove(&modpack_id);
+    }
+
+    match result {
+        Ok(install_result) => install_result,
+        Err(e) if e.is_cancelled() => {
+            println!("🛑 Install of {} cancelled by the player", modpack_id);
+            if let Some(dir) = new_instance_dir {
+                dir.remove_after_cancel();
+            }
+            Err(anyhow!("INSTALL_CANCELLED"))
+        }
+        Err(e) => Err(anyhow!("Install task failed: {}", e)),
+    }
+}
+
+/// Instance folder as it was before an install started. Only a folder that did not
+/// exist yet is removed after a cancel: an update or reinstall keeps the player's
+/// instance (worlds, settings) whatever happens.
+struct NewInstanceDir {
+    path: std::path::PathBuf,
+    existed: bool,
+}
+
+impl NewInstanceDir {
+    fn before_install(path: std::path::PathBuf) -> Self {
+        let existed = path.exists();
+        Self { path, existed }
+    }
+
+    fn remove_after_cancel(self) {
+        if self.existed || !self.path.exists() {
+            return;
+        }
+        match std::fs::remove_dir_all(&self.path) {
+            Ok(()) => println!("🧹 Removed the unfinished instance folder {}", self.path.display()),
+            Err(e) => eprintln!("⚠️ Could not remove the unfinished instance folder {}: {}", self.path.display(), e),
+        }
+    }
+}
+
+/// Stop a running install. Returns false when nothing was running for that modpack.
+pub fn cancel_install(modpack_id: &str) -> bool {
+    install_aborts()
+        .lock()
+        .ok()
+        .and_then(|aborts| aborts.get(modpack_id).cloned())
+        .map(|handle| handle.abort())
+        .is_some()
+}
+
 /// Install a modpack (always uses meta storage like Modrinth)
+/// Removes a temporary file when dropped
+struct TempFileGuard(std::path::PathBuf);
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        if self.0.exists() {
+            let _ = std::fs::remove_file(&self.0);
+        }
+        // and the partial download kept for resuming
+        let _ = std::fs::remove_file(crate::utils::downloader::part_path_for(&self.0));
+    }
+}
+
+/// Minimum free space before installing: modpack ZIP + extracted copy + Minecraft/Java
+pub(crate) const MIN_FREE_DISK_BYTES: u64 = 3 * 1024 * 1024 * 1024;
+
+/// Free bytes on the disk that holds `path` (None if it can't be determined)
+pub(crate) fn free_disk_bytes(path: &std::path::Path) -> Option<u64> {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    // The data folder may not exist yet: walk up to the first existing parent
+    let target = path.ancestors().find(|p| p.exists())?.canonicalize().ok()?;
+    disks
+        .list()
+        .iter()
+        .filter_map(|d| d.mount_point().canonicalize().ok().map(|m| (m, d.available_space())))
+        .filter(|(mount, _)| target.starts_with(mount))
+        .max_by_key(|(mount, _)| mount.as_os_str().len())
+        .map(|(_, free)| free)
+}
+
+fn check_free_disk_space(path: &std::path::Path) -> Result<()> {
+    match free_disk_bytes(path) {
+        Some(free) if free < MIN_FREE_DISK_BYTES => Err(anyhow!(
+            "Not enough disk space: {} MB free, at least {} MB needed",
+            free / (1024 * 1024),
+            MIN_FREE_DISK_BYTES / (1024 * 1024)
+        )),
+        // Unknown (unusual mount, permissions): don't block the install
+        _ => Ok(()),
+    }
+}
+
 pub async fn install_modpack_with_shared_storage<F>(
     modpack: Modpack,
     settings: UserSettings,
@@ -111,9 +213,12 @@ where
         return Err(anyhow!("Modpack download URL cannot be empty for installation"));
     }
 
-    let app_data_dir = data_dir()
-        .ok_or_else(|| anyhow!("Failed to get app data directory"))?
-        .join("LKLauncher");
+    let _install_guard = InstallGuard::acquire(&modpack.id)?;
+
+    let app_data_dir = crate::paths::launcher_root()?;
+
+    // Fail early with a clear message instead of a half-written instance when the disk is full
+    check_free_disk_space(&app_data_dir)?;
 
     // Initialize meta and instance directories
     let meta_dirs = MetaDirectories::init().await?;
@@ -123,6 +228,13 @@ where
 
     // Check if instance already exists
     let is_update = instance_dirs.instance_dir.exists();
+
+    // Settings the player chose for this instance, kept when instance.json is rebuilt below
+    let previous_metadata = if is_update {
+        filesystem::get_instance_metadata(&modpack.id).await.ok().flatten()
+    } else {
+        None
+    };
 
     // For updates/reinstalls, read existing metadata to get old installed files and detect if aggressive cleanup needed
     // Aggressive cleanup (disk vs manifest) happens when:
@@ -173,7 +285,8 @@ where
     emit_progress("progress.installingMinecraft".to_string(), 15.0, "installing_minecraft".to_string());
 
     // Install Minecraft to meta storage if not already installed
-    if !meta_dirs.is_version_installed(&modpack.minecraft_version).await {
+    let loader_ready = meta_dirs.is_loader_installed(&modpack.minecraft_version, &modpack.modloader, &modpack.modloader_version);
+    if !meta_dirs.is_version_installed(&modpack.minecraft_version).await || !loader_ready {
         emit_progress("progress.downloadingMinecraft".to_string(), 20.0, "downloading_minecraft".to_string());
         
         // Bounded retry loop for Minecraft installation (libraries/assets).
@@ -194,8 +307,7 @@ where
                     println!("DEBUG: Minecraft Install error: {:?}", e); // Debug log
 
                     // Check for network error - Bounded retry
-                    if error_msg.contains("Error de red") || error_msg.contains("TIMEDOUT") || error_msg.contains("unreachable") || error_msg.to_lowercase().contains("offline")
-                        || error_msg.contains("dns") || error_msg.contains("connection closed") || error_msg.contains("hyper::Error") {
+                    if crate::utils::net::is_network_error_message(&error_msg) {
 
                         attempt += 1;
                         if attempt >= MAX_NETWORK_RETRIES {
@@ -219,8 +331,9 @@ where
 
         // Mark version as installed
         meta_dirs.mark_libraries_installed(&modpack.minecraft_version).await?;
+        meta_dirs.mark_loader_installed(&modpack.minecraft_version, &modpack.modloader, &modpack.modloader_version).await?;
     } else {
-        emit_progress("Minecraft ya instalado".to_string(), 60.0, "minecraft_already_installed".to_string());
+        emit_progress("progress.minecraftReady".to_string(), 60.0, "minecraft_already_installed".to_string());
     }
 
     // Previously we created symlinks/junctions from the instance to the shared meta storage.
@@ -241,6 +354,9 @@ where
         // Download and extract modpack
         let temp_zip_path = app_data_dir.join("temp").join(format!("{}.zip", modpack.id));
         std::fs::create_dir_all(temp_zip_path.parent().unwrap())?;
+        // Deletes the temp ZIP however this block ends (success, error or cancel), so a
+        // failed install doesn't leave hundreds of MB behind
+        let _temp_zip_guard = TempFileGuard(temp_zip_path.clone());
 
         // Check if it's a local file path or remote URL
         let is_local_file = !modpack.url_modpack_zip.starts_with("http://") &&
@@ -255,6 +371,8 @@ where
             let max_download_retries = 3;
             let mut failed_attempts = 0;
             let mut total_attempts = 0;
+            let mut network_waits: u32 = 0;
+            const MAX_NETWORK_WAITS: u32 = 20; // ~100s at 5s per wait
             
             loop {
                 total_attempts += 1;
@@ -277,7 +395,8 @@ where
                 }
                 
                 // Attempt download
-                match download_file(&modpack.url_modpack_zip, &temp_zip_path).await {
+                // Resumable: a cut connection continues the ZIP instead of starting over
+                match crate::utils::downloader::download_file_resumable(&modpack.url_modpack_zip, &temp_zip_path).await {
                     Ok(()) => {
                         // Verify ZIP SHA256 if expected hash is provided
                         if let Some(expected_sha256) = &modpack.file_sha256 {
@@ -291,14 +410,14 @@ where
 
                             match hash_result {
                                 Ok(actual_sha256) => {
-                                    if actual_sha256 != *expected_sha256 {
+                                    if !actual_sha256.eq_ignore_ascii_case(expected_sha256) {
                                         // Clean up the corrupted file
                                         let _ = std::fs::remove_file(&temp_zip_path);
                                         
                                         failed_attempts += 1;
                                         if failed_attempts >= max_download_retries {
                                             return Err(anyhow!(
-                                                "Descarga corrupta: el hash SHA256 no coincide después de {} intentos.\nEsperado: {}...\nRecibido: {}...",
+                                                "Corrupted download: SHA256 mismatch after {} attempts.\nExpected: {}...\nReceived: {}...",
                                                 max_download_retries,
                                                 &expected_sha256[..16.min(expected_sha256.len())],
                                                 &actual_sha256[..16.min(actual_sha256.len())]
@@ -327,8 +446,12 @@ where
                         let error_msg = e.to_string();
                         println!("DEBUG: Modpack Zip Download error caught: {:?}", e); // Debug log
                         
-                        // Check for network error - Infinite Retry
-                        if error_msg.contains("Error de red") || error_msg.contains("TIMEDOUT") || error_msg.contains("unreachable") || error_msg.to_lowercase().contains("offline") {
+                        // Check for network error - bounded wait
+                        if crate::utils::net::is_network_error_message(&error_msg) {
+                             network_waits += 1;
+                             if network_waits >= MAX_NETWORK_WAITS {
+                                 return Err(anyhow!("Network error: could not download the modpack after waiting ~100s for the connection: {}", e));
+                             }
                              emit_progress("progress.waitingForNetwork".to_string(), 75.0, "waiting_for_network".to_string());
                              println!("⚠️ Network error downloading ZIP, waiting for connection...");
                              tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
@@ -338,7 +461,7 @@ where
                         
                         failed_attempts += 1;
                         if failed_attempts >= max_download_retries {
-                            return Err(anyhow!("Error al descargar el modpack después de {} intentos: {}", max_download_retries, e));
+                            return Err(anyhow!("Could not download the modpack after {} attempts: {}", max_download_retries, e));
                         }
                         
                         println!("⚠️ Download failed, retrying (attempt {}/{}): {}", failed_attempts, max_download_retries, e);
@@ -378,15 +501,9 @@ where
         };
 
         // Check if it's a CurseForge modpack (manifest.json) or Modrinth modpack (modrinth.index.json)
-        let is_modrinth_modpack = match lyceris::util::extract::read_file_from_jar(&temp_zip_path, "modrinth.index.json") {
-            Ok(_) => true,
-            Err(_) => false,
-        };
+        let is_modrinth_modpack = lyceris::util::extract::read_file_from_jar(&temp_zip_path, "modrinth.index.json").is_ok();
         
-        let is_curseforge_modpack = match lyceris::util::extract::read_file_from_jar(&temp_zip_path, "manifest.json") {
-            Ok(_) => true,
-            Err(_) => false,
-        };
+        let is_curseforge_modpack = lyceris::util::extract::read_file_from_jar(&temp_zip_path, "manifest.json").is_ok();
 
         let result_failed_mods = if is_modrinth_modpack {
             // Process as Modrinth modpack (.mrpack)
@@ -470,18 +587,12 @@ where
     // Finalization steps after modpack processing
     emit_progress("progress.savingInstanceConfig".to_string(), 96.0, "saving_instance_config".to_string());
 
-    // Calculate integrity data (using the zip hash we calculated earlier)
-    // Save integrity for:
-    // 1. Official/partner modpacks (always tracked)
-    // 2. Any modpack with protection enabled (any flag is false)
-    let is_managed_category = modpack.category.as_ref()
-        .map(|c| c == "official" || c == "partner")
-        .unwrap_or(false);
-    let has_protection = modpack.allow_custom_mods == Some(false)
-        || modpack.allow_custom_resourcepacks == Some(false)
-        || modpack.custom_protected_paths.as_ref().map(|v| !v.is_empty()).unwrap_or(false);
-    
-    let integrity_data = if is_managed_category || has_protection {
+    // Calculate integrity data (using the zip hash we calculated earlier).
+    // Saved for EVERY modpack, protected or not: the file list is what the next update
+    // uses to remove only the files the pack itself installed. Without it the update fell
+    // back to the "legacy" cleanup and deleted the player's own mods and resource packs.
+    // Launch-time verification still only runs for official/partner/protected packs.
+    let integrity_data = {
         emit_progress("progress.calculatingIntegrity".to_string(), 97.0, "calculating_integrity".to_string());
         match crate::modpack::integrity::create_integrity_data_from_list(&instance_dirs.instance_dir, &managed_files_set, zip_hash) {
             Ok(data) => {
@@ -493,12 +604,10 @@ where
                 None
             }
         }
-    } else {
-        None
     };
 
     // Save instance metadata
-    let metadata = InstanceMetadata {
+    let mut metadata = InstanceMetadata {
         id: modpack.id.clone(),
         name: modpack.name.clone(),
         version: modpack.version.clone(),
@@ -517,7 +626,12 @@ where
         allow_custom_resourcepacks: modpack.allow_custom_resourcepacks,
         // Custom relative paths to protect from modification
         custom_protected_paths: modpack.custom_protected_paths.clone(),
+        jvm_profile: None,
+        java_distribution: None,
     };
+    if let Some(previous) = &previous_metadata {
+        filesystem::carry_over_user_fields(previous, &mut metadata);
+    }
     
     filesystem::save_instance_metadata(&metadata).await?;
 
@@ -527,6 +641,12 @@ where
     }
 
     emit_progress("progress.finalizingInstallation".to_string(), 98.0, "finalizing_installation".to_string());
+
+    // Remember which mods failed so the player can add them by hand later; only these
+    // file IDs are accepted by add_verified_mods_to_instance (see manual_mods.rs)
+    if let Err(e) = crate::modpack::curseforge::manual_mods::save_pending(&instance_dirs.instance_dir, &failed_mods) {
+        eprintln!("⚠️ Warning: Failed to save pending manual mods list: {}", e);
+    }
 
     emit_progress("progress.installationCompleted".to_string(), 100.0, "completed".to_string());
     if failed_mods.is_empty() {
@@ -648,4 +768,43 @@ pub async fn launch_modpack_action(
         Ok(_) => Ok(()),
         Err(e) => Err(format!("Failed to launch modpack: {}", e)),
     }
-} 
+}
+
+#[cfg(test)]
+mod cancel_cleanup_tests {
+    use super::NewInstanceDir;
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("lk-cancel-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn cancelled_first_install_leaves_no_folder() {
+        let dir = temp("fresh");
+        let guard = NewInstanceDir::before_install(dir.clone());
+        std::fs::create_dir_all(dir.join("mods")).unwrap(); // what the install created
+        guard.remove_after_cancel();
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn cancelled_update_keeps_the_players_instance() {
+        let dir = temp("existing");
+        std::fs::create_dir_all(dir.join("saves").join("MyWorld")).unwrap();
+        let guard = NewInstanceDir::before_install(dir.clone());
+        guard.remove_after_cancel();
+        assert!(dir.join("saves").join("MyWorld").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod disk_tests {
+    #[test]
+    fn reads_free_space_of_the_temp_disk() {
+        let free = super::free_disk_bytes(&std::env::temp_dir().join("lk-not-created-yet"));
+        assert!(free.is_some_and(|f| f > 0), "free space: {:?}", free);
+    }
+}

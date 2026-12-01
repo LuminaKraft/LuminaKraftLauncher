@@ -10,13 +10,19 @@ import type {
   InstanceMetadata,
   UserSettings,
   ModpackStatus,
-  ProgressInfo
+  ProgressInfo,
+  MicrosoftAccount
 } from '../types/launcher';
 
 
 
 import { readFile } from '@tauri-apps/plugin-fs';
+import { open } from '@tauri-apps/plugin-dialog';
 import { IntegrityError } from './IntegrityError';
+import toast from 'react-hot-toast';
+import { automaticRamMb, ramExceedsSystem } from '../utils/ram';
+import { concurrencySetting, MAX_CONCURRENT_DOWNLOADS, MAX_CONCURRENT_WRITES } from '../utils/concurrency';
+import { importedModpackId, importedModpackName } from '../utils/importedModpack';
 
 /**
  * Cache TTL constants in milliseconds
@@ -35,6 +41,11 @@ interface CacheEntry<T = any> {
   timestamp: number;
   expiresAt: number;  // TTL-based expiry
 }
+
+/** Name of the OS credential store entry holding the Microsoft account tokens */
+const SECURE_MICROSOFT_KEY = 'microsoft_account';
+/** Marks a saved Microsoft account whose tokens live in the credential store */
+const SECURE_TOKENS_FLAG = 'tokensInSecureStore';
 
 // Helper function to check if we're running in Tauri context
 function isTauriContext(): boolean {
@@ -57,6 +68,10 @@ class LauncherService {
   private cache: Map<string, CacheEntry> = new Map();
   private readonly cacheTTL = 5 * 60 * 1000; // 5 minutes for all modpack data (synced with periodic refresh interval)
   private readonly requestTimeout = 30000; // 30 seconds
+  // True on the very first start (no saved settings): RAM gets sized to this PC
+  private isFirstRun = false;
+  // null = not tried yet; false = no credential store here (e.g. Linux without a secret service) or it failed
+  private secureStoreAvailable: boolean | null = null;
 
   constructor() {
     this.userSettings = this.loadUserSettings();
@@ -160,6 +175,7 @@ class LauncherService {
     }
 
     // Fallback: return default settings (which already have a clientToken generated)
+    this.isFirstRun = true;
     try {
       localStorage.setItem('LuminaKraftLauncher_settings', JSON.stringify(defaultSettings));
     } catch (saveError) {
@@ -170,9 +186,107 @@ class LauncherService {
     return defaultSettings;
   }
 
+  /**
+   * First start only: size the default RAM to this PC (half its memory, 2-8 GB)
+   * instead of a fixed 4 GB. A value the player already chose is never touched.
+   */
+  async applyAutomaticRamDefault(): Promise<void> {
+    if (!this.isFirstRun || !isTauriContext()) return;
+    this.isFirstRun = false;
+    try {
+      const systemBytes = await safeInvoke<number>('get_system_memory');
+      const ram = automaticRamMb(systemBytes);
+      this.saveUserSettings({ allocatedRam: ram });
+      console.log(`🧠 Default RAM set to ${ram} MB for this PC`);
+    } catch (error) {
+      console.warn('Could not read system memory, keeping default RAM:', error);
+    }
+  }
+
+  /**
+   * Checks before installing/updating (disk space, Java not quarantined, download
+   * servers reachable). Returns the problems found; empty when everything is fine
+   * or when the check itself can't run.
+   */
+  async runPreflight(downloadUrls: string[]): Promise<{ code: string; detail: string }[]> {
+    if (!isTauriContext()) return [];
+    try {
+      return await safeInvoke<{ code: string; detail: string }[]>('preflight_check', {
+        downloadUrls: downloadUrls.filter(url => /^https?:\/\//i.test(url)),
+      });
+    } catch (error) {
+      console.warn('Preflight check could not run, continuing:', error);
+      return [];
+    }
+  }
+
   saveUserSettings(settings: Partial<UserSettings>): void {
     this.userSettings = { ...this.userSettings, ...settings };
-    localStorage.setItem('LuminaKraftLauncher_settings', JSON.stringify(this.userSettings));
+    this.persistSettings(this.userSettings);
+  }
+
+  /**
+   * Write settings to localStorage, keeping the Microsoft tokens out of it: they go to
+   * the OS credential store (Windows Credential Manager / macOS Keychain), because
+   * localStorage is a plain-text file any program can read. Where there is no
+   * credential store (e.g. Linux without a secret service) or it fails, the tokens stay in localStorage as before.
+   */
+  private persistSettings(settings: UserSettings): void {
+    const account = settings.microsoftAccount;
+    const canUseSecureStore = isTauriContext() && this.secureStoreAvailable !== false;
+
+    if (account && canUseSecureStore && (account.accessToken || account.refreshToken)) {
+      const withoutTokens = {
+        ...settings,
+        microsoftAccount: { ...account, accessToken: '', refreshToken: '', [SECURE_TOKENS_FLAG]: true },
+      };
+      localStorage.setItem('LuminaKraftLauncher_settings', JSON.stringify(withoutTokens));
+      safeInvoke('secure_store_set', { key: SECURE_MICROSOFT_KEY, value: JSON.stringify(account) })
+        .catch(error => {
+          console.warn('Credential store unavailable, keeping Microsoft tokens in localStorage:', error);
+          this.secureStoreAvailable = false;
+          localStorage.setItem('LuminaKraftLauncher_settings', JSON.stringify(settings));
+        });
+      return;
+    }
+
+    localStorage.setItem('LuminaKraftLauncher_settings', JSON.stringify(settings));
+    if (!account && canUseSecureStore) {
+      // Signed out of Microsoft: remove the stored tokens too
+      safeInvoke('secure_store_delete', { key: SECURE_MICROSOFT_KEY }).catch(() => { /* nothing stored */ });
+    }
+  }
+
+  /**
+   * On start: bring the Microsoft tokens back from the credential store, and move
+   * tokens saved in localStorage by older versions into it.
+   */
+  async loadSecureSettings(): Promise<void> {
+    const account = this.userSettings.microsoftAccount as (MicrosoftAccount & { [SECURE_TOKENS_FLAG]?: boolean }) | undefined;
+    if (!account || !isTauriContext()) return;
+
+    if (!account[SECURE_TOKENS_FLAG]) {
+      // Older version: tokens are still in localStorage, move them
+      if (account.accessToken || account.refreshToken) this.persistSettings(this.userSettings);
+      return;
+    }
+
+    try {
+      const stored = await safeInvoke<string | null>('secure_store_get', { key: SECURE_MICROSOFT_KEY });
+      if (stored) {
+        const tokens = JSON.parse(stored) as MicrosoftAccount;
+        this.userSettings = {
+          ...this.userSettings,
+          microsoftAccount: { ...account, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken },
+        };
+        delete (this.userSettings.microsoftAccount as { [SECURE_TOKENS_FLAG]?: boolean })[SECURE_TOKENS_FLAG];
+      } else {
+        // Credential removed by hand: the player has to sign in with Microsoft again
+        console.warn('Microsoft tokens not found in the credential store');
+      }
+    } catch (error) {
+      console.error('Could not read Microsoft tokens from the credential store:', error);
+    }
   }
 
   getUserSettings(): UserSettings {
@@ -392,6 +506,13 @@ class LauncherService {
         this.modpacksData = cached2.data;
         return cached2.data;
       }
+      // Offline or server too slow: an old catalog is better than an empty launcher
+      const stale = this.readPersistentCache<ModpacksData>(cacheKey);
+      if (stale) {
+        console.warn('Using expired saved modpacks data as fallback');
+        this.modpacksData = stale.data;
+        return stale.data;
+      }
       const fallback = this.getFallbackData();
       this.modpacksData = fallback;
       return fallback;
@@ -404,6 +525,11 @@ class LauncherService {
    * @param modpackId string
    */
   async fetchModpackDetails(modpackId: string): Promise<any> {
+    // Catalog ids are UUIDs; a modpack imported from a file has none, so asking
+    // Supabase only logs "Error fetching modpack" every time its page opens
+    if (!this.isValidUUID(modpackId)) {
+      return null;
+    }
     const lang = this.userSettings.language || 'en';
     const cacheKey = `modpack_details_${modpackId}_${lang}`;
     const cached = this.cache.get(cacheKey);
@@ -595,7 +721,9 @@ class LauncherService {
 
       const modpack = this.modpacksData?.modpacks.find((m: any) => m.id === modpackId);
       if (!modpack) {
-        return 'error';
+        // Installed but not in the catalog (imported from a file): playable, with no
+        // catalog version to compare. Same as the local instances loaded at startup.
+        return 'installed';
       }
 
       if (metadata.version !== modpack.version) {
@@ -682,11 +810,11 @@ class LauncherService {
         modpack = this.modpacksData?.modpacks.find((m: any) => m.id === modpackId);
 
         if (!modpack) {
-          throw new Error('Modpack no encontrado después de refrescar datos');
+          throw new Error('MODPACK_DATA_MISSING: modpack not found after refreshing data');
         }
 
         if (!modpack.modloaderVersion) {
-          throw new Error(`Modpack ${modpackId} aún no tiene modloaderVersion después de refrescar. La API puede no estar actualizada.`);
+          throw new Error(`MODPACK_DATA_MISSING: modpack ${modpackId} still has no modloaderVersion after refreshing`);
         }
       } catch (e) {
         console.warn(`Could not refresh modpack ${modpackId} data`, e);
@@ -764,7 +892,13 @@ class LauncherService {
       supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY,
       supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
       enablePrereleases: settings.enablePrereleases || false,
-      enableAnimations: settings.enableAnimations || true,
+      enableAnimations: settings.enableAnimations ?? true,
+      maxConcurrentDownloads: concurrencySetting(settings.maxConcurrentDownloads, MAX_CONCURRENT_DOWNLOADS),
+      maxConcurrentWrites: concurrencySetting(settings.maxConcurrentWrites, MAX_CONCURRENT_WRITES),
+      jvmProfile: settings.jvmProfile ?? null,
+      javaDistribution: settings.javaDistribution ?? null,
+      // On unless the player turned it off
+      backupWorldsBeforeUpdate: settings.backupWorldsBeforeUpdate !== false,
     };
 
 
@@ -827,10 +961,11 @@ class LauncherService {
       }
     } catch (error) {
       if (!isTauriContext()) {
-        throw new Error('Esta función requiere ejecutar la aplicación con Tauri. Por favor, usa "npm run tauri:dev" en lugar de "npm run dev".');
+        throw new Error('This feature requires running the app with Tauri (npm run tauri:dev instead of npm run dev).');
       }
       console.error('Error installing modpack:', error);
-      throw new Error('Error al instalar el modpack');
+      // Keep the real cause: the UI maps it to a translated "known error" dialog
+      throw error instanceof Error ? error : new Error(String(error));
     }
   }
 
@@ -873,7 +1008,27 @@ class LauncherService {
                   ramAllocation: 'global',
                   customRam: null
                 });
+                // Tell the player instead of changing their setting silently
+                toast(i18next.t('settings.ramWarning.recommendedAdjusted', {
+                  recommended: recommendedGB.toFixed(1),
+                  ram: (this.userSettings.allocatedRam / 1024).toFixed(1),
+                }), { icon: '⚠️', duration: 8000 });
               }
+            }
+          }
+
+          // The player's own choice (global or custom) is kept, but warn if it can't fit
+          const usesRecommended = metadata?.recommendedRam && (metadata.ramAllocation === 'recommended' || !metadata.ramAllocation);
+          if (!usesRecommended) {
+            const chosenRam = metadata?.ramAllocation === 'custom' && metadata.customRam
+              ? metadata.customRam
+              : this.userSettings.allocatedRam;
+            const systemBytes = await safeInvoke<number>('get_system_memory');
+            if (ramExceedsSystem(chosenRam, systemBytes)) {
+              toast(i18next.t('settings.ramWarning.choiceTooHigh', {
+                ram: (chosenRam / 1024).toFixed(1),
+                system: (systemBytes / 1024 / 1024 / 1024).toFixed(1),
+              }), { icon: '⚠️', duration: 8000 });
             }
           }
         } catch (e) {
@@ -893,12 +1048,18 @@ class LauncherService {
           isValid: boolean;
           issues: string[];
           reason?: string;
+          outdated?: boolean;
         }>('verify_instance_integrity', {
           modpackId: modpackId,
           expectedZipSha256: modpack?.fileSha256 || null,
           overrideAllowCustomMods: modpack?.allowCustomMods ?? null,
           overrideAllowCustomResourcepacks: modpack?.allowCustomResourcepacks ?? null,
         });
+
+        if (integrityResult.outdated) {
+          // A newer version was published: ask to update, this is not an anti-cheat failure
+          throw new Error(`MODPACK_OUTDATED: ${integrityResult.issues.join('; ')}`);
+        }
 
         if (!integrityResult.isValid) {
           console.warn('⚠️ Integrity check failed:', integrityResult.issues);
@@ -935,13 +1096,12 @@ class LauncherService {
       });
     } catch (error) {
       if (!isTauriContext()) {
-        throw new Error('Esta función requiere ejecutar la aplicación con Tauri. Por favor, usa "npm run tauri:dev" en lugar de "npm run dev".');
+        throw new Error('This feature requires running the app with Tauri (npm run tauri:dev instead of npm run dev).');
       }
       console.error('Error launching modpack:', error);
-      if (error instanceof Error) {
-        throw error; // Propagate original error message
-      }
-      throw new Error('Error al lanzar el modpack');
+      // Tauri command errors arrive as plain strings: wrap them without losing the text
+      // (e.g. MICROSOFT_SESSION_EXPIRED must reach the UI to show the right dialog)
+      throw error instanceof Error ? error : new Error(String(error));
     }
   }
 
@@ -1021,12 +1181,12 @@ class LauncherService {
           throw error;
         }
 
-        const repairError = new Error(`Error durante la reparación: ${originalMessage}`);
+        const repairError = new Error(`Repair failed: ${originalMessage}`);
         repairError.stack = error.stack;
         throw repairError;
       }
 
-      throw new Error(`Error durante la reparación del modpack: ${String(error)}`);
+      throw new Error(`Repair failed: ${String(error)}`);
     } finally {
       // Clean up event listener
       if (unlistenProgress) {
@@ -1079,13 +1239,30 @@ class LauncherService {
           throw error;
         }
 
-        const reinstallError = new Error(`Error durante la reinstalación: ${originalMessage}`);
+        const reinstallError = new Error(`Reinstall failed: ${originalMessage}`);
         reinstallError.stack = error.stack;
         throw reinstallError;
       }
 
-      throw new Error(`Error durante la reinstalación del modpack: ${String(error)}`);
+      throw new Error(`Reinstall failed: ${String(error)}`);
     }
+  }
+
+  /**
+   * Reinstall of a modpack imported from a file. The launcher does not keep that file
+   * and it is not in the catalog, so the player picks it again. Returns false when the
+   * player closes the file picker. Throws IMPORT_FILE_MISMATCH for another modpack's file.
+   */
+  async reinstallImportedModpack(modpackId: string, onProgress?: (_progress: ProgressInfo) => void): Promise<boolean> {
+    const filePath = await open({
+      multiple: false,
+      filters: [{ name: 'Modpack', extensions: ['mrpack', 'zip'] }],
+      title: i18next.t('profileOptions.reinstall.pickFileTitle'),
+    });
+    if (typeof filePath !== 'string') return false;
+
+    await this.installModpackFromZip(filePath, onProgress, { expectedId: modpackId, forceCleanInstall: true });
+    return true;
   }
 
 
@@ -1204,10 +1381,10 @@ class LauncherService {
     } catch (error) {
       console.error('❌ LauncherService: Error removing modpack:', error);
       if (!isTauriContext()) {
-        throw new Error('Esta función requiere ejecutar la aplicación con Tauri. Por favor, usa "npm run tauri:dev" en lugar de "npm run dev".');
+        throw new Error('This feature requires running the app with Tauri (npm run tauri:dev instead of npm run dev).');
       }
       console.error('Error removing modpack:', error);
-      throw new Error('Error al remover el modpack');
+      throw new Error(`Could not remove the modpack: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -1219,10 +1396,10 @@ class LauncherService {
     } catch (error) {
       console.error('❌ LauncherService: Error opening instance folder:', error);
       if (!isTauriContext()) {
-        throw new Error('Esta función requiere ejecutar la aplicación con Tauri. Por favor, usa "npm run tauri:dev" en lugar de "npm run dev".');
+        throw new Error('This feature requires running the app with Tauri (npm run tauri:dev instead of npm run dev).');
       }
       console.error('Error opening instance folder:', error);
-      throw new Error('Error al abrir la carpeta de la instancia');
+      throw new Error(`Could not open the instance folder: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -1524,7 +1701,7 @@ class LauncherService {
     };
 
     if (!versionModpack.urlModpackZip) {
-      throw new Error('Esta versión no tiene un archivo disponible para descarga.');
+      throw new Error('NO_DOWNLOAD_FILE: this version has no file available for download');
     }
 
     // Use the same installation logic as standard install
@@ -1581,10 +1758,10 @@ class LauncherService {
       }
     } catch (error) {
       if (!isTauriContext()) {
-        throw new Error('Esta función requiere ejecutar la aplicación con Tauri.');
+        throw new Error('This feature requires running the app with Tauri (npm run tauri:dev instead of npm run dev).');
       }
       console.error('Error installing modpack version:', error);
-      throw new Error('Error al instalar la versión del modpack');
+      throw error;
     }
   }
 
@@ -1592,9 +1769,13 @@ class LauncherService {
    * Install a modpack from a local ZIP file
    * Extracts manifest, creates temporary modpack object, and installs
    */
-  async installModpackFromZip(filePath: string, onProgress?: (_progress: ProgressInfo) => void): Promise<void> {
+  async installModpackFromZip(
+    filePath: string,
+    onProgress?: (_progress: ProgressInfo) => void,
+    options: { expectedId?: string; forceCleanInstall?: boolean } = {}
+  ): Promise<void> {
     if (!isTauriContext()) {
-      throw new Error('Esta función requiere ejecutar la aplicación con Tauri.');
+      throw new Error('This feature requires running the app with Tauri (npm run tauri:dev instead of npm run dev).');
     }
 
     try {
@@ -1624,17 +1805,14 @@ class LauncherService {
         throw new Error('No manifest found in ZIP file (expected manifest.json or modrinth.index.json)');
       }
 
-      // Extract file name from path
-      const fileName = filePath.split('/').pop() || 'modpack.zip';
+      // Same id as LauncherContext uses for the UI state and the Cancel button
+      const safeName = importedModpackId(manifest.name, filePath);
+      const modpackName = importedModpackName(manifest.name, filePath);
 
-      // Create a safe ID for event names and folder names
-      // Keep original case and replace only invalid filesystem characters with underscores
-      const safeName = (manifest.name || fileName.replace(/\.(zip|mrpack)$/, ''))
-        .replace(/[^a-zA-Z0-9\-_]/g, '_')
-        .replace(/_{2,}/g, '_');
-
-      // Create a temporary modpack object from manifest
-      const modpackName = manifest.name || fileName.replace(/\.(zip|mrpack)$/, '');
+      // Reinstall: a file of another modpack would install into a different folder
+      if (options.expectedId && safeName !== options.expectedId) {
+        throw new Error(`IMPORT_FILE_MISMATCH: the file is "${modpackName}", not ${options.expectedId}`);
+      }
 
       // Parse modloader info based on manifest type
       let minecraftVersion = '1.20.1';
@@ -1718,7 +1896,8 @@ class LauncherService {
         await safeInvoke('install_modpack_from_local_zip', {
           zipPath: filePath,
           modpack: tempModpack,
-          settings: transformedSettings
+          settings: transformedSettings,
+          forceCleanInstall: options.forceCleanInstall ?? false,
         });
       } finally {
         if (unlistenProgress) {
@@ -1726,7 +1905,10 @@ class LauncherService {
         }
       }
     } catch (error) {
-      console.error('Error installing modpack from ZIP:', error);
+      // A cancel asked for by the player is not an error; the caller reports it
+      if (!String(error instanceof Error ? error.message : error).includes('INSTALL_CANCELLED')) {
+        console.error('Error installing modpack from ZIP:', error);
+      }
       throw error;
     }
   }

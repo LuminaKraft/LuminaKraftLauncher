@@ -1,12 +1,19 @@
 #!/usr/bin/env node
 
 import { spawn } from 'child_process';
+import { fileURLToPath } from 'url';
+import path from 'path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// The project's own Tauri CLI, run with this Node. Spawning `npx` without a shell fails
+// on Windows (spawn npx ENOENT: it is npx.cmd), and a shell is not needed this way.
+const tauriCli = path.join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');
 
 async function runCommand(command, args = []) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       stdio: 'inherit',
-      // No shell needed - we use npx which works cross-platform
+      cwd: root,
     });
 
     child.on('close', (code) => {
@@ -29,11 +36,11 @@ async function main() {
 
     // Check Linux dependencies first
     console.log('🔍 Checking Linux dependencies...');
-    await runCommand('node', ['scripts/check-linux-deps.js']);
+    await runCommand(process.execPath, ['scripts/check-linux-deps.js']);
 
-    // Run Tauri build
+    // Run Tauri build (extra arguments are passed through, e.g. -- --debug)
     console.log('🔨 Running Tauri build...');
-    await runCommand('npx', ['tauri', 'build']);
+    await runCommand(process.execPath, [tauriCli, 'build', ...process.argv.slice(2)]);
 
     console.log('✅ Build completed successfully!');
 

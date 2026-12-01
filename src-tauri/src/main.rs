@@ -13,7 +13,21 @@ mod minecraft;
 mod modpack;
 mod utils;
 mod oauth;
+mod secure_store;
+mod paths;
+mod preflight;
 mod parallel_download;
+mod tray;
+mod discord_presence;
+mod share_log;
+mod jvm_flags;
+mod java_runtime;
+mod log_batch;
+mod world_backup;
+#[cfg(test)]
+mod e2e_tests;
+#[cfg_attr(debug_assertions, allow(dead_code))] // init() only runs in release builds
+mod log_file;
 
 use crate::launcher::launch_modpack_action;
 
@@ -147,6 +161,15 @@ pub struct UserSettings {
     pub max_concurrent_downloads: Option<u32>,
     #[serde(rename = "maxConcurrentWrites")]
     pub max_concurrent_writes: Option<u32>,
+    /// Java performance profile: "off" | "low" | "balanced" | "high" (missing = off)
+    #[serde(rename = "jvmProfile", default, skip_serializing_if = "Option::is_none")]
+    pub jvm_profile: Option<String>,
+    /// Java distribution: "mojang" (default) or "temurin" (Eclipse Temurin, downloaded on demand)
+    #[serde(rename = "javaDistribution", default, skip_serializing_if = "Option::is_none")]
+    pub java_distribution: Option<String>,
+    /// Zip the worlds (saves/) before an update or reinstall (missing = on)
+    #[serde(rename = "backupWorldsBeforeUpdate", default, skip_serializing_if = "Option::is_none")]
+    pub backup_worlds_before_update: Option<bool>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -182,6 +205,12 @@ pub struct InstanceMetadata {
     /// Custom relative paths to protect from modification
     #[serde(rename = "customProtectedPaths")]
     pub custom_protected_paths: Option<Vec<String>>,
+    /// Java performance profile for this instance: "global" or a profile (missing = global)
+    #[serde(rename = "jvmProfile", default, skip_serializing_if = "Option::is_none")]
+    pub jvm_profile: Option<String>,
+    /// Java distribution for this instance: "global", "mojang" or "temurin" (missing = global)
+    #[serde(rename = "javaDistribution", default, skip_serializing_if = "Option::is_none")]
+    pub java_distribution: Option<String>,
 }
 
 #[tauri::command]
@@ -204,10 +233,7 @@ async fn get_instance_metadata(modpack_id: String) -> Result<Option<String>, Str
 #[tauri::command]
 async fn get_cached_modpack_data(modpack_id: String) -> Result<Option<String>, String> {
     validate_modpack_id(&modpack_id)?;
-    let launcher_dir = match dirs::data_dir() {
-        Some(dir) => dir.join("LKLauncher"),
-        None => return Err("Failed to get app data directory".to_string()),
-    };
+    let launcher_dir = paths::launcher_root().map_err(|e| e.to_string())?;
 
     let meta_path = launcher_dir
         .join("meta")
@@ -230,10 +256,7 @@ async fn update_modpack_cache_json(
     updates: serde_json::Value,
 ) -> Result<(), String> {
     validate_modpack_id(&modpack_id)?;
-    let launcher_dir = match dirs::data_dir() {
-        Some(dir) => dir.join("LKLauncher"),
-        None => return Err("Failed to get app data directory".to_string()),
-    };
+    let launcher_dir = paths::launcher_root().map_err(|e| e.to_string())?;
 
     let meta_path = launcher_dir
         .join("meta")
@@ -280,10 +303,7 @@ async fn save_modpack_metadata_json(
     modpack_json: String
 ) -> Result<(), String> {
     validate_modpack_id(&modpack_id)?;
-    let launcher_dir = match dirs::data_dir() {
-        Some(dir) => dir.join("LKLauncher"),
-        None => return Err("Failed to get app data directory".to_string()),
-    };
+    let launcher_dir = paths::launcher_root().map_err(|e| e.to_string())?;
 
     let meta_dir = launcher_dir.join("meta").join("modpacks");
 
@@ -311,6 +331,21 @@ async fn get_file_as_data_url(file_path: String) -> Result<String, String> {
     // Validate path exists and is a file
     if !path.is_file() {
         return Err(format!("File not found: {}", file_path));
+    }
+
+    // Only images inside the launcher's own data folder: the webview must not be able
+    // to read arbitrary files (SSH keys, browser data...) through this command
+    let is_image = path.extension().and_then(|e| e.to_str())
+        .map(|e| matches!(e.to_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp"))
+        .unwrap_or(false);
+    let data_root = paths::launcher_root().ok()
+        .and_then(|d| d.canonicalize().ok());
+    let inside_data_root = match (path.canonicalize().ok(), data_root) {
+        (Some(file), Some(root)) => file.starts_with(root),
+        _ => false,
+    };
+    if !is_image || !inside_data_root {
+        return Err("Only launcher images can be read".to_string());
     }
 
     // Read the file
@@ -360,6 +395,84 @@ async fn update_instance_ram_settings(
 }
 
 #[tauri::command]
+async fn update_instance_jvm_settings(
+    modpack_id: String,
+    jvm_profile: Option<String>,
+) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
+    jvm_flags::validate_instance_setting(jvm_profile.as_deref()).map_err(|e| e.to_string())?;
+
+    let mut metadata = match filesystem::get_instance_metadata(&modpack_id).await {
+        Ok(Some(metadata)) => metadata,
+        Ok(None) => return Err(format!("Instance {} not found", modpack_id)),
+        Err(e) => return Err(format!("Failed to get instance metadata: {}", e)),
+    };
+
+    metadata.jvm_profile = jvm_profile;
+
+    filesystem::save_instance_metadata(&metadata)
+        .await
+        .map_err(|e| format!("Failed to save instance metadata: {}", e))
+}
+
+/// Java distribution for one instance: "global" (or None), "mojang" or "temurin"
+#[tauri::command]
+async fn update_instance_java_settings(
+    modpack_id: String,
+    java_distribution: Option<String>,
+) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
+    java_runtime::validate_instance_distribution(java_distribution.as_deref()).map_err(|e| e.to_string())?;
+
+    let mut metadata = match filesystem::get_instance_metadata(&modpack_id).await {
+        Ok(Some(metadata)) => metadata,
+        Ok(None) => return Err(format!("Instance {} not found", modpack_id)),
+        Err(e) => return Err(format!("Failed to get instance metadata: {}", e)),
+    };
+
+    metadata.java_distribution = java_distribution;
+
+    filesystem::save_instance_metadata(&metadata)
+        .await
+        .map_err(|e| format!("Failed to save instance metadata: {}", e))
+}
+
+/// `<data>/meta/java_temurin`, without creating anything
+fn temurin_root() -> Result<std::path::PathBuf, String> {
+    Ok(paths::launcher_root()
+        .map_err(|e| e.to_string())?
+        .join(meta::META_FOLDER_NAME)
+        .join(meta::TEMURIN_FOLDER_NAME))
+}
+
+#[tauri::command]
+async fn get_java_runtime_info() -> Result<java_runtime::JavaRuntimeInfo, String> {
+    let root = temurin_root()?;
+    let installed = tokio::task::spawn_blocking(move || java_runtime::installed_runtimes(&root))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(java_runtime::JavaRuntimeInfo { installed, downloading: java_runtime::downloading() })
+}
+
+/// Deletes the downloaded Temurin runtimes; returns the bytes freed.
+/// "BUSY" while a game runs, a launch is starting or a Java download is in progress.
+#[tauri::command]
+async fn remove_java_runtimes() -> Result<u64, String> {
+    if minecraft::any_game_running() || minecraft::any_launch_in_progress() || java_runtime::any_download_running() {
+        return Err("BUSY".to_string());
+    }
+    let root = temurin_root()?;
+    let (bytes, renamed) = tokio::task::spawn_blocking(move || java_runtime::mark_for_removal(&root))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    // Renamed already, so launches use the standard Java; delete in the background
+    // (anything an antivirus keeps locked is retried at the next start)
+    tokio::task::spawn_blocking(move || java_runtime::remove_paths(&renamed));
+    Ok(bytes)
+}
+
+#[tauri::command]
 async fn save_modpack_image(
     modpack_id: String,
     image_type: String,
@@ -400,115 +513,135 @@ async fn get_all_instance_metadata() -> Result<String, String> {
     }
 }
 
-#[tauri::command]
-async fn install_modpack(modpack: Modpack) -> Result<(), String> {
-    // Validate modpack before installation
-    if let Err(e) = launcher::validate_modpack(&modpack) {
-        return Err(format!("Invalid modpack configuration: {}", e));
-    }
-    
-    match launcher::install_modpack(modpack).await {
-        Ok(_) => Ok(()),
-        Err(e) => Err(format!("Failed to install modpack: {}", e)),
-    }
+/// How install progress reaches the UI. The two shapes are kept because different
+/// screens listen to different event names.
+#[derive(Clone, Copy)]
+enum ProgressEvent {
+    /// `modpack_progress_<id>` with the raw message and an `eta` field (install, version change, ZIP import)
+    WithRawMessage,
+    /// `modpack-progress-<id>` with only general/detail messages (install/update with failed mods tracking)
+    MessagesOnly,
 }
 
-#[tauri::command]
-async fn install_modpack_with_minecraft(app: tauri::AppHandle, modpack: Modpack, settings: UserSettings) -> Result<(), String> {
-    // Validate modpack before installation
-    if let Err(e) = launcher::validate_modpack(&modpack) {
-        return Err(format!("Invalid modpack configuration: {}", e));
-    }
-    
-    // Crear un closure para emitir eventos de progreso con mensajes general y detallado
-    let emit_progress = {
-        let app = app.clone();
-        let modpack_id = modpack.id.clone();
-        
-        // Estado para mantener el último detailMessage válido
-        let last_detail_message = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-        let last_general_message = std::sync::Arc::new(std::sync::Mutex::new("progress.installing".to_string()));
-        
-        move |message: String, percentage: f32, step: String| {
-            let (general_message, detail_message) = handle_progress_message(&message, &step, &last_detail_message, &last_general_message);
-            
-            let _ = app.emit(&format!("modpack_progress_{}", modpack_id), serde_json::json!({
+/// Progress callback shared by every install command
+fn install_progress_emitter(app: tauri::AppHandle, modpack_id: String, kind: ProgressEvent) -> impl Fn(String, f32, String) + Send + Sync + Clone + 'static {
+    // Keep the last valid messages so steps without one don't blank the UI
+    let last_detail_message = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let last_general_message = std::sync::Arc::new(std::sync::Mutex::new("progress.installing".to_string()));
+
+    move |message: String, percentage: f32, step: String| {
+        let (general_message, detail_message) = handle_progress_message(&message, &step, &last_detail_message, &last_general_message);
+        let _ = match kind {
+            ProgressEvent::WithRawMessage => app.emit(&format!("modpack_progress_{}", modpack_id), serde_json::json!({
                 "message": message,
                 "percentage": percentage,
                 "step": step,
                 "generalMessage": general_message,
                 "detailMessage": detail_message,
                 "eta": ""
-            }));
-        }
-    };
-    
-    match launcher::install_modpack_with_shared_storage(modpack, settings, emit_progress, false).await {
-        Ok(_) => Ok(()),
-        Err(e) => Err(format!("Failed to install modpack: {}", e)),
-    }
-}
-
-#[tauri::command]
-async fn install_modpack_with_shared_storage(app: tauri::AppHandle, modpack: Modpack, settings: UserSettings) -> Result<Vec<serde_json::Value>, String> {
-    // Validate modpack before installation
-    if let Err(e) = launcher::validate_modpack(&modpack) {
-        return Err(format!("Invalid modpack configuration: {}", e));
-    }
-    
-    let emit_progress = {
-        let app = app.clone();
-        let modpack_id = modpack.id.clone();
-        
-        move |message: String, percentage: f32, step: String| {
-            let _ = app.emit("install-progress", serde_json::json!({
-                "modpackId": modpack_id,
-                "message": message,
-                "percentage": percentage,
-                "step": step
-            }));
-        }
-    };
-    
-    match launcher::install_modpack_with_shared_storage(modpack, settings, emit_progress, false).await {
-        Ok(failed_mods) => Ok(failed_mods),
-        Err(e) => Err(format!("Failed to install modpack: {}", e)),
-    }
-}
-
-#[tauri::command]
-async fn install_modpack_with_failed_tracking(app: tauri::AppHandle, modpack: Modpack, settings: UserSettings, force_clean_install: Option<bool>) -> Result<Vec<serde_json::Value>, String> {
-    // Validate modpack before installation
-    if let Err(e) = launcher::validate_modpack(&modpack) {
-        return Err(format!("Invalid modpack configuration: {}", e));
-    }
-    
-    // Crear un closure para emitir eventos de progreso con mensajes general y detallado
-    let emit_progress = {
-        let app = app.clone();
-        let modpack_id = modpack.id.clone();
-        
-        // Estado para mantener el último detailMessage válido
-        let last_detail_message = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-        let last_general_message = std::sync::Arc::new(std::sync::Mutex::new("progress.installing".to_string()));
-        
-        move |message: String, percentage: f32, step: String| {
-            let (general_message, detail_message) = handle_progress_message(&message, &step, &last_detail_message, &last_general_message);
-            
-            // Emitir el evento con los mensajes determinados
-            let _ = app.emit(&format!("modpack-progress-{}", modpack_id), serde_json::json!({
+            })),
+            ProgressEvent::MessagesOnly => app.emit(&format!("modpack-progress-{}", modpack_id), serde_json::json!({
                 "generalMessage": general_message,
                 "detailMessage": detail_message,
                 "percentage": percentage,
                 "step": step
-            }));
-        }
-    };
-    
-    match launcher::install_modpack_with_shared_storage(modpack, settings, emit_progress, force_clean_install.unwrap_or(false)).await {
-        Ok(failed_mods) => Ok(failed_mods),
-        Err(e) => Err(format!("Failed to install modpack: {}", e)),
+            })),
+        };
     }
+}
+
+/// Validate and install with the cancellable flow (install lock, Cancel button, integrity).
+/// Returns the mods that could not be downloaded.
+async fn run_install(app: tauri::AppHandle, modpack: Modpack, settings: UserSettings, force_clean_install: bool, kind: ProgressEvent) -> anyhow::Result<Vec<serde_json::Value>> {
+    if let Err(e) = launcher::validate_modpack(&modpack) {
+        return Err(anyhow::anyhow!("Invalid modpack configuration: {}", e));
+    }
+    let emit_progress = install_progress_emitter(app.clone(), modpack.id.clone(), kind);
+    if settings.backup_worlds_before_update != Some(false) {
+        backup_worlds_before_install(&app, &modpack.id, &emit_progress).await;
+    }
+    launcher::install_modpack_cancellable(modpack, settings, emit_progress, force_clean_install).await
+}
+
+/// Zips an existing instance's saves/ before it is updated or reinstalled.
+/// A failed backup never stops the install: the player is told with
+/// `world-backup-failed` and the install goes on as before.
+async fn backup_worlds_before_install(app: &tauri::AppHandle, modpack_id: &str, emit_progress: &impl Fn(String, f32, String)) {
+    let Ok(instance_dir) = filesystem::get_instance_dir(modpack_id) else { return };
+    if !instance_dir.join("saves").is_dir() {
+        return;
+    }
+    let Ok(root) = paths::launcher_root() else { return };
+    emit_progress("progress.backingUpWorlds".to_string(), 2.0, "backing_up_worlds".to_string());
+    let backups_dir = world_backup::backups_dir(&root, modpack_id);
+    let free = launcher::free_disk_bytes(&root);
+    let result = tokio::task::spawn_blocking(move || {
+        world_backup::backup_saves(&instance_dir, &backups_dir, world_backup::KEEP, &world_backup::now_stamp(), free)
+    })
+    .await
+    .map_err(|e| anyhow::anyhow!(e.to_string()))
+    .and_then(|r| r);
+    match result {
+        Ok(Some(backup)) => println!("💾 Worlds backed up: {} ({} bytes)", backup.name, backup.bytes),
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("⚠️ World backup failed for {}: {}", modpack_id, e);
+            let _ = app.emit("world-backup-failed", serde_json::json!({ "modpackId": modpack_id, "error": e.to_string() }));
+        }
+    }
+}
+
+/// World backups of a modpack, newest first
+#[tauri::command]
+async fn list_world_backups(modpack_id: String) -> Result<Vec<world_backup::WorldBackup>, String> {
+    validate_modpack_id(&modpack_id)?;
+    let root = paths::launcher_root().map_err(|e| e.to_string())?;
+    let dir = world_backup::backups_dir(&root, &modpack_id);
+    tokio::task::spawn_blocking(move || world_backup::list_backups(&dir))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Puts a backup back in saves/. The current worlds are kept as saves.before-restore-<date>.
+#[tauri::command]
+async fn restore_world_backup(modpack_id: String, name: String) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
+    if !world_backup::is_backup_name(&name) {
+        return Err("WORLD_BACKUP_INVALID_NAME".to_string());
+    }
+    if minecraft::any_game_running() || launcher::any_install_running() {
+        return Err("WORLD_BACKUP_BUSY".to_string());
+    }
+    let instance_dir = filesystem::get_instance_dir(&modpack_id).map_err(|e| e.to_string())?;
+    let root = paths::launcher_root().map_err(|e| e.to_string())?;
+    let backups_dir = world_backup::backups_dir(&root, &modpack_id);
+    tokio::task::spawn_blocking(move || {
+        world_backup::restore_backup(&instance_dir, &backups_dir, &name, &world_backup::now_stamp())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn install_modpack_with_minecraft(app: tauri::AppHandle, modpack: Modpack, settings: UserSettings) -> Result<(), String> {
+    run_install(app, modpack, settings, false, ProgressEvent::WithRawMessage)
+        .await
+        .map(|_| ())
+        .map_err(|e| format!("Failed to install modpack: {}", e))
+}
+
+#[tauri::command]
+async fn install_modpack_with_failed_tracking(app: tauri::AppHandle, modpack: Modpack, settings: UserSettings, force_clean_install: Option<bool>) -> Result<Vec<serde_json::Value>, String> {
+    run_install(app, modpack, settings, force_clean_install.unwrap_or(false), ProgressEvent::MessagesOnly)
+        .await
+        .map_err(|e| format!("Failed to install modpack: {}", e))
+}
+
+/// Cancel a running install/update of a modpack (the "Cancel" button)
+#[tauri::command]
+async fn cancel_install(modpack_id: String) -> Result<bool, String> {
+    Ok(launcher::cancel_install(&modpack_id))
 }
 
 /// Repair Minecraft installation for an instance - ONLY reinstalls Minecraft dependencies
@@ -620,7 +753,7 @@ async fn verify_instance_integrity(
         || override_allow_custom_resourcepacks == Some(false)
         || metadata.allow_custom_mods == Some(false)
         || metadata.allow_custom_resourcepacks == Some(false)
-        || metadata.custom_protected_paths.as_ref().map(|v| !v.is_empty()).unwrap_or(false);
+        || !modpack::integrity::sanitize_protected_paths(&metadata.custom_protected_paths).is_empty();
     
     // If it's a community/imported modpack AND has no protection enabled, skip verification
     // But if protection is enabled, verify regardless of category
@@ -649,12 +782,19 @@ async fn verify_instance_integrity(
             // First, verify ZIP SHA256 against server if available
             if let Some(ref server_sha256) = expected_zip_sha256 {
                 if let Some(ref local_sha256) = integrity_data.zip_sha256 {
-                    if local_sha256 != server_sha256 {
-                        all_issues.push(format!(
-                            "Versión del modpack no coincide con el servidor (instalado: {}..., servidor: {}...)",
-                            &local_sha256[..12.min(local_sha256.len())],
-                            &server_sha256[..12.min(server_sha256.len())]
-                        ));
+                    if !local_sha256.eq_ignore_ascii_case(server_sha256) {
+                        // Outdated install, not tampering: report it on its own so the UI asks
+                        // the player to update instead of showing the anti-cheat/repair message
+                        return Ok(serde_json::json!({
+                            "isValid": false,
+                            "outdated": true,
+                            "issues": [format!(
+                                "Modpack version does not match the server (installed: {}..., server: {}...)",
+                                &local_sha256[..12.min(local_sha256.len())],
+                                &server_sha256[..12.min(server_sha256.len())]
+                            )],
+                            "migrated": false
+                        }));
                     }
                 }
                 // If no local SHA256, user installed before this feature - skip this check
@@ -693,10 +833,12 @@ async fn verify_instance_integrity(
                  }
             }
 
-            // If the modpack allows modifications, we skip strict integrity verification
-            // This prevents legit users/admins from being blocked when customizing
-            if effective_allow_mods {
-                println!("🔓 Skipping strict integrity check because custom mods are allowed");
+            // Nothing left to check when every category is open. Allowing custom mods
+            // alone no longer skips resourcepacks or protected paths (verify_integrity
+            // ignores only what is allowed).
+            let has_protected_paths = !modpack::integrity::sanitize_protected_paths(&metadata.custom_protected_paths).is_empty();
+            if effective_allow_mods && effective_allow_resourcepacks && !has_protected_paths {
+                println!("🔓 Skipping strict integrity check because custom files are allowed");
                 return Ok(serde_json::json!({
                     "isValid": true,
                     "issues": [],
@@ -803,10 +945,14 @@ async fn get_platform() -> Result<String, String> {
 
 #[tauri::command]
 async fn get_system_memory() -> Result<u64, String> {
-    use sysinfo::System;
-    let mut sys = System::new_all();
+    Ok(total_memory_bytes())
+}
+
+/// Total RAM in bytes. Only memory is refreshed: new_all() would also enumerate every process.
+pub fn total_memory_bytes() -> u64 {
+    let mut sys = sysinfo::System::new();
     sys.refresh_memory();
-    Ok(sys.total_memory())
+    sys.total_memory()
 }
 
 #[tauri::command]
@@ -835,16 +981,13 @@ async fn check_instance_needs_update(modpack: Modpack) -> Result<bool, String> {
 
 #[tauri::command]
 async fn check_curseforge_modpack(modpack_url: String) -> Result<bool, String> {
-    use dirs::data_dir;
     use std::fs;
     
-    let app_data_dir = data_dir()
-        .ok_or_else(|| "Failed to get app data directory".to_string())?;
+    let app_data_dir = paths::launcher_root().map_err(|e| e.to_string())?;
 
 
     
     let temp_dir = app_data_dir
-        .join("LKLauncher")
         .join("temp");
     
     if !temp_dir.exists() {
@@ -856,10 +999,7 @@ async fn check_curseforge_modpack(modpack_url: String) -> Result<bool, String> {
     
     match utils::downloader::download_file(&modpack_url, &temp_file).await {
         Ok(_) => {
-            let is_curseforge = match lyceris::util::extract::read_file_from_jar(&temp_file, "manifest.json") {
-                Ok(_) => true,
-                Err(_) => false,
-            };
+            let is_curseforge = lyceris::util::extract::read_file_from_jar(&temp_file, "manifest.json").is_ok();
             
             if temp_file.exists() {
                 let _ = fs::remove_file(&temp_file);
@@ -873,6 +1013,7 @@ async fn check_curseforge_modpack(modpack_url: String) -> Result<bool, String> {
 
 #[tauri::command]
 async fn read_instance_log(modpack_id: String) -> Result<String, String> {
+    validate_modpack_id(&modpack_id)?;
     let instance_dir = filesystem::get_instance_dir(&modpack_id)
         .map_err(|e| format!("Failed to get instance directory: {}", e))?;
 
@@ -890,6 +1031,7 @@ async fn read_instance_log(modpack_id: String) -> Result<String, String> {
 
 #[tauri::command]
 async fn get_instance_file_paths(modpack_id: String) -> Result<Vec<String>, String> {
+    validate_modpack_id(&modpack_id)?;
     let instance_dir = filesystem::get_instance_dir(&modpack_id)
         .map_err(|_| "Instance not found".to_string())?;
 
@@ -915,13 +1057,61 @@ async fn get_instance_file_paths(modpack_id: String) -> Result<Vec<String>, Stri
     Ok(result)
 }
 
+/// Open the folder with launcher.log / launcher.old.log so players can send them to support
+#[tauri::command]
+async fn open_logs_folder(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = log_file::logs_dir().ok_or("Could not find the logs folder")?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|e| format!("Failed to open logs folder: {}", e))
+}
+
 #[tauri::command]
 async fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
+    // Only web links: other schemes (file:, ms-settings:, custom protocol handlers)
+    // could run programs on the player's PC
+    if !is_safe_external_url(&url) {
+        return Err(format!("Refusing to open non-web URL: {}", url));
+    }
     match app.opener().open_url(url, None::<&str>) {
         Ok(_) => Ok(()),
         Err(e) => Err(format!("Failed to open URL: {}", e)),
     }
+}
+
+/// Where the launcher data lives now, the default, and what the next start will use
+#[tauri::command]
+async fn get_data_location() -> Result<paths::DataLocation, String> {
+    paths::describe().map_err(|e| e.to_string())
+}
+
+/// Change the data folder (None = back to the default). Copies the current data
+/// first and applies after restarting. Refused while installing or playing.
+#[tauri::command]
+async fn set_data_location(path: Option<String>) -> Result<u64, String> {
+    if launcher::any_install_running() || minecraft::any_game_running() {
+        return Err("DATA_LOCATION_BUSY: close the game and wait for installs to finish".to_string());
+    }
+    tokio::task::spawn_blocking(move || paths::change_root(path.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// The data folder for this run (the frontend builds image paths from it)
+#[tauri::command]
+async fn get_launcher_data_dir_path() -> Result<String, String> {
+    paths::launcher_root()
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| e.to_string())
+}
+
+fn is_safe_external_url(url: &str) -> bool {
+    let lower = url.trim().to_lowercase();
+    lower.starts_with("https://") || lower.starts_with("http://")
 }
 
 #[tauri::command]
@@ -1103,16 +1293,14 @@ async fn remove_modpack(modpack_id: String) -> Result<(), String> {
 #[tauri::command]
 async fn open_instance_folder(modpack_id: String) -> Result<(), String> {
     validate_modpack_id(&modpack_id)?;
-    let app_data_dir = dirs::data_dir()
-        .ok_or_else(|| "Failed to get app data directory".to_string())?;
+    let app_data_dir = paths::launcher_root().map_err(|e| e.to_string())?;
     
     let instance_dir = app_data_dir
-        .join("LKLauncher")
         .join("instances")
         .join(&modpack_id);
     
     if !instance_dir.exists() {
-        return Err("La instancia no existe".to_string());
+        return Err("Instance not found".to_string());
     }
     
     let result = if cfg!(target_os = "windows") {
@@ -1131,7 +1319,7 @@ async fn open_instance_folder(modpack_id: String) -> Result<(), String> {
     
     match result {
         Ok(_) => Ok(()),
-        Err(e) => Err(format!("Error al abrir la carpeta: {}", e))
+        Err(e) => Err(format!("Could not open the folder: {}", e))
     }
 }
 
@@ -1164,6 +1352,7 @@ async fn stop_instance(app: tauri::AppHandle, instance_id: String) -> Result<(),
                 map_guard.remove(&instance_id);
             }
             let _ = app.emit(&format!("minecraft-exited-{}", instance_id), serde_json::json!({}));
+            crate::tray::on_game_exited(&app, &instance_id);
             Ok(())
         },
         Err(e) => Err(e.to_string()),
@@ -1311,10 +1500,7 @@ fn parse_progress_line(message: &str) -> Option<String> {
     if !message.starts_with("Progress:") {
         return Some("Installing...".to_string());
     }
-    
-    // Change "Progress:" to "Progress:"
-    let message = message.replacen("Progress:", "Progress:", 1);
-    
+
     // Example: "Progress: 3835/3855 - Java (99.48119%)"
     if let Some(dash_pos) = message.find(" - ") {
         let progress_part = &message[9..dash_pos].trim(); // Quitar "Progreso: "
@@ -1375,66 +1561,44 @@ async fn add_mods_to_instance(modpack_id: String, file_paths: Vec<String>) -> Re
     }
 }
 
+/// Install jars the player picked for mods that failed to download, after checking
+/// each one is byte-identical to the official CurseForge file
+#[tauri::command]
+async fn add_verified_mods_to_instance(
+    modpack_id: String,
+    uploads: Vec<modpack::curseforge::manual_mods::ManualModUpload>,
+    supabase_access_token: Option<String>,
+    supabase_anon_key: String,
+) -> Result<usize, String> {
+    let anon_key = supabase_anon_key.trim_matches('"').to_string();
+    let auth_token = Some(format!("Bearer {}", supabase_access_token.as_deref().unwrap_or(&anon_key)));
+    modpack::curseforge::manual_mods::add_verified_mods(&modpack_id, uploads, auth_token.as_deref(), &anon_key)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn install_modpack_from_local_zip(
     app: tauri::AppHandle,
     zip_path: String,
     modpack: Modpack,
-    settings: UserSettings
+    settings: UserSettings,
+    // true = Reinstall of an imported modpack: reset the instance to the file's contents
+    force_clean_install: Option<bool>,
 ) -> Result<(), String> {
-    use std::path::PathBuf;
+    // Verify the ZIP file exists at the provided path
+    if !std::path::Path::new(&zip_path).exists() {
+        return Err(format!("Failed to install modpack from local ZIP: ZIP file not found at path: {}", zip_path));
+    }
 
-    tokio::task::spawn_blocking(move || {
-        tokio::runtime::Handle::current().block_on(async {
-            use anyhow::anyhow;
+    // Same install flow as the other commands, reading the local ZIP instead of downloading
+    let mut local_modpack = modpack;
+    local_modpack.url_modpack_zip = zip_path;
 
-            let zip_file_path = PathBuf::from(&zip_path);
-
-            // Verify the ZIP file exists at the provided path
-            if !zip_file_path.exists() {
-                return Err(anyhow!("ZIP file not found at path: {}", zip_path));
-            }
-
-            // Update modpack with local ZIP path
-            let mut local_modpack = modpack;
-            local_modpack.url_modpack_zip = zip_path;
-
-            // Validate modpack before installation
-            if let Err(e) = launcher::validate_modpack(&local_modpack) {
-                return Err(anyhow!("Invalid modpack configuration: {}", e));
-            }
-
-            // Create progress emission closure following the same pattern as install_modpack_with_minecraft
-            let emit_progress = {
-                let app = app.clone();
-                let modpack_id = local_modpack.id.clone();
-
-                // Estado para mantener el último detailMessage válido
-                let last_detail_message = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-                let last_general_message = std::sync::Arc::new(std::sync::Mutex::new("progress.installing".to_string()));
-
-                move |message: String, percentage: f32, step: String| {
-                    let (general_message, detail_message) = handle_progress_message(&message, &step, &last_detail_message, &last_general_message);
-
-                    let _ = app.emit(&format!("modpack_progress_{}", modpack_id), serde_json::json!({
-                        "message": message,
-                        "percentage": percentage,
-                        "step": step,
-                        "generalMessage": general_message,
-                        "detailMessage": detail_message,
-                        "eta": ""
-                    }));
-                }
-            };
-
-            // Use existing install logic with progress
-            launcher::install_modpack_with_shared_storage(local_modpack, settings, emit_progress, false).await?;
-            Ok(())
-        })
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
-    .map_err(|e: anyhow::Error| format!("Failed to install modpack from local ZIP: {}", e))
+    run_install(app, local_modpack, settings, force_clean_install.unwrap_or(false), ProgressEvent::WithRawMessage)
+        .await
+        .map(|_| ())
+        .map_err(|e| format!("Failed to install modpack from local ZIP: {}", e))
 }
 
 
@@ -1503,6 +1667,11 @@ async fn create_modpack_with_overrides(
 
 #[allow(unused_must_use)]
 fn main() {
+    // Release builds have no console: keep stdout/stderr in logs/launcher.log
+    #[cfg(not(debug_assertions))]
+    log_file::init();
+    log_panics_with_time();
+
     // Linux graphics/display server compatibility setup must run BEFORE Tauri/GTK init
     // Prefer Wayland with automatic fallback to X11, and disable fragile DMABUF path.
     // Also provide a safe software rendering fallback on X11.
@@ -1556,6 +1725,13 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_http::init())
         .invoke_handler(tauri::generate_handler![
+            secure_store::secure_store_set,
+            get_data_location,
+            preflight::preflight_check,
+            set_data_location,
+            get_launcher_data_dir_path,
+            secure_store::secure_store_get,
+            secure_store::secure_store_delete,
 
             get_instance_metadata,
             get_cached_modpack_data,
@@ -1563,12 +1739,16 @@ fn main() {
             save_modpack_metadata_json,
             get_file_as_data_url,
             update_instance_ram_settings,
+            update_instance_jvm_settings,
+            update_instance_java_settings,
+            list_world_backups,
+            restore_world_backup,
+            get_java_runtime_info,
+            remove_java_runtimes,
             get_local_modpacks,
             get_all_instance_metadata,
-            install_modpack,
             install_modpack_with_minecraft,
             install_modpack_with_failed_tracking,
-            install_modpack_with_shared_storage,
             repair_minecraft,
             launch_modpack_action,
             verify_instance_integrity,
@@ -1595,6 +1775,9 @@ fn main() {
             update_refreshed_microsoft_token,
             stop_instance,
             add_mods_to_instance,
+            add_verified_mods_to_instance,
+            open_logs_folder,
+            cancel_install,
             create_modpack_with_overrides,
             install_modpack_from_local_zip,
             save_modpack_image,
@@ -1602,6 +1785,15 @@ fn main() {
             get_instance_file_paths,
             oauth::start_oauth_server,
             oauth::stop_oauth_server,
+            tray::hide_to_tray_for_game,
+            discord_presence::discord_presence_set,
+            discord_presence::discord_presence_clear,
+            share_log::share_instance_log,
+            share_log::preview_shared_log,
+            share_log::redact_log_text,
+            share_log::preview_launcher_log,
+            share_log::share_launcher_log,
+            share_log::copy_launcher_log,
         ])
         .setup(|app| {
             // Initialize app data directory
@@ -1619,15 +1811,72 @@ fn main() {
                 eprintln!("Failed to migrate caches to meta: {}", e);
             }
 
+            if let Err(e) = tray::init(app.handle()) {
+                eprintln!("Failed to create tray icon: {}", e);
+            }
+
+            // Half-downloaded or pending-delete Temurin folders from a previous session
+            if let Ok(root) = temurin_root() {
+                if root.exists() {
+                    tauri::async_runtime::spawn_blocking(move || java_runtime::cleanup_leftovers(&root));
+                }
+            }
+
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app, event| {
+            // Say in launcher.log why the launcher closes, so "it closed by itself" can be explained
+            let why = match &event {
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { .. }, .. } => {
+                    format!("window '{}' close requested", label)
+                }
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } => {
+                    format!("window '{}' destroyed", label)
+                }
+                tauri::RunEvent::ExitRequested { code, .. } => exit_requested_reason(*code),
+                tauri::RunEvent::Exit => "launcher exiting".to_string(),
+                _ => return,
+            };
+            println!("{}", lifecycle_log_line(&why));
+        });
+}
+
+/// `code` is None when Tauri closes on its own (no window left) and Some when the
+/// app asked to exit (e.g. `exit(0)` from the frontend after installing an update).
+fn exit_requested_reason(code: Option<i32>) -> String {
+    match code {
+        None => "exit requested: no window left open".to_string(),
+        Some(code) => format!("exit requested by the app (code {})", code),
+    }
+}
+
+/// Timestamped line for launcher.log about the app's lifecycle (closing, panics)
+fn lifecycle_log_line(what: &str) -> String {
+    format!("🚪 [{}] {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), what)
+}
+
+/// A panic is printed by Rust without a time; add one so it lines up with the rest of the log
+fn log_panics_with_time() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        eprintln!("{}", lifecycle_log_line("panic"));
+        default_hook(info);
+    }));
 }
 
 #[cfg(test)]
 mod tests {
     use super::validate_modpack_id;
+
+    #[test]
+    fn exit_log_tells_a_closed_window_from_an_app_exit() {
+        assert_eq!(super::exit_requested_reason(None), "exit requested: no window left open");
+        assert_eq!(super::exit_requested_reason(Some(0)), "exit requested by the app (code 0)");
+        let line = super::lifecycle_log_line("launcher exiting");
+        assert!(line.starts_with("🚪 [") && line.ends_with("] launcher exiting"), "{}", line);
+    }
 
     #[test]
     fn accepts_safe_ids() {
@@ -1654,5 +1903,194 @@ mod tests {
         assert!(validate_modpack_id("").is_err());
         assert!(validate_modpack_id(".hidden").is_err());
         assert!(validate_modpack_id("foo\0bar").is_err());
+    }
+
+    #[tokio::test]
+    async fn instance_log_and_file_list_reject_unsafe_ids() {
+        for id in ["..", "../etc", "foo/bar", "foo\\bar", ""] {
+            let err = super::read_instance_log(id.to_string()).await.unwrap_err();
+            assert!(err.starts_with("Invalid modpack_id"), "{id:?}: {err}");
+            let err = super::get_instance_file_paths(id.to_string()).await.unwrap_err();
+            assert!(err.starts_with("Invalid modpack_id"), "{id:?}: {err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn system_memory_matches_full_refresh() {
+        // System::new() + refresh_memory() must report the same total as the old new_all()
+        let reported = super::get_system_memory().await.unwrap();
+        let full = sysinfo::System::new_all().total_memory();
+        assert!(reported > 0);
+        assert_eq!(reported, full);
+    }
+
+    const OLD_INSTANCE_JSON: &str = r#"{
+        "id": "pack", "name": "Pack", "version": "1.0.0", "installedAt": "2026-01-01T00:00:00Z",
+        "modloader": "forge", "modloaderVersion": "47.2.0", "minecraftVersion": "1.20.1",
+        "ramAllocation": "custom", "customRam": 6144,
+        "allowCustomMods": true, "allowCustomResourcepacks": true, "customProtectedPaths": null
+    }"#;
+
+    #[test]
+    fn old_instance_metadata_reads_and_saves_without_new_fields() {
+        let metadata: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        assert_eq!(metadata.jvm_profile, None);
+        let saved = serde_json::to_string(&metadata).unwrap();
+        assert!(!saved.contains("jvmProfile"), "{}", saved);
+    }
+
+    #[test]
+    fn instance_jvm_profile_round_trips_as_camel_case() {
+        let mut metadata: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        metadata.jvm_profile = Some("balanced".into());
+        let saved = serde_json::to_value(&metadata).unwrap();
+        assert_eq!(saved["jvmProfile"], "balanced");
+        let back: super::InstanceMetadata = serde_json::from_value(saved).unwrap();
+        assert_eq!(back.jvm_profile.as_deref(), Some("balanced"));
+    }
+
+    #[test]
+    fn regenerated_metadata_keeps_the_java_profile() {
+        let mut old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        old.jvm_profile = Some("high".into());
+        let mut new = crate::filesystem::create_instance_metadata(
+            "pack".into(), "Pack".into(), "1.1.0".into(), "forge".into(), "47.3.0".into(), "1.20.1".into(),
+        );
+        crate::filesystem::carry_over_user_fields(&old, &mut new);
+        assert_eq!(new.jvm_profile.as_deref(), Some("high"));
+        // The old instance had "custom" 6144 MB: kept after update/repair
+        assert_eq!(new.ram_allocation.as_deref(), Some("custom"));
+        assert_eq!(new.custom_ram, Some(6144));
+    }
+
+    fn regenerated(recommended: Option<u32>) -> super::InstanceMetadata {
+        let mut new = crate::filesystem::create_instance_metadata(
+            "pack".into(), "Pack".into(), "1.1.0".into(), "forge".into(), "47.3.0".into(), "1.20.1".into(),
+        );
+        // Same default the installer writes (launcher.rs)
+        new.recommended_ram = recommended;
+        new.ram_allocation = Some(if recommended.is_some() { "recommended" } else { "global" }.to_string());
+        new
+    }
+
+    #[test]
+    fn regenerated_metadata_keeps_global_ram() {
+        let mut old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        old.ram_allocation = Some("global".into());
+        let mut new = regenerated(Some(8192));
+        crate::filesystem::carry_over_user_fields(&old, &mut new);
+        assert_eq!(new.ram_allocation.as_deref(), Some("global"));
+        // The custom value is remembered for the slider even when not in use
+        assert_eq!(new.custom_ram, Some(6144));
+    }
+
+    #[test]
+    fn regenerated_metadata_takes_the_new_recommended_ram() {
+        let mut old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        old.ram_allocation = Some("recommended".into());
+        old.custom_ram = None;
+        let mut new = regenerated(Some(8192));
+        crate::filesystem::carry_over_user_fields(&old, &mut new);
+        assert_eq!(new.ram_allocation.as_deref(), Some("recommended"));
+        assert_eq!(new.recommended_ram, Some(8192));
+
+        // Recommended RAM gone from the new version: the installer default (global) stays
+        let mut new = regenerated(None);
+        crate::filesystem::carry_over_user_fields(&old, &mut new);
+        assert_eq!(new.ram_allocation.as_deref(), Some("global"));
+        assert_eq!(new.custom_ram, None);
+    }
+
+    #[test]
+    fn custom_ram_without_a_value_is_not_carried_over() {
+        let mut old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        old.custom_ram = None; // "custom" but no value: would silently mean global
+        let mut new = regenerated(Some(8192));
+        crate::filesystem::carry_over_user_fields(&old, &mut new);
+        assert_eq!(new.ram_allocation.as_deref(), Some("recommended"));
+    }
+
+    #[test]
+    fn user_settings_without_jvm_profile_still_parse() {
+        let settings: super::UserSettings = serde_json::from_value(serde_json::json!({
+            "username": "P", "allocatedRam": 4096, "authMethod": "offline",
+            "microsoftAccount": null, "clientToken": null, "supabaseAccessToken": null,
+            "supabaseAnonKey": null, "maxConcurrentDownloads": null, "maxConcurrentWrites": null
+        })).unwrap();
+        assert_eq!(settings.jvm_profile, None);
+        let with: super::UserSettings = serde_json::from_value(serde_json::json!({
+            "username": "P", "allocatedRam": 4096, "authMethod": "offline", "jvmProfile": "low",
+            "microsoftAccount": null, "clientToken": null, "supabaseAccessToken": null,
+            "supabaseAnonKey": null, "maxConcurrentDownloads": null, "maxConcurrentWrites": null
+        })).unwrap();
+        assert_eq!(with.jvm_profile.as_deref(), Some("low"));
+    }
+
+    #[tokio::test]
+    async fn update_instance_jvm_settings_validates_before_touching_disk() {
+        let bad_id = super::update_instance_jvm_settings("../etc".into(), Some("low".into())).await;
+        assert!(bad_id.is_err());
+        let bad_profile = super::update_instance_jvm_settings("lk-test-no-such-pack".into(), Some("turbo".into())).await;
+        assert_eq!(bad_profile, Err("INVALID_PROFILE".to_string()));
+    }
+
+    #[tokio::test]
+    async fn update_instance_java_settings_validates_before_touching_disk() {
+        let bad_id = super::update_instance_java_settings("../etc".into(), Some("temurin".into())).await;
+        assert!(bad_id.is_err());
+        let bad_value = super::update_instance_java_settings("lk-test-no-such-pack".into(), Some("graalvm".into())).await;
+        assert_eq!(bad_value, Err("INVALID_JAVA_DISTRIBUTION".to_string()));
+    }
+
+    #[tokio::test]
+    async fn world_backup_commands_validate_before_touching_disk() {
+        assert!(super::list_world_backups("../etc".into()).await.is_err());
+        assert!(super::restore_world_backup("../etc".into(), "2026-01-01_00-00-00.zip".into()).await.is_err());
+        let bad_name = super::restore_world_backup("lk-test-no-such-pack".into(), "../../x.zip".into()).await;
+        assert_eq!(bad_name, Err("WORLD_BACKUP_INVALID_NAME".to_string()));
+    }
+
+    #[test]
+    fn world_backup_setting_is_optional_and_on_by_default() {
+        let settings: super::UserSettings = serde_json::from_value(serde_json::json!({
+            "username": "Steve", "allocatedRam": 4096, "authMethod": "offline",
+            "microsoftAccount": null, "clientToken": null, "supabaseAccessToken": null,
+            "supabaseAnonKey": null, "maxConcurrentDownloads": null, "maxConcurrentWrites": null
+        }))
+        .unwrap();
+        assert_eq!(settings.backup_worlds_before_update, None);
+        assert_ne!(settings.backup_worlds_before_update, Some(false), "missing must mean on");
+        let off: super::UserSettings = serde_json::from_value(serde_json::json!({
+            "username": "Steve", "allocatedRam": 4096, "authMethod": "offline",
+            "microsoftAccount": null, "clientToken": null, "supabaseAccessToken": null,
+            "supabaseAnonKey": null, "maxConcurrentDownloads": null, "maxConcurrentWrites": null,
+            "backupWorldsBeforeUpdate": false
+        }))
+        .unwrap();
+        assert_eq!(off.backup_worlds_before_update, Some(false));
+    }
+
+    #[test]
+    fn instance_java_distribution_round_trips_and_is_optional() {
+        let old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        assert_eq!(old.java_distribution, None);
+        // Not written when unset, so older launchers read the same file
+        assert!(serde_json::to_value(&old).unwrap().get("javaDistribution").is_none());
+
+        let mut with = old.clone();
+        with.java_distribution = Some("temurin".into());
+        let json = serde_json::to_value(&with).unwrap();
+        assert_eq!(json["javaDistribution"], "temurin");
+        let back: super::InstanceMetadata = serde_json::from_value(json).unwrap();
+        assert_eq!(back.java_distribution.as_deref(), Some("temurin"));
+    }
+
+    #[test]
+    fn regenerated_metadata_keeps_the_java_distribution() {
+        let mut old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        old.java_distribution = Some("temurin".into());
+        let mut new = regenerated(None);
+        crate::filesystem::carry_over_user_fields(&old, &mut new);
+        assert_eq!(new.java_distribution.as_deref(), Some("temurin"));
     }
 }

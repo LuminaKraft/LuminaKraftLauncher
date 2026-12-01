@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useAnimation } from '../../../contexts/AnimationContext';
+import { Modal } from '../../Common/Modal';
+import { IconButton } from '../../Common/IconButton';
 
 interface ScreenshotGalleryProps {
   images: string[];
@@ -15,7 +17,6 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
   const [currentCarouselIndex, setCurrentCarouselIndex] = useState(0);
   const [selectedImageIndex, setSelectedImageIndex] = useState<number | null>(null);
   const [imageModalOpen, setImageModalOpen] = useState(false);
-  const [imageModalAnimating, setImageModalAnimating] = useState(false);
   const [isChangingImage, setIsChangingImage] = useState(false);
   const [imagesPerPage, setImagesPerPage] = useState(1);
 
@@ -62,16 +63,12 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
   const openImageModal = (index: number) => {
     setSelectedImageIndex(index);
     setImageModalOpen(true);
-    withDelay(() => setImageModalAnimating(true), 50);
   };
 
+  // The image stays mounted while Modal fades out; the next open sets a new index
   const closeImageModal = () => {
-    setImageModalAnimating(false);
-    withDelay(() => {
-      setImageModalOpen(false);
-      setSelectedImageIndex(null);
-      setIsChangingImage(false);
-    }, 75);
+    setImageModalOpen(false);
+    setIsChangingImage(false);
   };
 
   const navigateImage = (direction: 'prev' | 'next') => {
@@ -97,12 +94,8 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
 
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
+      // Esc is handled by Modal
       if (!imageModalOpen) return;
-
-      if (e.key === 'Escape') {
-        closeImageModal();
-        return;
-      }
 
       if (e.key === 'ArrowLeft') {
         navigateImage('prev');
@@ -207,6 +200,7 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
                     alt={`${modpackName} screenshot ${actualIndex + 1}`}
                     className={`w-full h-full object-cover transition-transform duration-200 ${getAnimationClass('', 'group-hover:scale-105')}`}
                     loading="lazy"
+                    decoding="async"
                   />
 
                   {/* Hover overlay */}
@@ -237,88 +231,57 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
         )}
       </div>
 
-      {/* Image Modal - Properly Centered */}
-      {imageModalOpen && selectedImageIndex !== null && (
-        <div
-          className={`fixed inset-0 z-[9999] flex items-center justify-center p-6 ${getAnimationClass('backdrop-blur-md transition-all duration-75 ease-out', '')} ${imageModalAnimating ? 'bg-black/40 opacity-100' : 'bg-black/0 opacity-0'}`}
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            zIndex: 9999,
-            backdropFilter: 'blur(8px)',
-            WebkitBackdropFilter: 'blur(8px)',
-            ...getAnimationStyle({}),
-          }}
-          onClick={closeImageModal}
-        >
-          {/* Close button */}
-          <button
-            onClick={closeImageModal}
-            className={`absolute top-4 right-4 md:top-6 md:right-6 z-[10000] w-10 h-10 bg-white/15 backdrop-blur-sm text-white/90 rounded-full flex items-center justify-center border border-white/30 ${getAnimationClass('hover:bg-white/25 hover:text-white transition-all duration-75', '')} ${imageModalAnimating ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-90 -translate-y-2'}`}
-            style={getAnimationStyle({})}
-          >
-            <X className="w-5 h-5" />
-          </button>
-
-          {/* Navigation buttons */}
-          {images.length > 1 && (
-            <>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  navigateImage('prev');
-                }}
-                className={`absolute left-4 md:left-6 top-1/2 -translate-y-1/2 z-[10000] w-12 h-12 bg-white/15 backdrop-blur-sm text-white/80 rounded-full flex items-center justify-center border border-white/30 ${getAnimationClass('hover:bg-white/25 hover:text-white transition-all duration-75', '')} ${imageModalAnimating ? 'opacity-100 scale-100' : 'opacity-0 scale-90'}`}
-                style={getAnimationStyle({})}
-              >
-                <ChevronLeft className="w-6 h-6" />
-              </button>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  navigateImage('next');
-                }}
-                className={`absolute right-4 md:right-6 top-1/2 -translate-y-1/2 z-[10000] w-12 h-12 bg-white/15 backdrop-blur-sm text-white/80 rounded-full flex items-center justify-center border border-white/30 ${getAnimationClass('hover:bg-white/25 hover:text-white transition-all duration-75', '')} ${imageModalAnimating ? 'opacity-100 scale-100' : 'opacity-0 scale-90'}`}
-                style={getAnimationStyle({})}
-              >
-                <ChevronRight className="w-6 h-6" />
-              </button>
-            </>
-          )}
-
-          {/* Centered image container - smaller size */}
+      {/* Image Modal: full screen, Esc / X / click outside close it, arrows navigate */}
+      <Modal
+        open={imageModalOpen && selectedImageIndex !== null}
+        onClose={closeImageModal}
+        dismiss="any"
+        title={modpackName}
+        size="full"
+      >
+        {selectedImageIndex !== null && (
+          // Clicking the empty area around the image closes it, as before the move to Modal
           <div
-            className={`relative max-w-[75vw] max-h-[75vh] flex items-center justify-center ${getAnimationClass('transition-all duration-75 ease-out', '')} ${imageModalAnimating ? (isChangingImage ? 'scale-95 opacity-50' : 'scale-100 opacity-100') : 'scale-90 opacity-0'}`}
-            style={getAnimationStyle({})}
-            onClick={(e) => e.stopPropagation()}
+            className="relative flex h-full items-center justify-center"
+            onClick={(e) => { if (e.target === e.currentTarget) closeImageModal(); }}
           >
+            {images.length > 1 && (
+              <IconButton
+                label={t('app.previous')}
+                icon={ChevronLeft}
+                variant="secondary"
+                className="absolute left-0 top-1/2 z-10 -translate-y-1/2 rounded-full"
+                onClick={() => navigateImage('prev')}
+              />
+            )}
+
             <img
               key={selectedImageIndex}
               src={images[selectedImageIndex]}
               alt={`${modpackName} screenshot ${selectedImageIndex + 1}`}
-              className="max-w-full max-h-full object-contain rounded-xl shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
+              className={`max-h-full max-w-[calc(100%-7rem)] object-contain rounded-xl shadow-2xl ${getAnimationClass('transition-all duration-75 ease-out', '')} ${isChangingImage ? 'scale-95 opacity-50' : 'scale-100 opacity-100'}`}
               draggable={false}
-              style={{
-                maxWidth: '75vw',
-                maxHeight: '75vh',
-              }}
             />
-          </div>
 
-          {/* Image counter */}
-          {images.length > 1 && (
-            <div
-              className={`absolute bottom-6 left-1/2 -translate-x-1/2 z-[10000] px-4 py-2 bg-black/40 backdrop-blur-sm text-white text-sm rounded-full border border-white/20 ${getAnimationClass('transition-all duration-75', '')} ${imageModalAnimating ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'}`}
-            >
-              {selectedImageIndex + 1} / {images.length}
-            </div>
-          )}
-        </div>
-      )}
+            {images.length > 1 && (
+              <IconButton
+                label={t('app.next')}
+                icon={ChevronRight}
+                variant="secondary"
+                className="absolute right-0 top-1/2 z-10 -translate-y-1/2 rounded-full"
+                onClick={() => navigateImage('next')}
+              />
+            )}
+
+            {/* Image counter */}
+            {images.length > 1 && (
+              <div className="absolute bottom-0 left-1/2 -translate-x-1/2 px-4 py-2 bg-app/80 text-fg text-sm rounded-full border border-line" aria-live="polite">
+                {selectedImageIndex + 1} / {images.length}
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
     </>
   );
 };

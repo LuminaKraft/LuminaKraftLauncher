@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { User, Check } from 'lucide-react';
 import { useLauncher } from '../contexts/LauncherContext';
+import { Modal } from './Common/Modal';
+import { Button } from './Common/Button';
 
 export const UsernameRequiredDialog: React.FC = () => {
     const { t } = useTranslation();
     const { updateUserSettings, setShowUsernameDialog } = useLauncher();
     const [username, setUsername] = useState('');
     const [error, setError] = useState('');
+    const inputRef = useRef<HTMLInputElement>(null);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -30,48 +33,40 @@ export const UsernameRequiredDialog: React.FC = () => {
     };
 
     return (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-[9999]">
-            <div className="bg-dark-800 rounded-2xl p-8 max-w-md w-full mx-4 border border-dark-600 shadow-2xl">
-                <div className="text-center mb-6">
-                    <div className="w-16 h-16 bg-lumina-500/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                        <User className="w-8 h-8 text-lumina-400" />
-                    </div>
-                    <h2 className="text-2xl font-bold text-white mb-2">
-                        {t('auth.chooseUsername')}
-                    </h2>
-                    <p className="text-gray-400">
-                        {t('auth.usernameRequiredMessage')}
-                    </p>
+        <Modal open onClose={() => {}} dismiss="none" title={t('auth.chooseUsername')} size="sm" initialFocus={inputRef}>
+            <div className="text-center mb-6">
+                <div className="w-16 h-16 bg-lumina-500/10 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <User className="w-8 h-8 text-accent" aria-hidden="true" />
+                </div>
+                <p className="text-fg-secondary">
+                    {t('auth.usernameRequiredMessage')}
+                </p>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+                <div>
+                    <input
+                        ref={inputRef}
+                        type="text"
+                        value={username}
+                        onChange={(e) => {
+                            setUsername(e.target.value);
+                            setError('');
+                        }}
+                        placeholder={t('auth.usernamePlaceholder')}
+                        aria-label={t('auth.usernamePlaceholder')}
+                        aria-invalid={error ? true : undefined}
+                        className="w-full bg-app border border-line-strong rounded-xl px-4 py-3 text-fg placeholder-fg-muted transition-all"
+                    />
+                    {error && (
+                        <p role="alert" className="text-danger text-sm mt-2 ml-1">{error}</p>
+                    )}
                 </div>
 
-                <form onSubmit={handleSubmit} className="space-y-4">
-                    <div>
-                        <input
-                            type="text"
-                            value={username}
-                            onChange={(e) => {
-                                setUsername(e.target.value);
-                                setError('');
-                            }}
-                            placeholder={t('auth.usernamePlaceholder')}
-                            className="w-full bg-dark-900 border border-dark-600 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-lumina-500 transition-all"
-                            autoFocus
-                        />
-                        {error && (
-                            <p className="text-red-400 text-sm mt-2 ml-1">{error}</p>
-                        )}
-                    </div>
-
-                    <button
-                        type="submit"
-                        disabled={!username.trim()}
-                        className="w-full bg-lumina-600 hover:bg-lumina-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 rounded-xl transition-all flex items-center justify-center gap-2"
-                    >
-                        <Check className="w-5 h-5" />
-                        {t('app.continue')}
-                    </button>
-                </form>
-            </div>
-        </div>
+                <Button type="submit" icon={Check} fullWidth disabled={!username.trim()}>
+                    {t('app.continue')}
+                </Button>
+            </form>
+        </Modal>
     );
 };

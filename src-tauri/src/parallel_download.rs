@@ -279,8 +279,11 @@ pub async fn install_minecraft_parallel<F>(
 where
     F: Fn(String, f32, String) + Send + Sync + 'static + Clone,
 {
+    // Idle timeout, not a total one: a total 30s cap made every large file (Java runtime,
+    // client jar) fail on slow connections even while bytes were still arriving.
     let client = Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .read_timeout(std::time::Duration::from_secs(30))
         .build()?;
 
     let download_semaphore = Arc::new(Semaphore::new(config.max_concurrent_downloads));
@@ -425,6 +428,9 @@ where
     java_result?;
     client_result?;
 
+    // Java's own downloads don't carry file permissions: without this, `java` can't run on Linux/macOS
+    mark_java_executables(&java_files_manifest, &runtime_dir);
+
     println!("✅ All downloads complete!");
     emit_progress("progress.downloadComplete".to_string(), 100.0, "complete".to_string());
 
@@ -465,30 +471,22 @@ where
                 let _download_permit = download_sem.acquire().await
                     .map_err(|e| anyhow!("Semaphore error: {}", e))?;
 
-                // Download file
-                let response = client.get(&file.url)
-                    .send()
-                    .await
-                    .map_err(|e| anyhow!("Download failed for {}: {}", file.url, e))?;
-
-                if !response.status().is_success() {
-                    return Err(anyhow!("HTTP {} for {}", response.status(), file.url));
-                }
-
-                let bytes = response.bytes()
-                    .await
-                    .map_err(|e| anyhow!("Failed to read bytes from {}: {}", file.url, e))?;
-
-                // Verify SHA1 if provided
-                if let Some(expected_sha1) = &file.sha1 {
-                    let actual_sha1 = calculate_sha1(&bytes);
-                    if &actual_sha1 != expected_sha1 {
-                        return Err(anyhow!(
-                            "SHA1 mismatch for {}: expected {}, got {}",
-                            file.path.display(), expected_sha1, actual_sha1
-                        ));
+                // Download file, retrying this file alone so one flaky request doesn't
+                // restart the whole Minecraft install
+                const MAX_FILE_ATTEMPTS: u32 = 3;
+                let mut attempt: u32 = 0;
+                let bytes = loop {
+                    attempt += 1;
+                    match fetch_verified(&client, &file).await {
+                        Ok(bytes) => break bytes,
+                        Err(e) if attempt < MAX_FILE_ATTEMPTS => {
+                            println!("⚠️ {} (attempt {}/{}), retrying...", e, attempt, MAX_FILE_ATTEMPTS);
+                            // 2 s, 4 s, 8 s... (capped): gives a struggling server time to recover
+                            tokio::time::sleep(std::time::Duration::from_secs((1u64 << attempt.min(5)).min(30))).await;
+                        }
+                        Err(e) => return Err(e),
                     }
-                }
+                };
 
                 // Acquire write permit and write file
                 {
@@ -534,6 +532,35 @@ where
 // ============================================================================
 // HELPER FUNCTIONS
 // ============================================================================
+
+/// Download one file into memory and check its SHA1 (when known)
+async fn fetch_verified(client: &Client, file: &DownloadFile) -> Result<Vec<u8>> {
+    let response = client.get(&file.url)
+        .send()
+        .await
+        .map_err(|e| anyhow!("Download failed for {}: {}", file.url, crate::utils::net::error_chain(&e)))?;
+
+    if !response.status().is_success() {
+        return Err(anyhow!("HTTP {} for {}", response.status(), file.url));
+    }
+
+    let bytes = response.bytes()
+        .await
+        .map_err(|e| anyhow!("Failed to read bytes from {}: {}", file.url, crate::utils::net::error_chain(&e)))?
+        .to_vec();
+
+    if let Some(expected_sha1) = &file.sha1 {
+        let actual_sha1 = calculate_sha1(&bytes);
+        if &actual_sha1 != expected_sha1 {
+            return Err(anyhow!(
+                "SHA1 mismatch for {}: expected {}, got {}",
+                file.path.display(), expected_sha1, actual_sha1
+            ));
+        }
+    }
+
+    Ok(bytes)
+}
 
 /// Calculate SHA1 hash of bytes
 fn calculate_sha1(bytes: &[u8]) -> String {
@@ -678,6 +705,27 @@ fn build_java_list(manifest: &JavaFileManifest, runtime_dir: &Path) -> Vec<Downl
         })
         .collect()
 }
+
+/// Give the Java runtime files marked "executable" in Mojang's manifest the exec permission
+#[cfg(unix)]
+fn mark_java_executables(manifest: &JavaFileManifest, runtime_dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    for (name, file) in &manifest.files {
+        if file.r#type == "file" && file.executable == Some(true) {
+            let path = runtime_dir.join(name);
+            if let Ok(meta) = std::fs::metadata(&path) {
+                let mut perms = meta.permissions();
+                perms.set_mode(perms.mode() | 0o755);
+                if let Err(e) = std::fs::set_permissions(&path, perms) {
+                    println!("⚠️ Could not make {} executable: {}", path.display(), e);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn mark_java_executables(_manifest: &JavaFileManifest, _runtime_dir: &Path) {}
 
 /// Build client file entry
 fn build_client_file(meta: &VersionMeta, versions_dir: &Path, version: &str) -> Vec<DownloadFile> {

@@ -2,12 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Download, Play, RefreshCw, Wrench, FolderOpen, Trash2,
-  Loader2, StopCircle, Globe, AlertTriangle, Settings, Clock, Info
+  Loader2, StopCircle, Globe, AlertTriangle, Settings, Clock, Info, XCircle
 } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
 import type { Modpack, ModpackState, ProgressInfo } from '../../../types/launcher';
 import { useLauncher } from '../../../contexts/LauncherContext';
 import { useAnimation } from '../../../contexts/AnimationContext';
-import ConfirmDialog from '../../ConfirmDialog';
+import { ConfirmDialog } from '../../Common/ConfirmDialog';
 import LauncherService from '../../../services/launcherService';
 import { UnknownErrorModal } from '../../UnknownErrorModal';
 
@@ -41,7 +42,7 @@ interface ModpackActionsProps {
   state: ModpackState & {
     progress?: ProgressInfo;
   };
-  isReadOnly?: boolean; // Read-only mode: show Install/Installed only
+  isReadOnly?: boolean; // Home/Explore: no management menu; Install also navigates to My Modpacks
   showProfileOptions?: boolean;
   setShowProfileOptions?: (_show: boolean) => void;
   onNavigate?: (_section: string, _modpackId?: string) => void;
@@ -85,53 +86,15 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
       };
     }
 
-    // Read-only mode (Home/Explore): Show Install or Installed only
-    if (isReadOnly) {
-      // Show installing/updating/repairing/reinstalling state in read-only mode
-      if (['installing', 'updating', 'repairing', 'reinstalling'].includes(state.status)) {
-        const labels: Record<string, string> = {
-          'installing': t('modpacks.installing'),
-          'updating': t('modpacks.updating'),
-          'repairing': t('modpacks.repairing'),
-          'reinstalling': t('modpacks.reinstalling')
-        };
-        return {
-          icon: Loader2,
-          label: labels[state.status] || t('modpacks.installing'),
-          bgColor: 'bg-lumina-500/50 cursor-not-allowed',
-          textColor: 'text-white/70',
-          spinning: true,
-          disabled: true
-        };
-      }
-
-      if (['installed', 'outdated', 'error'].includes(state.status)) {
-        // Show Repair for error state, Installed for others
-        if (state.status === 'error') {
-          return {
-            icon: Wrench,
-            label: t('modpacks.repair'),
-            bgColor: 'bg-orange-600 hover:bg-orange-700',
-            textColor: 'text-white',
-            action: () => repairModpack(modpack.id),
-            disabled: false
-          };
-        }
-        return {
-          icon: Download,
-          label: t('modpacks.installed'),
-          bgColor: 'bg-gray-600/50 cursor-not-allowed',
-          textColor: 'text-gray-400',
-          action: () => { },
-          disabled: true
-        };
-      }
-
+    // Home/Explore: installing from here also takes the player to My Modpacks.
+    // Every other state uses the normal buttons below, so an installed modpack shows
+    // Play (or Update) instead of a grey "Installed" label.
+    if (isReadOnly && state.status === 'not_installed') {
       // Not installed in read-only mode - install and navigate to my-modpacks
       return {
         icon: Download,
         label: t('modpacks.install'),
-        bgColor: 'bg-lumina-500 hover:bg-lumina-600',
+        bgColor: 'bg-primary hover:bg-primary-hover',
         textColor: 'text-white',
         action: async () => {
           // Save full modpack data to localStorage so MyModpacksPage can use it during installation
@@ -171,7 +134,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
         return {
           icon: Download,
           label: t('modpacks.install'),
-          bgColor: 'bg-lumina-500 hover:bg-lumina-600',
+          bgColor: 'bg-primary hover:bg-primary-hover',
           textColor: 'text-white',
           action: () => installModpack(modpack.id)
         };
@@ -184,13 +147,14 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
           action: () => launchModpack(modpack.id)
         };
       case 'outdated':
-        // Optional update: Primary action is still PLAY
+        // Update first: playing an old version gets the player into a server with
+        // mismatched mods (or blocked by the version check), same as the modpack card
         return {
-          icon: Play,
-          label: t('modpacks.play'),
-          bgColor: 'bg-green-600 hover:bg-green-700',
+          icon: RefreshCw,
+          label: t('modpacks.update'),
+          bgColor: 'bg-orange-600 hover:bg-orange-700',
           textColor: 'text-white',
-          action: () => launchModpack(modpack.id)
+          action: () => updateModpack(modpack.id)
         };
       case 'installing':
       case 'updating':
@@ -203,7 +167,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
           'reinstalling': t('modpacks.reinstalling')
         };
         const bgColors: Record<string, string> = {
-          'installing': 'bg-lumina-500/50 cursor-not-allowed',
+          'installing': 'bg-primary/50 cursor-not-allowed',
           'updating': 'bg-orange-600/50 cursor-not-allowed',
           'repairing': 'bg-orange-600/50 cursor-not-allowed',
           'reinstalling': 'bg-red-600/50 cursor-not-allowed'
@@ -211,7 +175,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
         return {
           icon: Loader2,
           label: labels[state.status] || t('modpacks.installing'),
-          bgColor: bgColors[state.status] || 'bg-lumina-500/50 cursor-not-allowed',
+          bgColor: bgColors[state.status] || 'bg-primary/50 cursor-not-allowed',
           textColor: 'text-white/70',
           spinning: true,
           disabled: true
@@ -245,6 +209,15 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
           disabled: true
         };
       case 'error':
+        if (state.failedFirstInstall) {
+          return {
+            icon: Download,
+            label: t('modpacks.retryInstall'),
+            bgColor: 'bg-primary hover:bg-primary-hover',
+            textColor: 'text-white',
+            action: () => installModpack(modpack.id)
+          };
+        }
         return {
           icon: Wrench,
           label: t('modpacks.repair'),
@@ -260,7 +233,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
           return {
             icon: Globe,
             label: `${t('modpacks.connect')} ${modpack.ip}`,
-            bgColor: 'bg-blue-600 hover:bg-blue-700',
+            bgColor: 'bg-primary hover:bg-primary-hover',
             textColor: 'text-white',
             action: () => copyToClipboard(modpack.ip!),
             disabled: false
@@ -283,7 +256,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
         return {
           icon: Download,
           label: t('modpacks.install'),
-          bgColor: 'bg-lumina-500 hover:bg-lumina-600',
+          bgColor: 'bg-primary hover:bg-primary-hover',
           textColor: 'text-white',
           action: () => installModpack(modpack.id)
         };
@@ -294,14 +267,14 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
     if (!step) return '';
 
     const stepMappings: { [key: string]: string } = {
-      'downloading_manifest': t('modpacks.steps.downloadingManifest'),
-      'processing_manifest': t('modpacks.steps.processingManifest'),
-      'downloading_mods': t('modpacks.steps.downloadingMods'),
-      'downloading_overrides': t('modpacks.steps.downloadingOverrides'),
-      'extracting_overrides': t('modpacks.steps.extractingOverrides'),
-      'installing_modloader': t('modpacks.steps.installingModloader'),
-      'finalizing': t('modpacks.steps.finalizing'),
-      'complete': t('modpacks.steps.complete')
+      'downloading_manifest': t('progress.downloadingManifest'),
+      'processing_manifest': t('progress.readingManifest'),
+      'downloading_mods': t('progress.preparingModDownloads'),
+      'downloading_overrides': t('progress.downloadingOverrides'),
+      'extracting_overrides': t('progress.extractingOverrides'),
+      'installing_modloader': t('progress.installingModLoader'),
+      'finalizing': t('progress.finalizing'),
+      'complete': t('progress.complete')
     };
 
     return stepMappings[step] || step;
@@ -370,17 +343,6 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
           <span>{statusInfo.label}</span>
         </button>
 
-        {/* Optional Update Button */}
-        {!isReadOnly && state.status === 'outdated' && (
-          <button
-            onClick={() => updateModpack(modpack.id)}
-            className={`w-full flex items-center justify-center space-x-2 px-4 py-3 rounded-xl font-medium text-base transition-all duration-75 bg-orange-600/10 hover:bg-orange-600/20 text-orange-400 border border-orange-600/30 hover:border-orange-600/50`}
-          >
-            <RefreshCw className="w-4 h-4" />
-            <span>{t('modpacks.updateAvailable')}</span>
-          </button>
-        )}
-
         {/* Progress Display */}
         {['installing', 'updating', 'repairing', 'reinstalling', 'launching'].includes(state.status) && state.progress && (
           <div className="space-y-3">
@@ -399,6 +361,17 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
                 style={{ width: `${displayedPercentage}%` }}
               />
             </div>
+
+            {/* Cancel: installs/updates can take minutes on slow connections */}
+            {!isReadOnly && ['installing', 'updating', 'reinstalling'].includes(state.status) && (
+              <button
+                onClick={() => invoke('cancel_install', { modpackId: modpack.id }).catch(console.error)}
+                className="w-full flex items-center justify-center space-x-2 px-3 py-2 rounded-lg border border-dark-600 hover:border-red-500/60 text-dark-300 hover:text-red-400 text-sm transition-colors duration-75"
+              >
+                <XCircle className="w-4 h-4" />
+                <span>{t('modpacks.cancelInstall')}</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -413,7 +386,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
             {/* Profile Options Button (Full Width) */}
             <button
               onClick={() => setShowProfileOptions(true)}
-              className={`w-full flex items-center justify-center space-x-2 px-3 py-2.5 rounded-lg bg-lumina-600 hover:bg-lumina-700 text-white transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02]')
+              className={`w-full flex items-center justify-center space-x-2 px-3 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-fg transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02]')
                 } group`}
               style={getAnimationStyle({})}
             >
@@ -450,18 +423,17 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
       </div>
 
       {/* Remove Confirmation Dialog */}
-      {showRemoveDialog && (
-        <ConfirmDialog
-          title={t('modpacks.removeConfirmTitle')}
-          message={t('modpacks.removeConfirmMessage', { name: modpack.name })}
-          confirmText={t('modpacks.removeButton')}
-          cancelText={t('app.cancel')}
-          onConfirm={handleRemove}
-          onCancel={() => setShowRemoveDialog(false)}
-          isLoading={isRemoving}
-          type="danger"
-        />
-      )}
+      <ConfirmDialog
+        open={showRemoveDialog}
+        title={t('modpacks.removeConfirmTitle')}
+        message={t('modpacks.removeConfirmMessage', { name: modpack.name })}
+        confirmLabel={t('modpacks.removeButton')}
+        cancelLabel={t('app.cancel')}
+        onConfirm={handleRemove}
+        onCancel={() => setShowRemoveDialog(false)}
+        loading={isRemoving}
+        variant="danger"
+      />
     </>
   );
 };

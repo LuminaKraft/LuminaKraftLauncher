@@ -30,6 +30,8 @@
     "backToList": "Back to List",
     "home": "Home",
     "homeDesc": "Featured and coming soon modpacks",
+    "settingsDesc": "Launcher settings",
+    "aboutDesc": "About the launcher",
     "explore": "Explore",
     "exploreDesc": "Browse all available modpacks",
     "myModpacks": "My Modpacks",
@@ -41,7 +43,10 @@
   },
   "sidebar": {
     "expand": "Expand sidebar",
-    "collapse": "Collapse sidebar"
+    "collapse": "Collapse sidebar",
+    "pin": "Pin sidebar",
+    "unpin": "Unpin sidebar",
+    "accountMenu": "Account menu"
   },
   "status": {
     "offlineMode": "Offline Mode"
@@ -127,6 +132,8 @@
     "refreshDisabledDuringInstall": "Cannot refresh while a modpack is installing",
     "availableCount": "{{count}} modpacks available",
     "availableCount_plural": "{{count}} modpacks available",
+    "availableCount_one": "{{count}} modpack available",
+    "availableCount_other": "{{count}} modpacks available",
     "descriptionNotAvailable": "Description not available",
     "recommendedRAM": "Recommended RAM",
     "ramMinRecommended": "Minimum: {{min}}GB / Recommended: {{recommended}}GB",
@@ -169,6 +176,7 @@
     "copyLogs": "Copy logs to clipboard",
     "logsCopied": "Logs copied to clipboard",
     "logsCopyFailed": "Failed to copy logs",
+    "logsCopiedHidden": "Logs copied. Hidden: {{list}}",
     "download": "Download",
     "downloadLogs": "Download logs as file",
     "logsDownloaded": "Logs downloaded",
@@ -189,6 +197,7 @@
     },
     "versions": {
       "title": "Versions",
+      "lockedToServer": "Server modpack: use the latest version to play",
       "loadFailed": "Failed to load versions",
       "noVersions": "No versions found",
       "noHistoryAvailable": "No version history available for this modpack",
@@ -197,9 +206,14 @@
       "confirmChange": "Are you sure you want to switch to version {{version}}? This may affect your worlds.",
       "install": "Install",
       "installed": "Installed"
-    }
+    },
+    "retryInstall": "Retry installation",
+    "cancelInstall": "Cancel",
+    "installCancelled": "Installation cancelled",
+    "updateFailed": "Could not update the modpack: {{error}}"
   },
   "progress": {
+    "backingUpWorlds": "Backing up your worlds...",
     "prefix": "Progress:",
     "downloadingModpack": "Downloading modpack...",
     "preparing": "Preparing installation...",
@@ -295,9 +309,31 @@
     "downloadingFiles": "Downloading files...",
     "allFilesReady": "All files ready",
     "downloadComplete": "Download complete",
-    "installingModLoader": "Installing mod loader..."
+    "installingModLoader": "Installing mod loader...",
+    "downloadingManifest": "Downloading modpack information...",
+    "downloadingOverrides": "Downloading modpack files...",
+    "extractingOverrides": "Copying modpack files...",
+    "complete": "Installation complete"
   },
   "settings": {
+    "dataLocation": {
+      "title": "Launcher folder",
+      "description": "Where modpacks and Minecraft files are stored. Move it if your Windows user name has accents or special characters, or if this disk is full.",
+      "change": "Change folder",
+      "reset": "Back to default folder",
+      "pick": "Choose the new launcher folder",
+      "copying": "Copying your modpacks to the new folder... this can take several minutes",
+      "changed": "Data copied ({{size}} GB). Close and reopen the launcher to use the new folder. The old folder is kept: you can delete it once everything works.",
+      "restartNeeded": "After restarting, the launcher will use: {{path}}",
+      "busy": "Close the game and wait for installs to finish before changing the folder.",
+      "invalid": "That folder can't be used. Choose an empty folder outside the current one. ({{details}})",
+      "failed": "Could not change the folder. Nothing was changed. ({{details}})",
+      "note": "Your data is copied first, so nothing is lost if something fails."
+    },
+    "ramWarning": {
+      "recommendedAdjusted": "This modpack recommends {{recommended}} GB of RAM, more than your PC can spare. It will use your global setting ({{ram}} GB) instead. You can change it in the modpack options.",
+      "choiceTooHigh": "{{ram}} GB of RAM is assigned to Minecraft, but your PC has {{system}} GB. Windows may run out of memory: lower it in Settings if the game or PC freezes."
+    },
     "title": "Settings",
     "general": "General",
     "minecraft": "Minecraft",
@@ -312,7 +348,48 @@
     "animations": "Animations & Transitions",
     "enableAnimations": "Enable animations",
     "enableAnimationsDesc": "Disable animations for better performance on low-end devices or personal preference",
+    "lowPowerMode": "Low power mode",
+    "lowPowerModeDesc": "Turns off animations and blur effects to use less CPU and GPU. Tip: also enable \"Hide the launcher while playing\".",
+    "jvmProfile": {
+      "title": "Java performance profile",
+      "desc": "Extra Java arguments tuned for Minecraft. \"Off\" launches exactly as before.",
+      "off": "Off",
+      "low": "Low (older PCs)",
+      "balanced": "Balanced (recommended)",
+      "high": "High (16 GB RAM or more)",
+      "global": "Use global setting"
+    },
+    "javaRuntime": {
+      "temurin": "Use Eclipse Temurin Java (newer)",
+      "temurinDesc": "Downloads Eclipse Temurin and uses it once it is ready. If anything fails, the standard Java is used.",
+      "downloading": "Downloading Java {{major}}: {{percent}}%",
+      "installed": "Installed: {{list}}",
+      "remove": "Delete Temurin ({{size}} MB)",
+      "removeConfirm": "Delete the downloaded Temurin Java? The standard Java will be used.",
+      "busy": "Close the game and wait for downloads to finish first.",
+      "failed": "Temurin could not be downloaded. The standard Java will be used."
+    },
+    "worldBackups": {
+      "title": "Back up worlds before updating",
+      "desc": "Before an update or reinstall, saves a copy of this modpack's worlds (the last 3). You can restore them from the modpack options."
+    },
+    "javaDistributionInstance": {
+      "title": "Java for this modpack",
+      "desc": "Eclipse Temurin downloads the first time you play and is used from the next launch. If anything fails, the standard Java is used.",
+      "global": "Use global setting",
+      "mojang": "Standard Java (Mojang)",
+      "temurin": "Eclipse Temurin (newer)"
+    },
     "animationsEnabled": "Animations are enabled",
+    "discordPresence": {
+      "title": "Show activity on Discord",
+      "desc": "Your Discord profile shows the modpack you play and the session time."
+    },
+    "tray": {
+      "hideOnLaunch": "Hide the launcher while playing",
+      "hideOnLaunchDesc": "The launcher moves to the system tray when the game opens. It comes back when you close the game.",
+      "openLauncher": "Open launcher"
+    },
     "animationsDisabled": "Animations are disabled",
     "resourceManagement": "Resource Management",
     "maxConcurrentDownloads": "Maximum concurrent downloads",
@@ -404,7 +481,24 @@
     "uploadCustomAvatar": "Upload a custom profile picture",
     "profileUpdated": "Profile updated",
     "uploading": "Uploading...",
-    "chooseImage": "Choose Image"
+    "chooseImage": "Choose Image",
+    "supportLogs": {
+      "title": "Support",
+      "description": "If the launcher or an install fails, open this folder and send launcher.log (current session) and launcher.old.log (previous session) to support.",
+      "openFolder": "Open logs folder",
+      "openFailed": "Could not open the logs folder",
+      "descriptionShare": "If the launcher or an install fails, share or copy the launcher log for support. Tokens, IPs, emails and your PC user name are hidden first. The previous session is useful if the launcher closed on its own.",
+      "whichLog": "Which launcher log",
+      "currentSession": "Current session (launcher.log)",
+      "previousSession": "Previous session (launcher.old.log)",
+      "copyRedacted": "Copy censored log",
+      "copied": "Censored log copied",
+      "copiedHidden": "Censored log copied. Hidden: {{list}}",
+      "copyFailed": "Could not copy the log",
+      "noLog": "That launcher log doesn't exist yet."
+    },
+    "displayNamePlaceholder": "Display name",
+    "profileImageAlt": "Profile picture"
   },
   "onboarding": {
     "welcome": {
@@ -518,7 +612,18 @@
     "confirmDeleteAccount": "Are you sure you want to delete your account? This action cannot be undone.",
     "accountDeleted": "Account deleted successfully",
     "deleteAccountFailed": "Failed to delete account",
-    "cannotUnlinkOnlyProvider": "Cannot unlink your only sign-in method"
+    "cannotUnlinkOnlyProvider": "Cannot unlink your only sign-in method",
+    "authDenied": "You denied the permission. To play on the server you need to accept the Microsoft sign-in.",
+    "noMinecraftProfile": "This Microsoft account doesn't have Minecraft Java. If you have it through Game Pass, open the official Minecraft launcher once to create your profile and try again.",
+    "noXboxAccount": "This Microsoft account has no Xbox profile. Sign in at xbox.com once to create it and try again.",
+    "childAccount": "This is a child account and needs permission from the family adult in Microsoft to play.",
+    "authNetwork": "Could not reach Microsoft. Check your internet connection and try again.",
+    "confirmSignOutMicrosoft": "Are you sure you want to sign out? Your Microsoft account data will be removed.",
+    "signOutFailed": "Could not sign out",
+    "notLinked": "Not linked",
+    "unlinkFailed": "Could not unlink your {{provider}} account",
+    "unlinked": "{{provider}} account unlinked",
+    "discordAuthorizeInBrowser": "Authorize Discord in your browser. The launcher will open again automatically afterwards."
   },
   "about": {
     "title": "About",
@@ -601,7 +706,15 @@
     "loading": "Getting file information...",
     "error": "Could not get file information",
     "fileName": "File:",
-    "close": "Close"
+    "close": "Close",
+    "verifyingUploads": "Checking files against CurseForge...",
+    "uploadsRejected": "Some files could not be installed. They must be the exact file from CurseForge. Details: {{details}}",
+    "rejectReason": {
+      "not_pending": "{{file}}: this file is not one of the missing files of this modpack",
+      "no_data": "{{file}}: CurseForge did not return information for this file",
+      "bad_name": "{{file}}: CurseForge returned an invalid file name",
+      "hash_mismatch": "{{file}}: it is not the exact official file from CurseForge"
+    }
   },
   "metaStorage": {
     "title": "Storage",
@@ -616,9 +729,13 @@
     "cleanupDescription": "Remove unused cached files to free up disk space.",
     "cleanupConfirm": "Are you sure you want to cleanup the cache? This will remove cached files.",
     "cleanupSuccess": "Cache cleanup completed successfully.",
-    "cleaningProgress": "Cleaning..."
+    "cleaningProgress": "Cleaning...",
+    "loadFailed": "Could not read storage usage"
   },
   "common": {
+    "retry": "Retry",
+    "showDetails": "Show details",
+    "hideDetails": "Hide details",
     "showMore": "Show More",
     "showLess": "Show Less",
     "loading": "Loading...",
@@ -629,7 +746,8 @@
     "save": "Save",
     "delete": "Delete",
     "edit": "Edit",
-    "close": "Close"
+    "close": "Close",
+    "or": "or"
   },
   "update": {
     "alphaTitle": "Alpha Update Available",
@@ -669,11 +787,12 @@
     "importing": {
       "name": "Importing modpack...",
       "description": "Please wait while the modpack is being imported",
-      "shortDescription": "Imported from local ZIP file"
+      "shortDescription": "Imported from local ZIP file",
+      "named": "Importing {{name}}..."
     },
     "empty": {
       "title": "No local modpacks yet",
-      "description": "Import a CurseForge modpack to get started",
+      "description": "Import a CurseForge or Modrinth modpack to get started",
       "button": "Import Your First Modpack"
     },
     "downloadDialog": {
@@ -681,7 +800,8 @@
       "message": "You've uploaded {{count}} file(s) that were missing from this modpack. Would you like to download an updated version of the ZIP file with these files included in the overrides folder?",
       "downloadButton": "Download Updated ZIP",
       "skipButton": "Continue Without Downloading"
-    }
+    },
+    "fileDialogFailed": "Could not open the file picker"
   },
   "rateLimit": {
     "exceeded": "Download Limit Reached",
@@ -806,7 +926,9 @@
       "confirmTitle": "Are you sure you want to reinstall this instance?",
       "confirmDescription": "Reinstalling will reset all installed or modified content to what is provided by the modpack, removing any mods or content you have added on top of the original installation. This may fix unexpected behavior if changes have been made to the instance, but if your worlds now depend on additional installed content, it may break existing worlds.",
       "confirm": "Reinstall modpack",
-      "reinstalling": "Reinstalling..."
+      "reinstalling": "Reinstalling...",
+      "pickFileTitle": "This modpack was imported from a file: choose the same file (.mrpack or .zip) to reinstall it",
+      "wrongFile": "That file belongs to another modpack. Choose the file you imported this one from."
     },
     "stability": {
       "title": "Modpack Stability & Protection",
@@ -829,9 +951,11 @@
       "managedByCreator": "These settings are managed by the modpack creator to ensure stability.",
       "customPaths": {
         "hint": "Only protect paths that won't change during normal gameplay.",
-        "volatileWarn": "This path tends to change just by playing or adjusting in-game settings — it will be flagged as user-modified. Prefer protecting specific subpaths that you know stay unchanged."
+        "volatileWarn": "This path tends to change just by playing or adjusting in-game settings — it will be flagged as user-modified. Prefer protecting specific subpaths that you know stay unchanged.",
+        "blocked": "The launcher ignores this path: the game changes it while playing (or it is not a valid folder inside the instance), so protecting it would block every player."
       }
-    }
+    },
+    "images": "Custom images"
   },
   "publishModpack": {
     "title": "Publish Modpack",
@@ -1300,6 +1424,59 @@
       "title": "Configuration Error",
       "message": "Missing Supabase environment variables. Please create a <1>.env.local</1> file based on <3>.env.example</3>.",
       "retry": "Retry"
+    },
+    "repairFailed": "Repair failed: {{error}}",
+    "reinstallFailed": "Reinstall failed: {{error}}",
+    "actionFailedWithReason": "Could not {{action}}: {{reason}}",
+    "actionVerb": {
+      "install": "install the modpack",
+      "update": "update the modpack",
+      "repair": "repair the modpack",
+      "reinstall": "reinstall the modpack",
+      "launch": "start the game",
+      "stop": "stop the game"
+    },
+    "reason": {
+      "rateLimit": "you reached the download limit. Sign in to LuminaKraft to raise it.",
+      "diskSpace": "there is not enough free disk space.",
+      "permission": "the launcher can't write to its folder. Check your antivirus.",
+      "curseforgeAuth": "CurseForge rejected the authentication.",
+      "curseforgeForbidden": "CurseForge denied access.",
+      "curseforgeApi": "could not connect to CurseForge.",
+      "corruptFile": "a downloaded file is corrupted. Please try again.",
+      "extractFailed": "the modpack could not be extracted (antivirus or full disk?).",
+      "copyFailed": "some modpack files could not be copied (antivirus or full disk?).",
+      "zipNotFound": "the modpack file was not found.",
+      "java": "Java was not found or could not be started.",
+      "network": "internet connection problem.",
+      "download": "a download failed.",
+      "modifiedFile": "Modified or unauthorized file",
+      "corruptDownload": "The modpack download is corrupted. Please try installing again.",
+      "installInProgress": "this modpack is already being installed. Wait for it to finish.",
+      "noDownloadFile": "this modpack has no file available for download yet. Try again later or contact its creator.",
+      "serverOnly": "this is a server, not a modpack. Join it directly from Minecraft.",
+      "modpackDataMissing": "the modpack information could not be loaded. Restart the launcher and try again.",
+      "invalidModpack": "the modpack file is invalid or incomplete. Contact its creator."
+    },
+    "downloadCorrupt": "Corrupted download",
+    "connectionTitle": "Connection error",
+    "connectionHelp": "Could not reach LuminaKraft. Check your internet connection and try again."
+  },
+  "worldBackups": {
+    "title": "World backups",
+    "desc": "Copies made before updates and reinstalls. Restoring keeps your current worlds in a \"saves.before-restore\" folder.",
+    "none": "No backups yet. One is made before the next update or reinstall.",
+    "restore": "Restore",
+    "confirm": "Replace the current worlds with this backup? The current ones are kept in a \"saves.before-restore\" folder inside the instance.",
+    "confirmButton": "Restore backup",
+    "restoring": "Restoring...",
+    "restored": "Worlds restored",
+    "failed": "Your worlds could not be backed up before the update. The update went ahead.",
+    "errors": {
+      "noSpace": "Not enough free disk space to back up your worlds.",
+      "busy": "Close the game and wait for installs to finish first.",
+      "notFound": "That backup no longer exists.",
+      "generic": "Something went wrong with the world backup."
     }
   },
   "knownErrors": {
@@ -1309,6 +1486,9 @@
     "openFolder": "Open Folder",
     "needHelp": "Need more help?",
     "openTicket": "Open a ticket on Discord",
+    "jvmProfileOff": "Back to Off",
+    "jvmProfileOffDone": "Java profile turned off for this modpack",
+    "jvmProfileOffFailed": "Could not change the Java profile. Change it in the modpack options.",
     "eocd": {
       "title": "Corrupted Download",
       "solution": "The downloaded file is corrupted or incomplete.\n\n1. Click 'Retry' to download again\n2. Make sure you have a stable internet connection\n3. If the problem persists, delete the modpack and try again"
@@ -1340,6 +1520,54 @@
     "sha256Mismatch": {
       "title": "Download Verification Failed",
       "solution": "The downloaded file doesn't match the expected hash.\n\n1. Click 'Retry' to download again\n2. Make sure you have a stable internet connection\n3. If the problem persists, your connection may be unstable"
+    }
+  },
+  "integrity": {
+    "title": "Verification Failed",
+    "subtitle": "Your local files do not match the server version.",
+    "subtitleWithModpack": "Integrity problems were found in \"{{modpack}}\".",
+    "repairAction": "Repair",
+    "issue": {
+      "modified": "Modified file: {{path}}",
+      "unauthorized": "File not allowed: {{path}}",
+      "missing": "Missing file: {{path}}",
+      "invalidSignature": "The integrity data is damaged or was edited",
+      "readError": "Some files could not be read (an antivirus may be scanning them). Wait a moment and try again.",
+      "outdated": "Your modpack version does not match the server"
+    }
+  },
+  "richPresence": {
+    "inMenu": "In the menu",
+    "playing": "Playing {{name}}",
+    "getLauncher": "Get the launcher"
+  },
+  "shareLog": {
+    "button": "Share log",
+    "tooltip": "Upload the log to mclo.gs and copy the link for support",
+    "confirmText": "Your log will be uploaded to mclo.gs, a public website. Anyone with the link can see it. Your IP and your computer user name are hidden.",
+    "confirmButton": "Upload and copy link",
+    "uploading": "Uploading…",
+    "copied": "Link copied. Paste it in your Discord ticket.",
+    "linkReady": "Link:",
+    "noLog": "There's no log yet. Open the game once and try again.",
+    "failed": "Couldn't upload the log. Check your connection.",
+    "checking": "Checking the log…",
+    "confirmTextRedacted": "Your log will be uploaded to mclo.gs, a public website. Anyone with the link can see it. Tokens, IP addresses, emails and your computer user name are hidden first.",
+    "hiddenSummary": "Hidden: {{list}}",
+    "nothingHidden": "No tokens, IP addresses or emails were found.",
+    "truncated": "The log is long: only its start and end will be sent.",
+    "preview": "See what will be sent",
+    "hidePreview": "Hide preview",
+    "previewTitle": "Last 300 lines, as they will be sent",
+    "count": {
+      "tokens_one": "{{count}} token",
+      "tokens_other": "{{count}} tokens",
+      "ips_one": "{{count}} IP address",
+      "ips_other": "{{count}} IP addresses",
+      "emails_one": "{{count}} email",
+      "emails_other": "{{count}} emails",
+      "paths_one": "{{count}} user path",
+      "paths_other": "{{count}} user paths"
     }
   }
 }
