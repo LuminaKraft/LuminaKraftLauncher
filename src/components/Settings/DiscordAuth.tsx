@@ -64,7 +64,7 @@ export default function DiscordAuth({
       const success = await authService.linkDiscordAccount();
       if (success) {
         // Show info toast that OAuth was opened in browser
-        toast('Autoriza Discord en tu navegador. El launcher se abrirá automáticamente después.', {
+        toast(t('auth.discordAuthorizeInBrowser'), {
           duration: 5000,
         });
         setShowManualInput(true);

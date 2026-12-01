@@ -94,16 +94,6 @@
       "count": 4
     }
   },
-  "src/components/Settings/MetaStorageSettings.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/components/Settings/ProfileEditor.tsx": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
   "src/components/Settings/SettingsPage.tsx": {
     "no-restricted-syntax": {
       "count": 13

@@ -492,7 +492,9 @@
       "copiedHidden": "Log censurado copiado. Se ha ocultado: {{list}}",
       "copyFailed": "No se pudo copiar el log",
       "noLog": "Ese log del launcher todavía no existe."
-    }
+    },
+    "displayNamePlaceholder": "Nombre visible",
+    "profileImageAlt": "Imagen de perfil"
   },
   "onboarding": {
     "welcome": {
@@ -621,7 +623,8 @@
     "discordUnlinkFailed": "No se pudo desvincular la cuenta de Discord",
     "notLinked": "Sin vincular",
     "unlinkFailed": "No se pudo desvincular la cuenta de {{provider}}",
-    "unlinked": "Cuenta de {{provider}} desvinculada"
+    "unlinked": "Cuenta de {{provider}} desvinculada",
+    "discordAuthorizeInBrowser": "Autoriza Discord en tu navegador. El launcher se abrirá automáticamente después."
   },
   "about": {
     "title": "Acerca de",

@@ -95,7 +95,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ luminaKraftUser, discordA
         {profilePic ? (
           <img
             src={profilePic}
-            alt="Profile"
+            alt={t('settings.profileImageAlt')}
             className="w-16 h-16 rounded-full object-cover border-2 border-lumina-600/50 shadow-lg"
           />
         ) : (
@@ -119,7 +119,8 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ luminaKraftUser, discordA
               onChange={(e) => setTempDisplayName(e.target.value)}
               disabled={isSaving}
               className="flex-1 px-3 py-1 bg-dark-800 border border-lumina-500 rounded focus:outline-none text-white text-sm disabled:opacity-50"
-              placeholder="Display Name"
+              placeholder={t('settings.displayNamePlaceholder')}
+              aria-label={t('settings.displayNamePlaceholder')}
               autoFocus
             />
             <button
@@ -147,7 +148,9 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ luminaKraftUser, discordA
             <button
               onClick={handleStartEdit}
               className="p-1.5 text-gray-500 hover:text-lumina-400 opacity-0 group-hover:opacity-100 transition-opacity"
+              type="button"
               title={t('common.edit')}
+              aria-label={t('common.edit')}
             >
               <Pencil size={14} />
             </button>

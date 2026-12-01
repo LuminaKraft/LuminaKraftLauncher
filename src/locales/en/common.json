@@ -496,7 +496,9 @@
       "copiedHidden": "Censored log copied. Hidden: {{list}}",
       "copyFailed": "Could not copy the log",
       "noLog": "That launcher log doesn't exist yet."
-    }
+    },
+    "displayNamePlaceholder": "Display name",
+    "profileImageAlt": "Profile picture"
   },
   "onboarding": {
     "welcome": {
@@ -620,7 +622,8 @@
     "signOutFailed": "Could not sign out",
     "notLinked": "Not linked",
     "unlinkFailed": "Could not unlink your {{provider}} account",
-    "unlinked": "{{provider}} account unlinked"
+    "unlinked": "{{provider}} account unlinked",
+    "discordAuthorizeInBrowser": "Authorize Discord in your browser. The launcher will open again automatically afterwards."
   },
   "about": {
     "title": "About",

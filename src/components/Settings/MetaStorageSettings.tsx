@@ -45,7 +45,7 @@ const MetaStorageSettings: React.FC = () => {
   }, []);
 
   if (!storageInfo) {
-    return <div className="animate-pulse">Loading...</div>;
+    return <div className="animate-pulse">{t('common.loading')}</div>;
   }
 
   return (
