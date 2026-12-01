@@ -403,7 +403,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
         {isLocalModpack && (
           <div className="mb-6">
             <label className="block text-dark-300 text-sm font-medium mb-3">
-              {t('profileOptions.images', 'Imágenes personalizadas')}
+              {t('profileOptions.images')}
             </label>
             <div className="flex items-center gap-4">
               {/* Logo */}

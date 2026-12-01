@@ -1133,7 +1133,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
                   modpackId,
                   issues: [t('errors.reason.corruptDownload')],
                   modpackName,
-                  title: t('errors.downloadCorrupt', 'Descarga Corrupta')
+                  title: t('errors.downloadCorrupt')
                 });
                 // Reset state to not_installed so user can retry cleanly
                 dispatch({

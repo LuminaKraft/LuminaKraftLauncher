@@ -267,14 +267,14 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
     if (!step) return '';
 
     const stepMappings: { [key: string]: string } = {
-      'downloading_manifest': t('modpacks.steps.downloadingManifest'),
-      'processing_manifest': t('modpacks.steps.processingManifest'),
-      'downloading_mods': t('modpacks.steps.downloadingMods'),
-      'downloading_overrides': t('modpacks.steps.downloadingOverrides'),
-      'extracting_overrides': t('modpacks.steps.extractingOverrides'),
-      'installing_modloader': t('modpacks.steps.installingModloader'),
-      'finalizing': t('modpacks.steps.finalizing'),
-      'complete': t('modpacks.steps.complete')
+      'downloading_manifest': t('progress.downloadingManifest'),
+      'processing_manifest': t('progress.readingManifest'),
+      'downloading_mods': t('progress.preparingModDownloads'),
+      'downloading_overrides': t('progress.downloadingOverrides'),
+      'extracting_overrides': t('progress.extractingOverrides'),
+      'installing_modloader': t('progress.installingModLoader'),
+      'finalizing': t('progress.finalizing'),
+      'complete': t('progress.complete')
     };
 
     return stepMappings[step] || step;

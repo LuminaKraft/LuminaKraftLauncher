@@ -19,7 +19,7 @@ const ScreenshotsSection: React.FC<ScreenshotsSectionProps> = ({ images = [], mo
           animation: `fadeInUp 0.15s ease-out 0.05s backwards`
         })}
       >
-        {t('modpacks.screenshots.noScreenshots')}
+        {t('modpacks.noScreenshots')}
       </div>
     );
   }

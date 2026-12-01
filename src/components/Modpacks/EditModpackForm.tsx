@@ -485,7 +485,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
       return updatedFile;
     } catch (error) {
       console.error('[ZIP] Failed to create updated ZIP, using original:', error);
-      toast.error(t('publishModpack.messages.failedCreateZip'));
+      toast.error(t('errors.failedCreateZip'));
       return zipFile!;
     }
   };

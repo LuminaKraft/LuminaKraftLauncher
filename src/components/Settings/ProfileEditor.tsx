@@ -147,7 +147,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ luminaKraftUser, discordA
             <button
               onClick={handleStartEdit}
               className="p-1.5 text-gray-500 hover:text-lumina-400 opacity-0 group-hover:opacity-100 transition-opacity"
-              title={t('settings.edit')}
+              title={t('common.edit')}
             >
               <Pencil size={14} />
             </button>

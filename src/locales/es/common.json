@@ -39,7 +39,9 @@
   },
   "sidebar": {
     "expand": "Expandir barra lateral",
-    "collapse": "Contraer barra lateral"
+    "collapse": "Contraer barra lateral",
+    "pin": "Fijar barra lateral",
+    "unpin": "Soltar barra lateral"
   },
   "status": {
     "offlineMode": "Modo sin conexión"
@@ -201,7 +203,9 @@
     },
     "retryInstall": "Reintentar instalación",
     "cancelInstall": "Cancelar",
-    "installCancelled": "Instalación cancelada"
+    "installCancelled": "Instalación cancelada",
+    "updateFailed": "No se pudo actualizar el modpack: {{error}}",
+    "noScreenshots": "Este modpack no tiene capturas"
   },
   "progress": {
     "backingUpWorlds": "Haciendo copia de tus mundos...",
@@ -300,7 +304,11 @@
     "downloadingFiles": "Descargando archivos...",
     "allFilesReady": "Todos los archivos listos",
     "downloadComplete": "Descarga completada",
-    "installingModLoader": "Instalando mod loader..."
+    "installingModLoader": "Instalando mod loader...",
+    "downloadingManifest": "Descargando información del modpack...",
+    "downloadingOverrides": "Descargando archivos del modpack...",
+    "extractingOverrides": "Copiando archivos del modpack...",
+    "complete": "Instalación completada"
   },
   "settings": {
     "dataLocation": {
@@ -602,7 +610,14 @@
     "noMinecraftProfile": "Esta cuenta de Microsoft no tiene Minecraft Java. Si lo tienes por Game Pass, abre una vez el launcher oficial de Minecraft para crear tu perfil y vuelve a intentarlo.",
     "noXboxAccount": "Esta cuenta de Microsoft no tiene perfil de Xbox. Entra en xbox.com con ella para crearlo y vuelve a intentarlo.",
     "childAccount": "Esta cuenta es de un menor y necesita permiso del adulto de la familia en Microsoft para jugar.",
-    "authNetwork": "No se pudo conectar con Microsoft. Revisa tu conexión a internet e inténtalo de nuevo."
+    "authNetwork": "No se pudo conectar con Microsoft. Revisa tu conexión a internet e inténtalo de nuevo.",
+    "confirmSignOutMicrosoft": "¿Seguro que quieres cerrar la sesión? Se quitarán los datos de tu cuenta de Microsoft.",
+    "signOutFailed": "No se pudo cerrar la sesión",
+    "signInMicrosoft": "Iniciar sesión con Microsoft",
+    "authenticated": "Sesión iniciada con Microsoft",
+    "confirmUnlinkDiscord": "¿Seguro que quieres desvincular tu cuenta de Discord? No podrás publicar modpacks hasta que la vuelvas a vincular.",
+    "discordUnlinked": "Cuenta de Discord desvinculada",
+    "discordUnlinkFailed": "No se pudo desvincular la cuenta de Discord"
   },
   "about": {
     "title": "Acerca de",
@@ -704,7 +719,8 @@
     "cleanup": "Limpiar Caché",
     "cleanupSuccess": "Se limpiaron {{count}} elementos",
     "cleanupDescription": "Eliminar archivos en caché que ya no se utilizan",
-    "cacheSize": "Tamaño de la caché"
+    "cacheSize": "Tamaño de la caché",
+    "loadFailed": "No se pudo leer el espacio usado"
   },
   "launcher": {
     "launchFailed": "Error al iniciar: {{error}}",
@@ -817,7 +833,14 @@
       "joinServer": {
         "title": "Únete a Nuestro Servidor de Discord",
         "description": "Necesitas ser miembro del servidor de Discord de LuminaKraft para publicar modpacks. ¡Únete a nuestra comunidad para comenzar!",
-        "button": "Unirse al Servidor"
+        "button": "Unirse al Servidor",
+        "descriptionCta": "¡Únete a nuestra comunidad para poder publicar modpacks!",
+        "refreshButton": "Ya me he unido: comprobar de nuevo"
+      },
+      "communityComingSoon": {
+        "title": "La publicación de la comunidad llega pronto",
+        "description": "La publicación de modpacks de la comunidad está desactivada mientras terminamos la función.",
+        "descriptionPartners": "Por ahora solo los <strong>Partners</strong> y los <strong>Admins</strong> pueden publicar modpacks. ¡Atento a las novedades!"
       }
     },
     "communityComingSoon": {
@@ -925,7 +948,8 @@
         "volatileWarn": "Esta ruta suele cambiar simplemente jugando o ajustando opciones in-game — se detectará como modificada por el usuario. Prefiere proteger subrutas concretas que sepas que no cambian.",
         "blocked": "El launcher ignora esta ruta: el juego la cambia al jugar (o no es una carpeta válida de la instancia), así que protegerla bloquearía a todos los jugadores."
       }
-    }
+    },
+    "images": "Imágenes personalizadas"
   },
   "publishModpack": {
     "title": "Publicar Modpack",
@@ -1429,7 +1453,8 @@
       "serverOnly": "esto es un servidor, no un modpack. Entra directamente desde Minecraft.",
       "modpackDataMissing": "no se pudo cargar la información del modpack. Reinicia el launcher y vuelve a intentarlo.",
       "invalidModpack": "el archivo del modpack no es válido o está incompleto. Contacta con su creador."
-    }
+    },
+    "downloadCorrupt": "Descarga dañada"
   },
   "worldBackups": {
     "title": "Copias de mundos",

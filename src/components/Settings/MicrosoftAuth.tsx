@@ -81,10 +81,7 @@ export default function MicrosoftAuth({
 
   const handleSignOut = async () => {
     // Confirm with user before signing out
-    const confirmSignOut = window.confirm(
-      t('auth.confirmSignOutMicrosoft') ||
-      'Are you sure you want to sign out? Your Microsoft account data will be removed.'
-    );
+    const confirmSignOut = window.confirm(t('auth.confirmSignOutMicrosoft'));
 
     if (!confirmSignOut) {
       return;
@@ -96,7 +93,7 @@ export default function MicrosoftAuth({
       onAuthClear();
     } catch (error) {
       console.error('Error signing out:', error);
-      onError(t('auth.signOutFailed') || 'Failed to sign out');
+      onError(t('auth.signOutFailed'));
     }
   };
 

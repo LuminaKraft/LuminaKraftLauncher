@@ -43,7 +43,9 @@
   },
   "sidebar": {
     "expand": "Expand sidebar",
-    "collapse": "Collapse sidebar"
+    "collapse": "Collapse sidebar",
+    "pin": "Pin sidebar",
+    "unpin": "Unpin sidebar"
   },
   "status": {
     "offlineMode": "Offline Mode"
@@ -206,7 +208,8 @@
     },
     "retryInstall": "Retry installation",
     "cancelInstall": "Cancel",
-    "installCancelled": "Installation cancelled"
+    "installCancelled": "Installation cancelled",
+    "updateFailed": "Could not update the modpack: {{error}}"
   },
   "progress": {
     "backingUpWorlds": "Backing up your worlds...",
@@ -305,7 +308,11 @@
     "downloadingFiles": "Downloading files...",
     "allFilesReady": "All files ready",
     "downloadComplete": "Download complete",
-    "installingModLoader": "Installing mod loader..."
+    "installingModLoader": "Installing mod loader...",
+    "downloadingManifest": "Downloading modpack information...",
+    "downloadingOverrides": "Downloading modpack files...",
+    "extractingOverrides": "Copying modpack files...",
+    "complete": "Installation complete"
   },
   "settings": {
     "dataLocation": {
@@ -607,7 +614,9 @@
     "noMinecraftProfile": "This Microsoft account doesn't have Minecraft Java. If you have it through Game Pass, open the official Minecraft launcher once to create your profile and try again.",
     "noXboxAccount": "This Microsoft account has no Xbox profile. Sign in at xbox.com once to create it and try again.",
     "childAccount": "This is a child account and needs permission from the family adult in Microsoft to play.",
-    "authNetwork": "Could not reach Microsoft. Check your internet connection and try again."
+    "authNetwork": "Could not reach Microsoft. Check your internet connection and try again.",
+    "confirmSignOutMicrosoft": "Are you sure you want to sign out? Your Microsoft account data will be removed.",
+    "signOutFailed": "Could not sign out"
   },
   "about": {
     "title": "About",
@@ -713,7 +722,8 @@
     "cleanupDescription": "Remove unused cached files to free up disk space.",
     "cleanupConfirm": "Are you sure you want to cleanup the cache? This will remove cached files.",
     "cleanupSuccess": "Cache cleanup completed successfully.",
-    "cleaningProgress": "Cleaning..."
+    "cleaningProgress": "Cleaning...",
+    "loadFailed": "Could not read storage usage"
   },
   "common": {
     "showMore": "Show More",
@@ -929,7 +939,8 @@
         "volatileWarn": "This path tends to change just by playing or adjusting in-game settings — it will be flagged as user-modified. Prefer protecting specific subpaths that you know stay unchanged.",
         "blocked": "The launcher ignores this path: the game changes it while playing (or it is not a valid folder inside the instance), so protecting it would block every player."
       }
-    }
+    },
+    "images": "Custom images"
   },
   "publishModpack": {
     "title": "Publish Modpack",
@@ -1431,7 +1442,8 @@
       "serverOnly": "this is a server, not a modpack. Join it directly from Minecraft.",
       "modpackDataMissing": "the modpack information could not be loaded. Restart the launcher and try again.",
       "invalidModpack": "the modpack file is invalid or incomplete. Contact its creator."
-    }
+    },
+    "downloadCorrupt": "Corrupted download"
   },
   "worldBackups": {
     "title": "World backups",

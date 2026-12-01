@@ -28,7 +28,7 @@ const MetaStorageSettings: React.FC = () => {
       // No explicit Java detection; Lyceris downloads runtimes on demand.
     } catch (error) {
       console.error('Failed to load meta storage info:', error);
-      toast.error(t('errors.failedToLoadStorageInfo'));
+      toast.error(t('metaStorage.loadFailed'));
     }
   };
 
