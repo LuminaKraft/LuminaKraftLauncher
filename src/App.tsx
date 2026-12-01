@@ -24,6 +24,8 @@ import { Toaster } from 'react-hot-toast';
 import { useTranslation, Trans } from 'react-i18next';
 import { UsernameRequiredDialog } from './components/UsernameRequiredDialog';
 import { LoadingModal } from './components/Common/LoadingModal';
+import { Modal } from './components/Common/Modal';
+import { Button } from './components/Common/Button';
 import { SetupWizard } from './components/Onboarding/SetupWizard';
 import { OfflineBanner } from './components/Common/OfflineBanner';
 
@@ -384,50 +386,28 @@ function AppContent() {
       )}
 
       {/* Restart Modal */}
-      {showRestartModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="relative w-full max-w-md bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl p-8">
-            <div className="flex flex-col items-center gap-4">
-              <div className="p-3 rounded-xl bg-green-500/10 border border-green-500/20">
-                <RefreshCw className="w-6 h-6 text-green-400" />
-              </div>
-              <h2 className="text-xl font-semibold text-white text-center">
-                {t('update.updateReady')}
-              </h2>
-              <p className="text-gray-400 text-center text-sm">
-                {t('update.restartToApply')}
-              </p>
-              <div className="flex gap-3 w-full mt-2">
-                <button
-                  onClick={() => setShowRestartModal(false)}
-                  className="flex-1 px-4 py-2.5 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-xl font-medium transition-colors"
-                >
-                  {t('update.restartLater')}
-                </button>
-                <button
-                  onClick={handleManualRestart}
-                  disabled={isRestarting}
-                  className="flex-1 px-4 py-2.5 bg-green-600 hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-medium transition-colors flex items-center justify-center gap-2"
-                >
-                  {isRestarting ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      {t('update.restarting')}
-                    </>
-                  ) : (
-                    <>
-                      <RefreshCw className="w-4 h-4" />
-                      {t('update.restartNow')}
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <Modal
+        open={showRestartModal}
+        onClose={() => setShowRestartModal(false)}
+        dismiss="none"
+        title={t('update.updateReady')}
+        size="sm"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setShowRestartModal(false)}>
+              {t('update.restartLater')}
+            </Button>
+            <Button type="button" icon={RefreshCw} onClick={handleManualRestart} loading={isRestarting}>
+              {isRestarting ? t('update.restarting') : t('update.restartNow')}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm">
+          {t('update.restartToApply')}
+        </p>
+      </Modal>
 
-      {/* Update Dialog */}
       {showUpdateDialog && updateInfo && (
         <UpdateDialog
           updateInfo={updateInfo}
