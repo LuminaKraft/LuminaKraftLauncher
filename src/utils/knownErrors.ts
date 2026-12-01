@@ -211,6 +211,41 @@ const LOCAL_FALLBACK: KnownError[] = [
     }
 ];
 
+const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+const isTexts = (v: unknown): boolean =>
+    typeof v === 'object' && v !== null && isText((v as { title?: unknown }).title) && isText((v as { solution?: unknown }).solution);
+
+/**
+ * Every installed launcher reads known-errors.json from main, so one bad entry there
+ * (no `patterns`, a missing translation) used to throw inside the error handler of
+ * every player. Entries that don't have the full shape are dropped.
+ */
+export function isValidKnownError(e: unknown): e is KnownError {
+    if (typeof e !== 'object' || e === null) return false;
+    const k = e as Partial<KnownError>;
+    return isText(k.id)
+        && Array.isArray(k.patterns) && k.patterns.length > 0 && k.patterns.every(isText)
+        && typeof k.canRetry === 'boolean'
+        && typeof k.isAutoRetryable === 'boolean'
+        && isTexts(k.en) && isTexts(k.es);
+}
+
+/** Entries only this build knows how to raise: the remote copy never overrides them */
+const LOCAL_ONLY_PREFIXES = ['crash_', 'preflight_'];
+
+/**
+ * Remote entries plus the local ones the remote copy lacks. Local `crash_*` and
+ * `preflight_*` come first so a broad remote pattern can't hide them.
+ */
+export function mergeKnownErrors(remote: unknown, local: KnownError[]): KnownError[] {
+    const valid = Array.isArray(remote) ? remote.filter(isValidKnownError) : [];
+    const pinned = local.filter(e => LOCAL_ONLY_PREFIXES.some(p => e.id.startsWith(p)));
+    const pinnedIds = new Set(pinned.map(e => e.id));
+    const fromRemote = valid.filter(e => !pinnedIds.has(e.id));
+    const remoteIds = new Set(fromRemote.map(e => e.id));
+    return [...pinned, ...fromRemote, ...local.filter(e => !pinnedIds.has(e.id) && !remoteIds.has(e.id))];
+}
+
 /**
  * Fetch known errors from remote JSON using Tauri HTTP (bypasses CORS)
  */
@@ -228,11 +263,10 @@ async function fetchRemoteErrors(): Promise<KnownError[]> {
             throw new Error(`HTTP ${response.status}`);
         }
 
-        const data: KnownErrorsData = await response.json();
-        console.log(`✅ Loaded ${data.errors.length} known errors from remote (v${data.version})`);
-        // Keep local entries the remote copy doesn't have yet (the remote JSON lags behind releases)
-        const remoteIds = new Set(data.errors.map(e => e.id));
-        return [...data.errors, ...LOCAL_FALLBACK.filter(e => !remoteIds.has(e.id))];
+        const data = await response.json() as Partial<KnownErrorsData>;
+        const merged = mergeKnownErrors(data?.errors, LOCAL_FALLBACK);
+        console.log(`✅ Loaded known errors from remote (v${data?.version}), ${merged.length} in use`);
+        return merged;
     } catch (error) {
         console.warn('⚠️ Failed to fetch remote known errors, using local fallback:', error);
         return LOCAL_FALLBACK;
@@ -268,7 +302,7 @@ export async function matchKnownErrorAsync(errorMessage: string): Promise<KnownE
     const lowerMessage = errorMessage.toLowerCase();
 
     for (const knownError of errors) {
-        for (const pattern of knownError.patterns) {
+        for (const pattern of knownError.patterns ?? []) {
             try {
                 const regex = new RegExp(pattern, 'i');
                 if (regex.test(lowerMessage)) {
@@ -297,7 +331,7 @@ export function matchKnownError(errorMessage: string): KnownError | null {
     const lowerMessage = errorMessage.toLowerCase();
 
     for (const knownError of errors) {
-        for (const pattern of knownError.patterns) {
+        for (const pattern of knownError.patterns ?? []) {
             try {
                 const regex = new RegExp(pattern, 'i');
                 if (regex.test(lowerMessage)) {

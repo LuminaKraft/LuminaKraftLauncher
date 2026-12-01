@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { matchKnownError, matchImportError } from '../knownErrors';
+import { matchKnownError, matchImportError, mergeKnownErrors, isValidKnownError, type KnownError } from '../knownErrors';
 
 describe('matchKnownError', () => {
   it('returns null for empty input', () => {
@@ -90,5 +90,46 @@ describe('matchImportError', () => {
 
   it('is never returned for install errors', () => {
     expect(matchKnownError('End of data reached. Corrupted zip ?')?.id).not.toBe('import_zip_corrupt');
+  });
+});
+
+describe('mergeKnownErrors (remote known-errors.json)', () => {
+  const entry = (id: string, patterns: string[]): KnownError => ({
+    id, patterns, canRetry: false, isAutoRetryable: false,
+    en: { title: 'T', solution: 'S' }, es: { title: 'T', solution: 'S' },
+  });
+
+  it('drops remote entries without the full shape instead of breaking the matcher', () => {
+    const merged = mergeKnownErrors(
+      [{ id: 'broken' }, { ...entry('no_es', ['x']), es: undefined }, entry('good', ['good pattern'])],
+      [entry('local', ['local pattern'])],
+    );
+    expect(merged.map(e => e.id)).toEqual(['good', 'local']);
+  });
+
+  it('falls back to the local list when errors is not an array', () => {
+    expect(mergeKnownErrors(null, [entry('local', ['x'])]).map(e => e.id)).toEqual(['local']);
+  });
+
+  it('keeps local crash_ and preflight_ entries first and never replaced', () => {
+    const merged = mergeKnownErrors(
+      [entry('anything', ['.*']), entry('crash_out_of_memory', ['remote'])],
+      [entry('crash_out_of_memory', ['local']), entry('eocd', ['eocd'])],
+    );
+    expect(merged[0]).toMatchObject({ id: 'crash_out_of_memory', patterns: ['local'] });
+    expect(merged.map(e => e.id)).toEqual(['crash_out_of_memory', 'anything', 'eocd']);
+  });
+
+  it('accepts a full entry', () => {
+    expect(isValidKnownError(entry('ok', ['p']))).toBe(true);
+    expect(isValidKnownError({ ...entry('ok', ['p']), patterns: [] })).toBe(false);
+  });
+});
+
+describe('known-errors.json in the repo', () => {
+  it('only has entries every launcher accepts', async () => {
+    const data = (await import('../../../known-errors.json')).default as { errors: unknown[] };
+    const invalid = data.errors.filter(e => !isValidKnownError(e)).map(e => (e as { id?: string }).id);
+    expect(invalid).toEqual([]);
   });
 });
