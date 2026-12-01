@@ -6,7 +6,7 @@
 //! - Integrity checking before launching official/partner modpacks
 
 use anyhow::{Result, anyhow};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::collections::{HashMap, HashSet};
 use sha2::{Sha256, Digest};
 use hmac::{Hmac, Mac};
@@ -146,7 +146,7 @@ pub fn sanitize_protected_paths(paths: &Option<Vec<String>>) -> Vec<String> {
 }
 
 /// Calculate hashes for all managed directories in an instance (Parallelized)
-pub fn calculate_instance_hashes(instance_dir: &PathBuf, custom_protected_paths: &Option<Vec<String>>) -> Result<HashMap<String, String>> {
+pub fn calculate_instance_hashes(instance_dir: &Path, custom_protected_paths: &Option<Vec<String>>) -> Result<HashMap<String, String>> {
     use rayon::prelude::*;
 
     let mut dir_list = Vec::new();
@@ -243,7 +243,7 @@ pub fn verify_signature(hashes: &HashMap<String, String>, signature: &str) -> bo
 
 /// Create integrity data for an instance by scanning only managed files (Parallelized)
 pub fn create_integrity_data_from_list(
-    instance_dir: &PathBuf, 
+    instance_dir: &Path, 
     managed_files: &HashSet<String>,
     zip_sha256: Option<String>
 ) -> Result<IntegrityData> {
@@ -278,7 +278,7 @@ pub fn create_integrity_data_from_list(
 
 /// Create integrity data for an instance (Legacy - scans disk)
 pub fn create_integrity_data(
-    instance_dir: &PathBuf,
+    instance_dir: &Path,
     zip_sha256: Option<String>,
 ) -> Result<IntegrityData> {
     let file_hashes = calculate_instance_hashes(instance_dir, &None)?;
@@ -295,7 +295,7 @@ pub fn create_integrity_data(
 /// Verify integrity of an instance
 /// allow_custom_mods/resourcepacks: If true, don't report extra files as unauthorized
 pub fn verify_integrity(
-    instance_dir: &PathBuf,
+    instance_dir: &Path,
     integrity_data: &IntegrityData,
     allow_custom_mods: bool,
     allow_custom_resourcepacks: bool,
