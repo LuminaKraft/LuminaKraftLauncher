@@ -61,6 +61,16 @@ describe('getModpackStatus for an imported modpack', () => {
   });
 });
 
+describe('fetchModpackDetails for an imported modpack', () => {
+  it('does not ask Supabase for an id that is not a catalog UUID', async () => {
+    const { supabase } = await import('../supabaseClient');
+    const fromSpy = vi.spyOn(supabase, 'from');
+    const svc = await service();
+    await expect(svc.fetchModpackDetails('Fabulously_Optimized')).resolves.toBeNull();
+    expect(fromSpy).not.toHaveBeenCalled();
+  });
+});
+
 describe('reinstallImportedModpack', () => {
   it('does nothing when the player closes the file picker', async () => {
     openMock.mockResolvedValue(null);

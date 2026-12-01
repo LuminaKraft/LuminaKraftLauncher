@@ -525,6 +525,11 @@ class LauncherService {
    * @param modpackId string
    */
   async fetchModpackDetails(modpackId: string): Promise<any> {
+    // Catalog ids are UUIDs; a modpack imported from a file has none, so asking
+    // Supabase only logs "Error fetching modpack" every time its page opens
+    if (!this.isValidUUID(modpackId)) {
+      return null;
+    }
     const lang = this.userSettings.language || 'en';
     const cacheKey = `modpack_details_${modpackId}_${lang}`;
     const cached = this.cache.get(cacheKey);
