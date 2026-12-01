@@ -61,7 +61,7 @@
   },
   "src/components/Modpacks/IntegrityErrorModal.tsx": {
     "no-restricted-syntax": {
-      "count": 5
+      "count": 4
     }
   },
   "src/components/Modpacks/ModpackCard.tsx": {
