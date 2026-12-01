@@ -57,8 +57,29 @@ mod proxy_url_tests {
     }
 }
 
+/// Mod info already received, by batch number. Kept across calls so that retrying after a
+/// network failure only asks for the batches that are still missing.
+pub type BatchCache = std::collections::BTreeMap<usize, Vec<ModFileInfo>>;
+
 /// Fetch mod file information in batches from CurseForge API
 pub async fn fetch_mod_files_batch<P>(file_ids: &[i64], auth_token: Option<&str>, anon_key: &str, on_progress: P) -> Result<Vec<ModFileInfo>> 
+where P: Fn(usize, usize) + Send + Sync
+{
+    let mut cache = BatchCache::new();
+    fetch_mod_files_batch_cached(&proxy_base_url(), file_ids, auth_token, anon_key, &mut cache, on_progress).await
+}
+
+/// Same as `fetch_mod_files_batch`, but batches already in `cache` are not requested again and
+/// every batch that succeeds is stored there, even if a later one fails. Without this, each
+/// "waiting for the network" round started over from batch 1.
+async fn fetch_mod_files_batch_cached<P>(
+    proxy_url: &str,
+    file_ids: &[i64],
+    auth_token: Option<&str>,
+    anon_key: &str,
+    cache: &mut BatchCache,
+    on_progress: P,
+) -> Result<Vec<ModFileInfo>>
 where P: Fn(usize, usize) + Send + Sync
 {
     let client = Client::builder()
@@ -71,16 +92,20 @@ where P: Fn(usize, usize) + Send + Sync
         .build()?;
     
     // Use Supabase Edge Function for CurseForge proxy
-    let proxy_base_url = proxy_base_url();
-    let proxy_base_url = proxy_base_url.as_str();
+    let proxy_base_url = proxy_url;
     const BATCH_SIZE: usize = 50;
-    let mut all_file_infos = Vec::new();
     let mut last_error = None;
     
     let total_batches = file_ids.len().div_ceil(BATCH_SIZE);
     
     for (batch_idx, chunk) in file_ids.chunks(BATCH_SIZE).enumerate() {
         let current_batch = batch_idx + 1;
+
+        // Received on an earlier round
+        if cache.contains_key(&batch_idx) {
+            on_progress(current_batch, total_batches);
+            continue;
+        }
         
         // Wrap request in Edge Function format
         let edge_request = EdgeFunctionRequest {
@@ -190,7 +215,7 @@ where P: Fn(usize, usize) + Send + Sync
                 Ok(response_text) => {
                     match serde_json::from_str::<ApiResponse<Vec<ModFileInfo>>>(&response_text) {
                         Ok(api_response) => {
-                            all_file_infos.extend(api_response.data);
+                            cache.insert(batch_idx, api_response.data);
                         },
                         Err(e) => {
                             last_error = Some(anyhow::anyhow!("Failed to parse CurseForge API response: {}", e));
@@ -211,6 +236,8 @@ where P: Fn(usize, usize) + Send + Sync
         }
     }
     
+    let all_file_infos: Vec<ModFileInfo> = cache.values().flatten().cloned().collect();
+
     // Check if we got any successful responses
     if all_file_infos.is_empty() && !file_ids.is_empty() {
         // No file info retrieved and we expected some - this is an error
@@ -322,8 +349,10 @@ where
     } else {
         // Bounded wait for the network when fetching mod info (~100s)
         let mut network_waits: u32 = 0;
+        let mut cache = BatchCache::new();
+        let proxy_url = proxy_base_url();
         loop {
-            match fetch_mod_files_batch(&file_ids, auth_token, anon_key, |current, total| {
+            match fetch_mod_files_batch_cached(&proxy_url, &file_ids, auth_token, anon_key, &mut cache, |current, total| {
                 let percent = start_percentage + (current as f32 / total as f32) * 5.0;
                 emit_progress(
                     format!("progress.fetchingModInfoBatch|{}|{}", current, total),
@@ -595,8 +624,10 @@ where
     
     // Bounded wait for the network when fetching filenames (~100s)
     let mut network_waits: u32 = 0;
+    let mut cache = BatchCache::new();
+    let proxy_url = proxy_base_url();
     let all_file_infos = loop {
-        match fetch_mod_files_batch(&file_ids, auth_token, anon_key, |current, total| {
+        match fetch_mod_files_batch_cached(&proxy_url, &file_ids, auth_token, anon_key, &mut cache, |current, total| {
             let percent = start_percentage + (current as f32 / total as f32) * 5.0;
             emit_progress(
                 format!("progress.fetchingModInfoBatch|{}|{}", current, total),
@@ -650,6 +681,56 @@ where
     ).await?;
     
     Ok((failed_mods, expected_filenames))
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+    use crate::utils::test_server::{spawn, Response};
+
+    /// A proxy answer with one mod per requested file id
+    fn answer_for(body: &[u8]) -> Response {
+        let json: serde_json::Value = serde_json::from_slice(body).unwrap();
+        let ids = json["body"]["fileIds"].as_array().unwrap();
+        let data: Vec<serde_json::Value> = ids
+            .iter()
+            .map(|id| serde_json::json!({ "id": id, "fileName": format!("mod-{}.jar", id) }))
+            .collect();
+        Response::Ok(serde_json::to_vec(&serde_json::json!({ "data": data })).unwrap())
+    }
+
+    fn first_id(body: &[u8]) -> i64 {
+        let json: serde_json::Value = serde_json::from_slice(body).unwrap();
+        json["body"]["fileIds"][0].as_i64().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_retry_only_asks_for_the_batches_that_are_missing() {
+        // 120 mods = batches of 50, 50 and 20. The second batch is refused the first time
+        // (401 is not retried inside the call, so it fails the round quickly).
+        let ids: Vec<i64> = (1..=120).collect();
+        let server = spawn(|req| {
+            if first_id(&req.body) == 51 && req.index == 1 {
+                Response::Status { code: 401, retry_after: None }
+            } else {
+                answer_for(&req.body)
+            }
+        })
+        .await;
+        let mut cache = BatchCache::new();
+        let url = server.url("/proxy");
+
+        let first = fetch_mod_files_batch_cached(&url, &ids, None, "key", &mut cache, |_, _| {}).await;
+        assert!(first.is_err(), "a failed batch must still fail the round");
+        assert_eq!(server.requests(), 3, "round one asks for all three batches");
+
+        let second = fetch_mod_files_batch_cached(&url, &ids, None, "key", &mut cache, |_, _| {}).await.unwrap();
+
+        assert_eq!(server.requests(), 4, "round two asks only for the missing batch (it used to ask for all three again)");
+        assert_eq!(second.len(), 120);
+        let order: Vec<i64> = second.iter().map(|m| m.id).collect();
+        assert_eq!(order, ids, "mods stay in manifest order");
+    }
 }
 
 #[cfg(test)]
