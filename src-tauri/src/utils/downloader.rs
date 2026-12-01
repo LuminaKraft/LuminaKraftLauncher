@@ -19,6 +19,35 @@ fn backoff(attempt: u32) -> Duration {
     BACKOFF_BASE.saturating_mul(1u32 << attempt.min(5)).min(MAX_BACKOFF)
 }
 
+/// `backoff` spread by ±25 % (`unit` is 0.0..=1.0). The spread is applied after the cap, so
+/// the longest wait is 1.25 × MAX_BACKOFF.
+pub(crate) fn backoff_with(attempt: u32, unit: f32) -> Duration {
+    backoff(attempt).mul_f32(0.75 + 0.5 * unit.clamp(0.0, 1.0))
+}
+
+/// A pseudo-random number in 0.0..1.0. Not for security: only to keep parallel retries from
+/// all landing on the same instant. The counter makes two calls in the same clock tick differ
+/// (Windows' clock is coarse).
+fn random_unit() -> f32 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let mut x = nanos ^ COUNTER.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed);
+    // splitmix64
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    (x >> 40) as f32 / (1u64 << 24) as f32
+}
+
+/// Wait before retry number `attempt` (0-based): exponential, capped and jittered
+pub(crate) fn jittered_backoff(attempt: u32) -> Duration {
+    backoff_with(attempt, random_unit())
+}
+
 /// `<file>.part`: where a download is written until it is complete
 pub fn part_path_for(output_path: &Path) -> PathBuf {
     let mut name = output_path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
@@ -190,7 +219,8 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path) -
             Failure::Http(status, _) => format!("HTTP {}", status),
             Failure::Network(msg) | Failure::Disk(msg) => msg.clone(),
         };
-        let wait = wait.unwrap_or_else(|| backoff(attempt - 1));
+        // A server's own Retry-After is obeyed as given; only our guessed waits get jitter
+        let wait = wait.unwrap_or_else(|| jittered_backoff(attempt - 1));
         println!("⚠️ Download of {} failed ({}), retrying in {:?} (attempt {}/{})",
             output.display(), reason, wait, attempt, MAX_RETRIES);
         tokio::time::sleep(wait).await;
@@ -465,5 +495,26 @@ mod tests {
     fn waits_grow_and_are_capped() {
         assert!(backoff(1) > backoff(0));
         assert!(backoff(10) <= MAX_BACKOFF);
+    }
+
+    #[test]
+    fn jitter_stays_within_25_percent_of_the_base() {
+        for attempt in 0..8 {
+            let base = backoff(attempt);
+            assert_eq!(backoff_with(attempt, 0.0), base.mul_f32(0.75));
+            assert_eq!(backoff_with(attempt, 1.0), base.mul_f32(1.25));
+            let mid = backoff_with(attempt, 0.5);
+            assert!(mid >= base.mul_f32(0.99) && mid <= base.mul_f32(1.01), "{:?} vs {:?}", mid, base);
+        }
+        assert!(backoff_with(10, 1.0) <= MAX_BACKOFF.mul_f32(1.25));
+    }
+
+    #[test]
+    fn real_waits_differ_between_calls() {
+        let base = backoff(3);
+        let waits: Vec<Duration> = (0..30).map(|_| jittered_backoff(3)).collect();
+        assert!(waits.iter().all(|w| *w >= base.mul_f32(0.75) && *w <= base.mul_f32(1.25)));
+        let distinct: std::collections::HashSet<_> = waits.iter().collect();
+        assert!(distinct.len() > 1, "ten parallel downloads must not all retry at the same instant");
     }
 }

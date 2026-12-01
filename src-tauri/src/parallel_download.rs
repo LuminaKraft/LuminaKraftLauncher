@@ -481,8 +481,9 @@ where
                         Ok(bytes) => break bytes,
                         Err(e) if attempt < MAX_FILE_ATTEMPTS => {
                             println!("⚠️ {} (attempt {}/{}), retrying...", e, attempt, MAX_FILE_ATTEMPTS);
-                            // 2 s, 4 s, 8 s... (capped): gives a struggling server time to recover
-                            tokio::time::sleep(std::time::Duration::from_secs((1u64 << attempt.min(5)).min(30))).await;
+                            // 2 s, 4 s, 8 s... (capped, ±25 %): gives a struggling server time to
+                            // recover without every failed download retrying at the same instant
+                            tokio::time::sleep(crate::utils::downloader::jittered_backoff(attempt - 1)).await;
                         }
                         Err(e) => return Err(e),
                     }
