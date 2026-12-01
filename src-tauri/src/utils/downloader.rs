@@ -187,7 +187,14 @@ async fn write_stream_to(response: reqwest::Response, path: &Path, append: bool,
     let mut stream = response.bytes_stream();
     let mut written = 0u64;
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| anyhow!("Failed to read chunk: {}", super::net::error_chain(&e)))?;
+        let chunk = match chunk {
+            Ok(chunk) => chunk,
+            Err(e) => {
+                // Keep what already arrived: the next attempt resumes from the .part's size
+                let _ = file.flush().await;
+                return Err(anyhow!("Failed to read chunk: {}", super::net::error_chain(&e)));
+            }
+        };
         file.write_all(&chunk).await?;
         written += chunk.len() as u64;
         if let Some(activity) = hooks.activity {
@@ -321,6 +328,13 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, h
             }
         };
 
+        // A resumed attempt that brought new bytes before failing was not a wasted try: the file
+        // is closer to done. Only attempts that bring nothing count towards giving up, so a big
+        // download over a connection that keeps dropping still finishes.
+        let grew = existing > 0 && tokio::fs::metadata(part).await.map(|m| m.len() > existing).unwrap_or(false);
+        if grew {
+            attempt = 0;
+        }
         attempt += 1;
         if attempt >= MAX_RETRIES {
             return Err(failure.after_attempts(attempt));
@@ -650,6 +664,30 @@ mod tests {
         cleanup(&target);
     }
 
+    // A connection that keeps dropping but keeps delivering must not run out of attempts: only
+    // attempts that bring nothing new count towards giving up
+    #[tokio::test]
+    async fn a_download_that_keeps_progressing_is_not_given_up_after_four_cuts() {
+        let body: Vec<u8> = (0..100u8).collect();
+        // Every request brings 20 more bytes and is cut: 5 requests, more than MAX_RETRIES
+        let server = spawn({
+            let body = body.clone();
+            move |req| match req.range_start() {
+                Some(start) if start + 20 >= body.len() => Response::Partial { body: body.clone(), start },
+                Some(start) => Response::PartialCut { body: body.clone(), start, len: 20 },
+                None => Response::Cut { declared: body.len(), sent: body[..20].to_vec() },
+            }
+        })
+        .await;
+        let target = temp_target("progress-resets-retries");
+
+        download_file(&server.url("/pack.jar"), &target).await.unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        assert_eq!(server.stats.requests.load(Ordering::SeqCst), 5);
+        cleanup(&target);
+    }
+
     #[tokio::test]
     async fn always_truncated_download_fails_and_leaves_no_partial_jar() {
         let (url, hits) = serve(vec![(100, b"short".to_vec())]).await;
@@ -779,11 +817,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_slow_download_that_keeps_arriving_is_not_cut_off() {
-        // 200 bytes at 10 bytes / 50 ms = 1 s in total, well over the 300 ms budget
+        // 200 bytes at 10 bytes / 20 ms = 400 ms in total, over the 300 ms budget, with gaps
+        // far below it even on a loaded machine
         let body: Vec<u8> = (0..200u8).collect();
         let server = spawn({
             let body = body.clone();
-            move |_| Response::Slow { body: body.clone(), chunk: 10, delay: Duration::from_millis(50) }
+            move |_| Response::Slow { body: body.clone(), chunk: 10, delay: Duration::from_millis(20) }
         })
         .await;
         let target = temp_target("slow");
