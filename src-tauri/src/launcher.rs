@@ -43,8 +43,9 @@ fn installs_in_progress() -> &'static std::sync::Mutex<std::collections::HashSet
     INSTALLS.get_or_init(Default::default)
 }
 
-/// Removes the modpack from `installs_in_progress` when the install ends, even on error
-struct InstallGuard(String);
+/// Removes the modpack from `installs_in_progress` when the install ends, even on error.
+/// Also held by a world backup restore, so nothing installs into that instance meanwhile.
+pub(crate) struct InstallGuard(String);
 
 /// True while any modpack is being installed/updated
 pub fn any_install_running() -> bool {
@@ -54,12 +55,19 @@ pub fn any_install_running() -> bool {
 }
 
 impl InstallGuard {
-    fn acquire(modpack_id: &str) -> Result<Self> {
+    pub(crate) fn acquire(modpack_id: &str) -> Result<Self> {
         let mut set = installs_in_progress().lock().map_err(|_| anyhow!("Install lock poisoned"))?;
         if !set.insert(modpack_id.to_string()) {
             return Err(anyhow!("INSTALL_IN_PROGRESS: an install is already in progress for this modpack"));
         }
-        Ok(Self(modpack_id.to_string()))
+        let guard = Self(modpack_id.to_string());
+        drop(set);
+        // Checked after registering: the folder change checks installs after setting its
+        // flag, so one of the two always sees the other
+        if crate::paths::is_moving() {
+            return Err(anyhow!("DATA_LOCATION_MOVING: the launcher folder is being changed"));
+        }
+        Ok(guard)
     }
 }
 

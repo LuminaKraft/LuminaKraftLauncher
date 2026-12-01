@@ -320,12 +320,15 @@
       "reset": "Volver a la carpeta por defecto",
       "pick": "Elige la nueva carpeta del launcher",
       "copying": "Copiando tus modpacks a la nueva carpeta... puede tardar varios minutos",
-      "changed": "Datos copiados ({{size}} GB). Cierra y vuelve a abrir el launcher para usar la nueva carpeta. La carpeta antigua se conserva: puedes borrarla cuando todo funcione.",
+      "changed": "Datos copiados ({{size}} GB). El launcher se reinicia para usar la nueva carpeta. La carpeta antigua se conserva: puedes borrarla cuando todo funcione.",
       "restartNeeded": "Al reiniciar, el launcher usará: {{path}}",
-      "busy": "Cierra el juego y espera a que terminen las instalaciones antes de cambiar la carpeta.",
+      "restartManually": "No se pudo reiniciar solo. Cierra y vuelve a abrir el launcher ahora, antes de jugar o instalar nada.",
+      "busy": "Cierra el juego y espera a que terminen las instalaciones, las descargas de Java y las copias de mundos antes de cambiar la carpeta.",
       "invalid": "Esa carpeta no se puede usar. Elige una carpeta vacía fuera de la actual. ({{details}})",
+      "notEmpty": "Esa carpeta ya tiene datos de un launcher. Elige una carpeta vacía para no mezclar modpacks viejos y nuevos.",
+      "missing": "No se encuentra la carpeta del launcher ({{path}}): ¿está conectado ese disco? Mientras tanto se usa la carpeta por defecto. Conecta el disco y reinicia el launcher.",
       "failed": "No se pudo cambiar la carpeta. No se ha cambiado nada. ({{details}})",
-      "note": "Primero se copian tus datos, así que no se pierde nada si algo falla."
+      "note": "Primero se copian tus datos a la carpeta nueva (debe estar vacía) y luego el launcher se reinicia. Si algo falla, no se pierde nada."
     },
     "ramWarning": {
       "recommendedAdjusted": "Este modpack recomienda {{recommended}} GB de RAM, más de lo que tu PC puede dar. Se usará tu ajuste global ({{ram}} GB). Puedes cambiarlo en las opciones del modpack.",

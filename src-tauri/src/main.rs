@@ -642,6 +642,8 @@ async fn restore_world_backup(modpack_id: String, name: String) -> Result<(), St
     if minecraft::any_game_running() || launcher::any_install_running() {
         return Err("WORLD_BACKUP_BUSY".to_string());
     }
+    // Holds the install lock: no install of this modpack and no folder change meanwhile
+    let _lock = launcher::InstallGuard::acquire(&modpack_id).map_err(|_| "WORLD_BACKUP_BUSY".to_string())?;
     let instance_dir = filesystem::get_instance_dir(&modpack_id).map_err(|e| e.to_string())?;
     let root = paths::launcher_root().map_err(|e| e.to_string())?;
     let backups_dir = world_backup::backups_dir(&root, &modpack_id);
@@ -1120,16 +1122,22 @@ async fn get_data_location() -> Result<paths::DataLocation, String> {
 }
 
 /// Change the data folder (None = back to the default). Copies the current data
-/// first and applies after restarting. Refused while installing or playing.
+/// first; the frontend restarts the launcher right after. Refused while playing,
+/// launching, installing, downloading Java or restoring a world backup, and nothing of
+/// that can start until the restart.
 #[tauri::command]
 async fn set_data_location(path: Option<String>) -> Result<u64, String> {
-    if launcher::any_install_running() || minecraft::any_game_running() {
+    // Flag first, then look: anything that registers after this sees the flag
+    let guard = paths::MoveGuard::acquire().map_err(|e| e.to_string())?;
+    if launcher::any_install_running() || minecraft::any_game_running() || minecraft::any_launch_in_progress() {
         return Err("DATA_LOCATION_BUSY: close the game and wait for installs to finish".to_string());
     }
-    tokio::task::spawn_blocking(move || paths::change_root(path.as_deref()))
+    let copied = tokio::task::spawn_blocking(move || paths::change_root(path.as_deref()))
         .await
         .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    guard.keep_until_restart();
+    Ok(copied)
 }
 
 /// The data folder for this run (the frontend builds image paths from it)

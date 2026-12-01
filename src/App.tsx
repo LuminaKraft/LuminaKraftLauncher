@@ -20,7 +20,7 @@ import LauncherService from './services/launcherService';
 import { updateService, UpdateInfo } from './services/updateService';
 import { isSupabaseConfigured } from './services/supabaseClient';
 import './App.css';
-import { Toaster } from 'react-hot-toast';
+import toast, { Toaster } from 'react-hot-toast';
 import { useTranslation, Trans } from 'react-i18next';
 import { UsernameRequiredDialog } from './components/UsernameRequiredDialog';
 import { LoadingModal } from './components/Common/LoadingModal';
@@ -79,6 +79,19 @@ function AppContent() {
     }
     setSetupChecked(true);
   }, [userSettings, setupChecked]);
+
+  // The chosen data folder is gone (an unplugged USB drive): the default one is in use
+  useEffect(() => {
+    if (!launcherService.isTauriAvailable()) return;
+    invoke<{ missing?: string | null }>('get_data_location')
+      .then(location => {
+        if (location.missing) {
+          toast.error(t('settings.dataLocation.missing', { path: location.missing }), { duration: 15000 });
+        }
+      })
+      .catch(() => {});
+    // Only once at start
+  }, []);
 
   useEffect(() => {
     const checkForUpdatesOnStartup = async () => {

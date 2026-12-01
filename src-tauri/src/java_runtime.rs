@@ -589,7 +589,14 @@ impl DownloadGuard {
     /// `None` if this component is already being downloaded
     fn acquire(component: &str) -> Option<Self> {
         let mut set = DOWNLOADS.lock().ok()?;
-        set.insert(component.to_string()).then(|| Self(component.to_string()))
+        if !set.insert(component.to_string()) {
+            return None;
+        }
+        let guard = Self(component.to_string());
+        // Checked after registering: the folder change checks downloads after setting its
+        // flag, so one of the two always sees the other
+        drop(set);
+        (!crate::paths::is_moving()).then_some(guard)
     }
 }
 

@@ -50,7 +50,14 @@ impl LaunchGuard {
         if already_running || !launching.insert(modpack_id.to_string()) {
             return Err(anyhow!("Modpack {} is already running", modpack_id));
         }
-        Ok(Self(modpack_id.to_string()))
+        let guard = Self(modpack_id.to_string());
+        drop(launching);
+        // Same handshake as the install lock: the folder change sees this launch, or this
+        // launch sees the change
+        if crate::paths::is_moving() {
+            return Err(anyhow!("DATA_LOCATION_MOVING: the launcher folder is being changed"));
+        }
+        Ok(guard)
     }
 }
 
