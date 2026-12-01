@@ -176,6 +176,7 @@ export type ModpackStatus =
   | 'launching'
   | 'running'
   | 'stopping'
+  | 'removing'
   | 'error';
 
 export interface ProgressHistoryEntry {

@@ -208,6 +208,15 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
           spinning: true,
           disabled: true
         };
+      case 'removing':
+        return {
+          icon: Loader2,
+          label: t('modpacks.removing'),
+          bgColor: 'bg-red-600/50 cursor-not-allowed',
+          textColor: 'text-white/70',
+          spinning: true,
+          disabled: true
+        };
       case 'error':
         if (state.failedFirstInstall) {
           return {

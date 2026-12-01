@@ -856,7 +856,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     // jars) or while another action on this modpack runs
     const status = state.modpackStates[id]?.status;
     if (busyModpacksRef.current.has(id) || backgroundInstallsRef.current.has(id)
-      || status === 'running' || status === 'launching' || status === 'stopping') {
+      || status === 'running' || status === 'launching' || status === 'stopping' || status === 'removing') {
       console.warn(`⏳ Ignoring version change for ${id}: the modpack is busy (${status})`);
       return false;
     }
@@ -1741,6 +1741,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   const reinstallModpack = (id: string) => performModpackAction('reinstall', id);
 
   const removeModpack = async (id: string) => {
+    // Seen by the auto-updater: it must not restart the launcher halfway through a delete
+    busyModpacksRef.current.add(id);
     try {
       console.log('🗑️ Removing instance:', id);
 
@@ -1750,7 +1752,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           id,
           state: {
             ...(state.modpackStates[id] || createModpackState('not_installed')),
-            status: 'installing' // Usar installing como estado temporal mientras se elimina
+            // Its own state: 'installing' showed a progress bar and a Cancel that did nothing
+            status: 'removing'
           },
         },
       });
@@ -1781,6 +1784,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         },
       });
       throw error;
+    } finally {
+      busyModpacksRef.current.delete(id);
     }
   };
 
@@ -1894,7 +1899,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
   // Check if there are any active operations
   const hasActiveOperations = Object.values(state.modpackStates).some(
-    (modpackState: ModpackState) => ['installing', 'updating', 'repairing', 'launching', 'stopping'].includes(modpackState.status)
+    (modpackState: ModpackState) => ['installing', 'updating', 'repairing', 'launching', 'stopping', 'removing'].includes(modpackState.status)
   );
 
   const installModpackFromZip = async (filePath: string) => {

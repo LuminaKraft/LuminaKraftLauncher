@@ -176,6 +176,14 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
           className: 'btn-danger',
           disabled: true
         };
+      case 'removing':
+        return {
+          text: t('modpacks.removing'),
+          icon: Loader2,
+          onClick: () => { },
+          className: 'btn-danger',
+          disabled: true
+        };
       case 'error':
         if (state.failedFirstInstall) {
           return {
@@ -229,7 +237,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
 
   const buttonConfig = getButtonConfig();
   const ButtonIcon = buttonConfig.icon;
-  const isLoading = ['installing', 'updating', 'repairing', 'reinstalling', 'launching', 'stopping'].includes(state.status);
+  const isLoading = ['installing', 'updating', 'repairing', 'reinstalling', 'launching', 'stopping', 'removing'].includes(state.status);
 
   // Fake progress for the "launching" phase
   const [fakeLaunchProgress, setFakeLaunchProgress] = useState(0);

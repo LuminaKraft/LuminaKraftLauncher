@@ -152,6 +152,7 @@
     "openFolderTooltip": "Open instance folder",
     "stop": "Stop Instance",
     "stopping": "Stopping Instance...",
+    "removing": "Removing...",
     "downloads": "Downloads",
     "playTime": "Play Time",
     "activePlayers": "Active Players",
