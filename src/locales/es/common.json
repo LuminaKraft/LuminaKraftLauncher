@@ -727,6 +727,9 @@
     "launchSuccess": "Lanzamiento exitoso"
   },
   "common": {
+    "retry": "Reintentar",
+    "showDetails": "Ver detalles",
+    "hideDetails": "Ocultar detalles",
     "showMore": "Mostrar Más",
     "showLess": "Mostrar Menos",
     "loading": "Cargando...",

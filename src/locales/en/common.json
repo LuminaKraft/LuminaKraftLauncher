@@ -726,6 +726,9 @@
     "loadFailed": "Could not read storage usage"
   },
   "common": {
+    "retry": "Retry",
+    "showDetails": "Show details",
+    "hideDetails": "Hide details",
     "showMore": "Show More",
     "showLess": "Show Less",
     "loading": "Loading...",

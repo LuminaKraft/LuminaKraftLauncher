@@ -442,7 +442,7 @@ function AppContent() {
       <Toaster
         position="bottom-right"
         reverseOrder={false}
-        containerClassName="!z-toast"
+        containerClassName="!z-toast lk-toaster"
         toastOptions={{
           className: '!bg-surface !text-fg border border-line',
           success: {
