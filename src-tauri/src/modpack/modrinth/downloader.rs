@@ -251,13 +251,17 @@ async fn create_failed_file_info(file: &ModrinthFile, filename: &str, error: Opt
 
 /// Fetch version info from Modrinth API using file hash
 async fn fetch_version_info_by_hash(sha1: &str) -> Option<ModrinthVersion> {
-    let client = match Client::builder()
-        .user_agent("LuminaKraftLauncher/1.0 (Modrinth API Client)")
-        .timeout(std::time::Duration::from_secs(10))
-        .build() {
-            Ok(c) => c,
-            Err(_) => return None,
-        };
+    // One client for every lookup (this runs once per failed file)
+    static API_CLIENT: std::sync::OnceLock<Option<Client>> = std::sync::OnceLock::new();
+    let client = API_CLIENT
+        .get_or_init(|| {
+            Client::builder()
+                .user_agent("LuminaKraftLauncher/1.0 (Modrinth API Client)")
+                .timeout(std::time::Duration::from_secs(10))
+                .build()
+                .ok()
+        })
+        .as_ref()?;
     
     let url = format!(
         "https://api.modrinth.com/v2/version_file/{}?algorithm=sha1",

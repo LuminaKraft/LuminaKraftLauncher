@@ -67,14 +67,36 @@ pub fn mirrors_for(url: &str) -> Vec<String> {
     urls
 }
 
-fn client() -> Result<Client> {
+fn build_client() -> Result<Client> {
     // Idle timeout instead of a total one: a total cap made big ZIPs fail on slow
     // connections even while they were still downloading.
     Ok(Client::builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36")
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30))
+        // Reuse connections between files (no DNS + TCP + TLS per mod), but drop idle ones
+        // soon: on a flaky Wi-Fi a pooled connection is often dead by the time it is reused
+        .pool_idle_timeout(Duration::from_secs(20))
+        .tcp_keepalive(Duration::from_secs(30))
         .build()?)
+}
+
+/// The client every file download shares, so connections are reused instead of opening a
+/// new one (DNS + TCP + TLS) for each mod. Tests build their own: each `#[tokio::test]` has
+/// its own runtime and a pooled connection must not outlive it.
+#[cfg(not(test))]
+fn client() -> Result<Client> {
+    static CLIENT: std::sync::OnceLock<Client> = std::sync::OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client.clone());
+    }
+    let built = build_client()?;
+    Ok(CLIENT.get_or_init(|| built).clone())
+}
+
+#[cfg(test)]
+fn client() -> Result<Client> {
+    build_client()
 }
 
 /// Stream a response body into `path` (appending when resuming), returning the bytes written
@@ -233,6 +255,11 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path) -
 /// With `keep_partial` the .part survives a final failure so a later call can resume it
 /// (used for the big modpack ZIP, whose caller retries and cleans it up).
 pub async fn download_file_from(urls: &[String], output_path: &Path, keep_partial: bool) -> Result<()> {
+    download_file_from_client(&client()?, urls, output_path, keep_partial).await
+}
+
+/// `download_file_from` with the caller's client (shared, so connections are reused)
+async fn download_file_from_client(client: &Client, urls: &[String], output_path: &Path, keep_partial: bool) -> Result<()> {
     let urls: Vec<&String> = urls.iter().filter(|u| !u.is_empty()).collect();
     if urls.is_empty() {
         return Err(anyhow!("Empty download URL"));
@@ -240,7 +267,6 @@ pub async fn download_file_from(urls: &[String], output_path: &Path, keep_partia
     if let Some(parent) = output_path.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
-    let client = client()?;
     let part = part_path_for(output_path);
 
     let mut last = None;
@@ -250,7 +276,7 @@ pub async fn download_file_from(urls: &[String], output_path: &Path, keep_partia
             // A different server may not have the same partial bytes
             let _ = tokio::fs::remove_file(&part).await;
         }
-        match download_from(&client, url, output_path, &part).await {
+        match download_from(client, url, output_path, &part).await {
             Ok(()) => return Ok(()),
             // Another mirror won't fix a full disk
             Err(Failure::Disk(reason)) => {
@@ -466,6 +492,28 @@ mod tests {
 
         assert_eq!(std::fs::read(&target).unwrap(), body);
         assert_eq!(server.requests(), 2);
+        cleanup(&target);
+    }
+
+    #[tokio::test]
+    async fn a_shared_client_reuses_its_connection_for_every_file() {
+        let body = b"mod-bytes".to_vec();
+        let server = spawn({
+            let body = body.clone();
+            move |_| Response::Ok(body.clone())
+        })
+        .await;
+        let client = build_client().unwrap();
+        let target = temp_target("shared");
+        let folder = target.parent().unwrap().to_path_buf();
+
+        for i in 0..6 {
+            let url = vec![server.url(&format!("/mod-{}.jar", i))];
+            download_file_from_client(&client, &url, &folder.join(format!("mod-{}.jar", i)), false).await.unwrap();
+        }
+
+        assert_eq!(server.requests(), 6);
+        assert_eq!(server.stats.connections.load(Ordering::SeqCst), 1, "six files, one connection (it used to be six)");
         cleanup(&target);
     }
 
