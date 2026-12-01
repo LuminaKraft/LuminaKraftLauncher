@@ -629,7 +629,8 @@ async fn get_json_with_retry<T: serde::de::DeserializeOwned>(client: &Client, ur
     }
 }
 
-/// Calculate SHA1 hash of bytes
+/// SHA1 of in-memory bytes (the tests build expected hashes with it)
+#[cfg(test)]
 fn calculate_sha1(bytes: &[u8]) -> String {
     use sha1::{Sha1, Digest};
     let mut hasher = Sha1::new();
@@ -802,27 +803,33 @@ fn build_client_file(meta: &VersionMeta, versions_dir: &Path, version: &str) -> 
     }]
 }
 
-/// Filter out files that already exist with correct hash
-async fn filter_existing_files(files: Vec<DownloadFile>) -> Vec<DownloadFile> {
-    let mut to_download = Vec::with_capacity(files.len());
-    
-    for file in files {
-        if !file.path.exists() {
-            to_download.push(file);
-        } else if let Some(expected_sha1) = &file.sha1 {
-            // Verify existing file hash
-            if let Ok(bytes) = tokio::fs::read(&file.path).await {
-                let actual_sha1 = calculate_sha1(&bytes);
-                if &actual_sha1 != expected_sha1 {
-                    to_download.push(file);
-                }
-            } else {
-                to_download.push(file);
-            }
-        }
+/// Whether a file still has to be downloaded: it is missing, or its content does not match
+/// the expected SHA1 (a file with no hash to check counts as present)
+fn needs_download(file: &DownloadFile) -> bool {
+    if !file.path.exists() {
+        return true;
     }
+    match &file.sha1 {
+        // Streamed from disk in blocks, not read whole into memory
+        Some(expected) => !lyceris::util::hash::calculate_sha1(&file.path)
+            .map(|actual| actual.eq_ignore_ascii_case(expected))
+            .unwrap_or(false),
+        None => false,
+    }
+}
 
-    to_download
+/// Filter out files that already exist with correct hash.
+///
+/// Thousands of assets are checked on every install and on every retry, so the hashing runs on
+/// all cores (off the async threads) instead of one file after another. Order is kept, and the
+/// check is still a full SHA1 of every file: size alone would accept a corrupt file.
+async fn filter_existing_files(files: Vec<DownloadFile>) -> Vec<DownloadFile> {
+    use rayon::prelude::*;
+    match tokio::task::spawn_blocking(move || files.into_par_iter().filter(needs_download).collect::<Vec<_>>()).await {
+        Ok(to_download) => to_download,
+        // The scan panicked: do not hide it behind "nothing to download"
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
 }
 
 #[cfg(test)]
@@ -845,6 +852,54 @@ mod tests {
         let progress = Arc::new(ProgressTracker::new());
         progress.set_total(files.len() as u64);
         download_with_final_pass(files, Arc::new(Semaphore::new(concurrency)), progress, |_, _, _| {}, "Test".to_string()).await
+    }
+
+    fn dl(path: PathBuf, sha1: Option<String>) -> DownloadFile {
+        DownloadFile { url: "http://unused.invalid/x".into(), path, sha1, file_type: FileType::Asset }
+    }
+
+    #[tokio::test]
+    async fn only_missing_or_corrupt_files_are_listed_for_download() {
+        let dir = temp_dir("scan");
+        let good = dir.join("good");
+        let bad = dir.join("bad");
+        let unchecked = dir.join("unchecked");
+        std::fs::write(&good, b"good-content").unwrap();
+        std::fs::write(&bad, b"corrupted").unwrap();
+        std::fs::write(&unchecked, b"whatever").unwrap();
+
+        let todo = filter_existing_files(vec![
+            dl(good.clone(), Some(calculate_sha1(b"good-content").to_uppercase())),
+            dl(bad.clone(), Some(calculate_sha1(b"good-content"))),
+            dl(dir.join("missing"), Some(calculate_sha1(b"x"))),
+            dl(unchecked.clone(), None),
+        ])
+        .await;
+
+        let names: Vec<_> = todo.iter().map(|f| f.path.file_name().unwrap().to_string_lossy().to_string()).collect();
+        assert_eq!(names, vec!["bad", "missing"], "order is kept; a file with no hash to check counts as present");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Timing, not a pass/fail check: `cargo test bench_scan -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore]
+    async fn bench_scan_of_3000_existing_files() {
+        let dir = temp_dir("bench-scan");
+        let content = vec![7u8; 100 * 1024];
+        let sha1 = calculate_sha1(&content);
+        let files: Vec<DownloadFile> = (0..3000)
+            .map(|i| {
+                let path = dir.join(format!("{:04}", i));
+                std::fs::write(&path, &content).unwrap();
+                dl(path, Some(sha1.clone()))
+            })
+            .collect();
+
+        let started = std::time::Instant::now();
+        let todo = filter_existing_files(files).await;
+        println!("BENCH scan 3000 files x 100 KB: {:?} ({} to download)", started.elapsed(), todo.len());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
