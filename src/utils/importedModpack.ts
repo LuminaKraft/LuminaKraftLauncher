@@ -6,6 +6,8 @@
  * that does not exist. The id keeps its case so existing instance folders still match.
  */
 
+import { invoke } from '@tauri-apps/api/core';
+
 /** Display name: the manifest name, or the file name without its extension */
 export function importedModpackName(manifestName: unknown, filePath: string): string {
   if (typeof manifestName === 'string' && manifestName.trim() !== '') {
@@ -30,4 +32,13 @@ export function importedModpackId(manifestName: unknown, filePath: string): stri
   return importedModpackName(manifestName, filePath)
     .replace(/[^a-zA-Z0-9\-_]/g, '_')
     .replace(/_{2,}/g, '_');
+}
+
+/**
+ * Manifest of a modpack file. The backend reads just that entry from the ZIP: reading the
+ * whole file here (it can be hundreds of MB) used to fill the web view's memory.
+ */
+export async function readModpackManifest(filePath: string): Promise<{ manifest: any; isModrinth: boolean }> {
+  const result = await invoke<{ manifest: string; isModrinth: boolean }>('read_modpack_manifest', { filePath });
+  return { manifest: JSON.parse(result.manifest), isModrinth: result.isModrinth };
 }

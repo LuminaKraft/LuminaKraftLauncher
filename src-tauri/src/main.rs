@@ -1001,6 +1001,15 @@ async fn check_instance_needs_update(modpack: Modpack) -> Result<bool, String> {
     }
 }
 
+/// Manifest of a modpack file picked by the player, read without loading the whole file
+#[tauri::command]
+async fn read_modpack_manifest(file_path: String) -> Result<modpack::ManifestText, String> {
+    tokio::task::spawn_blocking(move || modpack::read_manifest_text(std::path::Path::new(&file_path)))
+        .await
+        .map_err(|e| format!("Manifest task failed: {}", e))?
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn check_curseforge_modpack(modpack_url: String) -> Result<bool, String> {
     use std::fs;
@@ -1807,6 +1816,7 @@ fn main() {
             validate_modpack_config,
             check_instance_needs_update,
             check_curseforge_modpack,
+            read_modpack_manifest,
             open_url,
             focus_window,
             create_microsoft_auth_link,

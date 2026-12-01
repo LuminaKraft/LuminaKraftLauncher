@@ -12,7 +12,6 @@ import type {
 import { IntegrityError } from '../services/IntegrityError';
 import { IntegrityErrorModal } from '../components/Modpacks/IntegrityErrorModal';
 import { invoke } from '@tauri-apps/api/core';
-import { readFile } from '@tauri-apps/plugin-fs';
 import toast from 'react-hot-toast';
 
 // Define LauncherState here since it is missing from types
@@ -39,7 +38,6 @@ interface UserPermissions {
 import LauncherService from '../services/launcherService';
 import { FailedModsDialog } from '../components/FailedModsDialog';
 import AuthService from '../services/authService';
-import JSZip from 'jszip';
 import { ModpackManagementService } from '../services/modpackManagementService';
 import { listen } from '@tauri-apps/api/event';
 import { supabase, getUserProfile } from '../services/supabaseClient';
@@ -53,7 +51,7 @@ import { listenJvmProfileFallback, turnOffInstanceJvmProfile } from '../utils/jv
 import { createProgressThrottle } from '../utils/progressThrottle';
 import { listenWorldBackupFailed } from '../utils/worldBackups';
 import { listenJavaRuntimeFailed } from '../utils/javaRuntime';
-import { canRunWithoutCatalog, importedModpackId, importedModpackName } from '../utils/importedModpack';
+import { canRunWithoutCatalog, importedModpackId, importedModpackName, readModpackManifest } from '../utils/importedModpack';
 
 interface LauncherContextType {
   modpacksData: ModpacksData | null;
@@ -1905,33 +1903,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   const installModpackFromZip = async (filePath: string) => {
     let claimedImportId: string | null = null;
     try {
-      // Read the ZIP file from the provided path
-      // const {
-      //   readFile
-      // } = await import('@tauri-apps/plugin-fs');
-      const zipBuffer = await readFile(filePath);
-
-      // Extract manifest to create a temporary modpack object
-      const zip = await JSZip.loadAsync(zipBuffer);
-
-      // Try Modrinth format first (modrinth.index.json)
-      const modrinthManifestFile = zip.file('modrinth.index.json');
-      // Then try CurseForge format (manifest.json)
-      const curseforgeManifestFile = zip.file('manifest.json');
-
-      let manifest: any;
-      let isModrinth = false;
-
-      if (modrinthManifestFile) {
-        const manifestText = await modrinthManifestFile.async('text');
-        manifest = JSON.parse(manifestText);
-        isModrinth = true;
-      } else if (curseforgeManifestFile) {
-        const manifestText = await curseforgeManifestFile.async('text');
-        manifest = JSON.parse(manifestText);
-      } else {
-        throw new Error('No manifest found in ZIP file (expected manifest.json or modrinth.index.json)');
-      }
+      // The backend reads only the manifest entry (the file itself can be hundreds of MB)
+      const { manifest, isModrinth } = await readModpackManifest(filePath);
 
       // Same id as the service gives the backend install, so Cancel can find it
       const safeName = importedModpackId(manifest.name, filePath);

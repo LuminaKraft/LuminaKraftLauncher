@@ -5,6 +5,97 @@ pub mod integrity;
  
 pub use extraction::extract_zip;
 
+/// Manifest of a modpack file, as the raw JSON text
+#[derive(serde::Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ManifestText {
+    /// `modrinth.index.json` (a `.mrpack`) rather than CurseForge's `manifest.json`
+    pub is_modrinth: bool,
+    pub manifest: String,
+}
+
+/// Biggest manifest accepted. A pack with hundreds of mods is well under 2 MB.
+const MAX_MANIFEST_BYTES: u64 = 20 * 1024 * 1024;
+
+/// Read just the manifest out of a modpack ZIP / `.mrpack`, looking it up by name in the
+/// archive's index. Importing used to read the whole file (hundreds of MB, sometimes GB) into
+/// the web view's memory only to look at this one small file.
+pub fn read_manifest_text(zip_path: &std::path::Path) -> anyhow::Result<ManifestText> {
+    use std::io::Read;
+    let file = std::fs::File::open(zip_path)
+        .map_err(|e| anyhow::anyhow!("Could not open {}: {}", zip_path.display(), e))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|e| anyhow::anyhow!("Not a valid ZIP file ({}): {}", zip_path.display(), e))?;
+
+    for (name, is_modrinth) in [("modrinth.index.json", true), ("manifest.json", false)] {
+        let Ok(entry) = archive.by_name(name) else { continue };
+        if entry.size() > MAX_MANIFEST_BYTES {
+            return Err(anyhow::anyhow!("The manifest in the ZIP is too big ({} bytes)", entry.size()));
+        }
+        let mut manifest = String::new();
+        entry
+            .take(MAX_MANIFEST_BYTES)
+            .read_to_string(&mut manifest)
+            .map_err(|e| anyhow::anyhow!("Could not read {} from the ZIP: {}", name, e))?;
+        return Ok(ManifestText { is_modrinth, manifest });
+    }
+    Err(anyhow::anyhow!("No manifest found in ZIP file (expected manifest.json or modrinth.index.json)"))
+}
+
+#[cfg(test)]
+mod manifest_tests {
+    use super::*;
+    use std::io::Write;
+
+    fn zip_with(dir: &std::path::Path, name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+        let path = dir.join(name);
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for (entry, content) in files {
+            zip.start_file(*entry, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    }
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("lk-manifest-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn reads_a_modrinth_manifest_before_a_curseforge_one() {
+        let dir = temp("mr");
+        let path = zip_with(&dir, "pack.mrpack", &[("overrides/x.txt", "x"), ("modrinth.index.json", "{\"name\":\"A\"}")]);
+        assert_eq!(read_manifest_text(&path).unwrap(), ManifestText { is_modrinth: true, manifest: "{\"name\":\"A\"}".into() });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reads_a_curseforge_manifest() {
+        let dir = temp("cf");
+        let path = zip_with(&dir, "pack.zip", &[("manifest.json", "{\"name\":\"B\"}")]);
+        let read = read_manifest_text(&path).unwrap();
+        assert!(!read.is_modrinth);
+        assert_eq!(read.manifest, "{\"name\":\"B\"}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn says_so_when_there_is_no_manifest_or_the_file_is_not_a_zip() {
+        let dir = temp("none");
+        let empty = zip_with(&dir, "plain.zip", &[("readme.txt", "hi")]);
+        assert!(read_manifest_text(&empty).unwrap_err().to_string().contains("No manifest found"));
+        let fake = dir.join("fake.zip");
+        std::fs::write(&fake, b"not a zip").unwrap();
+        assert!(read_manifest_text(&fake).unwrap_err().to_string().contains("Not a valid ZIP"));
+        assert!(read_manifest_text(&dir.join("missing.zip")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// Player settings the modpack may ship as a default. They are copied on the first
 /// install only: an update must not reset the player's keybinds, video settings or
 /// server list.
