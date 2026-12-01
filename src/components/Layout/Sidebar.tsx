@@ -226,7 +226,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
         {/* Copyright and version - fade in/out with opacity */}
         <div className={`text-center mb-4 transition-opacity duration-150 ${isExpanded ? 'opacity-100' : 'opacity-0'}`}>
           <p className="text-fg-muted text-xs truncate whitespace-nowrap">
-            © 2025 LuminaKraft Studios
+            {t('sidebar.copyright', { year: new Date().getFullYear() })}
           </p>
           <p className="text-fg-muted text-xs mt-1 truncate whitespace-nowrap">
             {t('app.version', { version: currentVersion })}

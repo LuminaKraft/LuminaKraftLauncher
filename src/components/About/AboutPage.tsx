@@ -345,7 +345,7 @@ const AboutPage: React.FC = () => {
           {/* Footer */}
           <div className="text-center py-8">
             <p className="text-fg-secondary text-sm">
-              {t('about.copyright')}
+              {t('about.copyright', { year: new Date().getFullYear() })}
             </p>
             <p className="text-fg-secondary text-xs mt-1">
               {t('about.minecraftTrademark')}

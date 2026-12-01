@@ -42,7 +42,8 @@
     "collapse": "Contraer barra lateral",
     "pin": "Fijar barra lateral",
     "unpin": "Soltar barra lateral",
-    "accountMenu": "Menú de la cuenta"
+    "accountMenu": "Menú de la cuenta",
+    "copyright": "© {{year}} LuminaKraft Studios"
   },
   "status": {
     "offlineMode": "Modo sin conexión"
@@ -683,7 +684,7 @@
     "joinCommunity": "Únete a nuestra comunidad",
     "developedBy": "Desarrollado por LuminaKraft Studios",
     "poweredBy": "Impulsado por Tauri y React",
-    "copyright": "© 2025 LuminaKraft Studios. Todos los derechos reservados.",
+    "copyright": "© {{year}} LuminaKraft Studios. Todos los derechos reservados.",
     "license": "Licencia",
     "minecraftTrademark": "Minecraft es una marca registrada de Mojang Studios",
     "supportUs": "Apóyanos",
