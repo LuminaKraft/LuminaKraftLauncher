@@ -496,7 +496,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       await handleFileSelected(filePath as string);
     } catch (error) {
       console.error('[Import] Failed to open file dialog:', error);
-      toast.error('Failed to open file dialog');
+      toast.error(t('myModpacks.fileDialogFailed'));
     }
   };
 
@@ -519,7 +519,8 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
 
       if (!result.success) {
         setShowValidationProgress(false);
-        toast.error(result.error || t('errors.failedValidateModpack'));
+        console.error('Modpack validation failed:', result.error);
+        toast.error(t('errors.failedValidateModpack'));
         return;
       }
 
@@ -545,7 +546,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       }
     } catch (error) {
       console.error('Error validating modpack:', error);
-      toast.error('Failed to validate modpack', { id: 'validation' });
+      toast.error(t('errors.failedValidateModpack'), { id: 'validation' });
     } finally {
       setValidating(false);
     }
@@ -572,7 +573,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
         return;
       }
       console.error('[Import] Error installing modpack from ZIP:', error);
-      toast.error(error instanceof Error ? error.message : t('errors.failedInstallModpack'));
+      toast.error(t('errors.failedInstallModpack'));
     } finally {
       // Clean up temp ZIP file if it was created
       if (tempZipPath) {
@@ -623,7 +624,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
         setValidationData(null);
       } catch (error) {
         console.error('Error importing modpack:', error);
-        toast.error(error instanceof Error ? error.message : t('errors.failedInstallModpack'));
+        toast.error(t('errors.failedInstallModpack'));
       }
     }
   };

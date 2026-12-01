@@ -64,11 +64,6 @@
       "count": 2
     }
   },
-  "src/components/Modpacks/MyModpacksPage.tsx": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
   "src/components/Modpacks/ProfileOptionsModal.tsx": {
     "no-restricted-syntax": {
       "count": 37

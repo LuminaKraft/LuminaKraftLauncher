@@ -1927,11 +1927,11 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           state: createModpackState('installing', {
             progress: {
               percentage: 0,
-              currentFile: 'Preparing import...',
+              currentFile: t('progress.preparing'),
               downloadSpeed: '',
               eta: '',
               step: 'initializing',
-              generalMessage: `Importing ${modpackName}...`,
+              generalMessage: t('myModpacks.importing.named', { name: modpackName }),
               detailMessage: ''
             }
           })

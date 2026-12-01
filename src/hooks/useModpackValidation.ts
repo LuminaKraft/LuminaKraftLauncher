@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
+import { useTranslation } from 'react-i18next';
 import ModpackValidationService, { ModFileInfo } from '../services/modpackValidationService';
 import ModpackManagementService from '../services/modpackManagementService';
 import { ParsedModpackData } from '../types/launcher';
@@ -15,6 +16,7 @@ interface UseModpackValidationProps {
 }
 
 export function useModpackValidation({ onManifestParsed }: UseModpackValidationProps = {}) {
+    const { t } = useTranslation();
     const [isParsing, setIsParsing] = useState(false);
     const [validationData, setValidationData] = useState<ValidationData | null>(null);
     const [showValidationDialog, setShowValidationDialog] = useState(false);
@@ -31,7 +33,8 @@ export function useModpackValidation({ onManifestParsed }: UseModpackValidationP
             // 1. Validate ZIP structure and check for missing mod URLs
             const validationResult = await validationService.validateModpackZip(file);
             if (!validationResult.success) {
-                toast.error(validationResult.error || 'Failed to validate modpack');
+                console.error('Modpack validation failed:', validationResult.error);
+                toast.error(t('errors.failedValidateModpack'));
                 return false;
             }
 
@@ -56,7 +59,8 @@ export function useModpackValidation({ onManifestParsed }: UseModpackValidationP
             // 3. Parse manifest for metadata
             const parseResult = await service.parseManifestFromZip(file);
             if (!parseResult.success || !parseResult.data) {
-                toast.error(parseResult.error || 'Failed to parse manifest.json');
+                console.error('Manifest parse failed:', parseResult.error);
+                toast.error(t('errors.failedParseManifest'));
                 return false;
             }
 
@@ -69,7 +73,7 @@ export function useModpackValidation({ onManifestParsed }: UseModpackValidationP
             return true;
         } catch (error) {
             console.error('Error validating manifest:', error);
-            toast.error('Failed to validate modpack');
+            toast.error(t('errors.failedValidateModpack'));
             return false;
         } finally {
             setIsParsing(false);

@@ -781,11 +781,12 @@
     "importing": {
       "name": "Importing modpack...",
       "description": "Please wait while the modpack is being imported",
-      "shortDescription": "Imported from local ZIP file"
+      "shortDescription": "Imported from local ZIP file",
+      "named": "Importing {{name}}..."
     },
     "empty": {
       "title": "No local modpacks yet",
-      "description": "Import a CurseForge modpack to get started",
+      "description": "Import a CurseForge or Modrinth modpack to get started",
       "button": "Import Your First Modpack"
     },
     "downloadDialog": {
@@ -793,7 +794,8 @@
       "message": "You've uploaded {{count}} file(s) that were missing from this modpack. Would you like to download an updated version of the ZIP file with these files included in the overrides folder?",
       "downloadButton": "Download Updated ZIP",
       "skipButton": "Continue Without Downloading"
-    }
+    },
+    "fileDialogFailed": "Could not open the file picker"
   },
   "rateLimit": {
     "exceeded": "Download Limit Reached",
