@@ -34,6 +34,18 @@ let cachedErrors: KnownError[] | null = null;
 let cacheTimestamp: number = 0;
 const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 
+// A ZIP the player picked to import is damaged (design §5.4, L-03). Only used for imports:
+// the generic "eocd" entry tells the player to retry, which can't fix a file they chose.
+// Kept out of LOCAL_FALLBACK so an install (download) error never gets this text.
+const IMPORT_ZIP_CORRUPT: KnownError = {
+    id: 'import_zip_corrupt',
+    patterns: ['end of data reached', 'corrupted zip', 'could not find eocd', 'invalid zip archive'],
+    canRetry: false,
+    isAutoRetryable: false,
+    en: { title: "Damaged ZIP", solution: "The selected ZIP is damaged or incomplete. Download it again or pick another file." },
+    es: { title: "ZIP dañado", solution: "El ZIP elegido está dañado o incompleto. Descárgalo de nuevo o elige otro archivo." }
+};
+
 // Local fallback errors (in case remote fails)
 const LOCAL_FALLBACK: KnownError[] = [
     {
@@ -306,4 +318,17 @@ export function matchKnownError(errorMessage: string): KnownError | null {
  */
 export async function initKnownErrors(): Promise<void> {
     await getKnownErrors();
+}
+
+/**
+ * Match an error from importing a local ZIP. Checks the damaged-ZIP entry first so the
+ * generic download-corruption entry (which says "retry") doesn't win for a file the player chose.
+ */
+export function matchImportError(errorMessage: string): KnownError | null {
+    if (!errorMessage) return null;
+    const lowerMessage = errorMessage.toLowerCase();
+    if (IMPORT_ZIP_CORRUPT.patterns.some(p => lowerMessage.includes(p))) {
+        return IMPORT_ZIP_CORRUPT;
+    }
+    return matchKnownError(errorMessage);
 }

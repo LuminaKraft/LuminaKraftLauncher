@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { matchKnownError } from '../knownErrors';
+import { matchKnownError, matchImportError } from '../knownErrors';
 
 describe('matchKnownError', () => {
   it('returns null for empty input', () => {
@@ -62,5 +62,22 @@ describe('matchKnownError', () => {
     }
     // The generic crash entry is still matched only by its exact marker
     expect(matchKnownError('crash_cause:out_of_memory')?.id).not.toBe('game_crashed');
+  });
+});
+
+describe('matchImportError', () => {
+  it('recognises a damaged ZIP picked by the player, without retry', () => {
+    const e = matchImportError('End of data reached (data length = 0, required = 4). Corrupted zip ?');
+    expect(e?.id).toBe('import_zip_corrupt');
+    expect(e?.canRetry).toBe(false);
+  });
+
+  it('falls back to the general list for other errors', () => {
+    expect(matchImportError('game_crashed')?.id).toBe('game_crashed');
+    expect(matchImportError('')).toBeNull();
+  });
+
+  it('is never returned for install errors', () => {
+    expect(matchKnownError('End of data reached. Corrupted zip ?')?.id).not.toBe('import_zip_corrupt');
   });
 });

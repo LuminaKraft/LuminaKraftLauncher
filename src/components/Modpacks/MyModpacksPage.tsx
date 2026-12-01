@@ -15,6 +15,8 @@ import { useLauncher } from '../../contexts/LauncherContext';
 import { LegacyConfirmDialog as ConfirmDialog } from '../Common/ConfirmDialog';
 import { Modal } from '../Common/Modal';
 import { Button } from '../Common/Button';
+import { KnownErrorModal } from '../KnownErrorModal';
+import { matchImportError, type KnownError } from '../../utils/knownErrors';
 import LauncherService from '../../services/launcherService';
 import type { Modpack } from '../../types/launcher';
 
@@ -48,6 +50,17 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   const [loading, setLoading] = useState(true);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [validating, setValidating] = useState(false);
+  // Known import error (e.g. damaged ZIP) shown with its explanation instead of a generic toast (L-03)
+  const [importError, setImportError] = useState<{ knownError: KnownError; originalError: string } | null>(null);
+
+  /** Opens the known-error window when the import error is recognised; false otherwise. */
+  const showKnownImportError = (err: unknown): boolean => {
+    const message = err instanceof Error ? err.message : String(err ?? '');
+    const knownError = matchImportError(message);
+    if (!knownError) return false;
+    setImportError({ knownError, originalError: message });
+    return true;
+  };
   const [showValidationProgress, setShowValidationProgress] = useState(false);
   const [_validationProgressMessage, setValidationProgressMessage] = useState('');
   const [importingModpackId, setImportingModpackId] = useState<string | null>(null);
@@ -521,7 +534,9 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       if (!result.success) {
         setShowValidationProgress(false);
         console.error('Modpack validation failed:', result.error);
-        toast.error(t('errors.failedValidateModpack'));
+        if (!showKnownImportError(result.error)) {
+          toast.error(t('errors.failedValidateModpack'));
+        }
         return;
       }
 
@@ -547,7 +562,9 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       }
     } catch (error) {
       console.error('Error validating modpack:', error);
-      toast.error(t('errors.failedValidateModpack'), { id: 'validation' });
+      if (!showKnownImportError(error)) {
+        toast.error(t('errors.failedValidateModpack'), { id: 'validation' });
+      }
     } finally {
       setValidating(false);
     }
@@ -574,7 +591,9 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
         return;
       }
       console.error('[Import] Error installing modpack from ZIP:', error);
-      toast.error(t('errors.failedInstallModpack'));
+      if (!showKnownImportError(error)) {
+        toast.error(t('errors.failedInstallModpack'));
+      }
     } finally {
       // Clean up temp ZIP file if it was created
       if (tempZipPath) {
@@ -625,7 +644,9 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
         setValidationData(null);
       } catch (error) {
         console.error('Error importing modpack:', error);
-        toast.error(t('errors.failedInstallModpack'));
+        if (!showKnownImportError(error)) {
+          toast.error(t('errors.failedInstallModpack'));
+        }
       }
     }
   };
@@ -992,6 +1013,15 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       />
 
       {/* Validation Progress Modal - only show during validation, not during import */}
+      {importError && (
+        <KnownErrorModal
+          isOpen
+          onClose={() => setImportError(null)}
+          knownError={importError.knownError}
+          originalError={importError.originalError}
+        />
+      )}
+
       <Modal
         open={showValidationProgress}
         onClose={() => {}}
