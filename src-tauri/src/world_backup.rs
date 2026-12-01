@@ -221,10 +221,31 @@ pub fn restore_backup(instance_dir: &Path, backups_dir: &Path, name: &str, stamp
 
     let saves = instance_dir.join("saves");
     if saves.exists() {
-        fs::rename(&saves, instance_dir.join(format!("saves.before-restore-{stamp}")))?;
+        fs::rename(&saves, instance_dir.join(format!("{BEFORE_RESTORE_PREFIX}{stamp}")))?;
     }
     fs::rename(&staging, &saves)?;
+    prune_before_restore(instance_dir, KEEP);
     Ok(())
+}
+
+const BEFORE_RESTORE_PREFIX: &str = "saves.before-restore-";
+
+/// Each restore keeps the replaced worlds as `saves.before-restore-<stamp>`; without a
+/// limit they piled up (a full copy of the worlds each). The newest `keep` stay.
+fn prune_before_restore(instance_dir: &Path, keep: usize) {
+    let mut old: Vec<String> = fs::read_dir(instance_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(BEFORE_RESTORE_PREFIX))
+        .collect();
+    // Stamps sort by date; newest first
+    old.sort_by(|a, b| b.cmp(a));
+    for name in old.into_iter().skip(keep) {
+        let _ = fs::remove_dir_all(instance_dir.join(name));
+    }
 }
 
 /// "2026-11-30_18-05-12" in local time
@@ -340,6 +361,30 @@ mod tests {
         let err = backup_saves(&root, &backups, 3, "2026-01-01_00-00-00", None, &AtomicBool::new(true)).unwrap_err();
         assert_eq!(err.to_string(), "WORLD_BACKUP_CANCELLED");
         assert_eq!(fs::read_dir(&backups).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_the_newest_replaced_worlds_are_kept_after_restores() {
+        let root = temp("before-restore");
+        let instance = root.join("instance");
+        let backups = root.join("backups");
+        make_world(&instance, "w", b"v0");
+        let made = backup_saves(&instance, &backups, KEEP, "2026-01-01_00-00-00", None, &AtomicBool::new(false)).unwrap().unwrap();
+        for day in 2..=6 {
+            restore_backup(&instance, &backups, &made.name, &format!("2026-01-0{day}_00-00-00")).unwrap();
+        }
+        let mut left: Vec<String> = fs::read_dir(&instance).unwrap().flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(BEFORE_RESTORE_PREFIX))
+            .collect();
+        left.sort();
+        assert_eq!(left, [
+            "saves.before-restore-2026-01-04_00-00-00",
+            "saves.before-restore-2026-01-05_00-00-00",
+            "saves.before-restore-2026-01-06_00-00-00",
+        ]);
+        assert!(instance.join("saves/w/level.dat").exists());
         let _ = fs::remove_dir_all(&root);
     }
 
