@@ -136,17 +136,8 @@ pub fn create_emitter() -> LycerisEmitter {
     }
     });
     
-    tokio::spawn({
-        let emitter = emitter.clone();
-        async move {
-            emitter
-                .on(Event::Console, |line: String| {
-                    println!("Minecraft: {}", line);
-                })
-                .await;
-            }
-    });
-    
+    // Game console lines are handled by the launch (frontend + capped copy in launcher.log).
+    // Each listener costs one thread per line in the emitter crate, so there is only one.
     emitter
 }
 
@@ -405,6 +396,9 @@ where
     emitter
 }
 
+/// Game console lines copied to launcher.log per launch
+const MAX_GAME_LINES_IN_LAUNCHER_LOG: usize = 3000;
+
 /// Launch Minecraft using Lyceris with token refresh support
 pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: UserSettings, app: tauri::AppHandle) -> Result<()> {
     // Reserve the modpack before the slow install/verify step so a double click can't start two clients
@@ -437,9 +431,20 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
             },
         ));
         let emitter_clone = emitter.clone();
+        let printed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         tokio::spawn(async move {
             emitter_clone
                 .on(Event::Console, move |line: String| {
+                    // launcher.log keeps the game's start (where load errors are); the rest
+                    // is in the instance's logs/latest.log and made launcher.log grow
+                    // without limit during long sessions
+                    match printed.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+                        n if n < MAX_GAME_LINES_IN_LAUNCHER_LOG => println!("Minecraft: {}", line),
+                        n if n == MAX_GAME_LINES_IN_LAUNCHER_LOG => println!(
+                            "Minecraft: [more game output is not copied here: see logs/latest.log in the instance folder]"
+                        ),
+                        _ => {}
+                    }
                     let _ = log_tx.send(line);
                 })
                 .await;
@@ -1006,13 +1011,16 @@ fn watch_game_exit(
                 exit_code, played_secs, crash_report, diagnosis);
         }
 
+        // The dialog text is easy to screenshot or copy: no Windows user name in it
+        let home = crate::share_log::home_dir_string();
+        let shown = |text: &str| crate::share_log::redact(text, home.as_deref()).0;
         let _ = app.emit(&format!("minecraft-exited-{}", modpack_id), serde_json::json!({
             "crashed": crashed,
             "exitCode": exit_code,
-            "crashReport": crash_report,
+            "crashReport": crash_report.as_deref().map(|path| shown(&crash_report_for_display(&instance_dir, path))),
             "shortSession": short_session,
             "cause": diagnosis.as_ref().map(|d| d.cause),
-            "causeLine": diagnosis.as_ref().map(|d| d.line.clone()),
+            "causeLine": diagnosis.as_ref().map(|d| shown(&d.line)),
         }));
         crate::tray::on_game_exited(&app, &modpack_id);
     });
@@ -1147,6 +1155,29 @@ mod crash_tests {
         let launched_later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
         assert_eq!(diagnose_crash(&dir, None, Some(launched_later)), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Crash report path as the player sees it: relative to the instance folder
+/// (`crash-reports/crash-....txt`), which is what matters and hides the user name
+fn crash_report_for_display(instance_dir: &std::path::Path, report: &str) -> String {
+    std::path::Path::new(report)
+        .strip_prefix(instance_dir)
+        .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| report.to_string())
+}
+
+#[cfg(test)]
+mod crash_display_tests {
+    #[test]
+    fn crash_report_is_shown_relative_to_the_instance() {
+        let instance = std::path::Path::new("/home/alguien/LKLauncher/instances/pack");
+        let report = instance.join("crash-reports").join("crash-1.txt");
+        assert_eq!(
+            super::crash_report_for_display(instance, &report.to_string_lossy()),
+            "crash-reports/crash-1.txt"
+        );
+        assert_eq!(super::crash_report_for_display(instance, "/elsewhere/x.txt"), "/elsewhere/x.txt");
     }
 }
 
