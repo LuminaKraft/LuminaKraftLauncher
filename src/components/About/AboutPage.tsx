@@ -3,11 +3,13 @@ import { useTranslation } from 'react-i18next';
 import { Download, ExternalLink, Heart, Globe, RefreshCw, CheckCircle, AlertCircle } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { updateService, UpdateInfo } from '../../services/updateService';
+import { version as packageVersion } from '../../../package.json';
 
 const AboutPage: React.FC = () => {
   const { t } = useTranslation();
-  // Version is automatically updated by release.js
-  const currentVersion = "0.0.9-alpha.2";
+  // Shown until Tauri answers get_launcher_version (and in the browser). package.json is kept
+  // in sync by release.js; the old hard-coded value here was never updated (A-90).
+  const currentVersion = packageVersion;
   const [loadedVersion, setLoadedVersion] = useState<string>(currentVersion);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState<boolean>(false);
