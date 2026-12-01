@@ -14,7 +14,7 @@ interface LoadingModalProps {
 
 export const LoadingModal: React.FC<LoadingModalProps> = ({
   isOpen,
-  message = 'Loading...',
+  message,
   submessage,
   onCancel,
   cancelDelay = 3000
@@ -38,7 +38,7 @@ export const LoadingModal: React.FC<LoadingModalProps> = ({
   }, [isOpen, onCancel, cancelDelay]);
 
   return (
-    <Modal open={isOpen} onClose={() => {}} dismiss="none" title={message} size="sm">
+    <Modal open={isOpen} onClose={() => {}} dismiss="none" title={message ?? t('common.loading')} size="sm">
       <div className="flex flex-col items-center space-y-4 pt-2">
         {/* Spinner */}
         <div className="relative">
