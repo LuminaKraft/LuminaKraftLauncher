@@ -41,7 +41,7 @@
   },
   "src/components/Modpacks/Details/ModpackScreenshotGallery.tsx": {
     "no-restricted-syntax": {
-      "count": 8
+      "count": 2
     }
   },
   "src/components/Modpacks/Details/Sections/LogsSection.tsx": {
