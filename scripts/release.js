@@ -76,6 +76,16 @@ function updateVersion(newVersion, isPrerelease = false) {
       update: (content) => {
         return content.replace(/const currentVersion = ".*?"/, `const currentVersion = "${newVersion}"`);
       }
+    },
+    {
+      // Otherwise the next cargo build rewrites it and leaves an uncommitted change
+      path: 'src-tauri/Cargo.lock',
+      update: (content) => {
+        return content.replace(
+          /(name = "luminakraft-launcher"\r?\nversion = ")[^"]*(")/,
+          `$1${newVersion}$2`
+        );
+      }
     }
   ];
 
@@ -145,7 +155,8 @@ async function commitAndTag(version, isPrerelease = false) {
       'package.json',
       'src-tauri/tauri.conf.json',
       'src-tauri/Cargo.toml',
-      'src/components/Layout/Sidebar.tsx'
+      'src/components/Layout/Sidebar.tsx',
+      'src-tauri/Cargo.lock'
     ];
     const releaseFiles = [...versionFiles, 'CHANGELOG.md'];
 
