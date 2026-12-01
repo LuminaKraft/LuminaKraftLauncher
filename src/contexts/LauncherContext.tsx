@@ -1259,7 +1259,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
               });
 
               playingCountRef.current += 1;
-              if (state.userSettings.discordRichPresence !== false) {
+              // Read the setting now, not as it was when Play was pressed
+              if (launcherService.getUserSettings().discordRichPresence !== false) {
                 const playing = state.modpacksData?.modpacks.find(m => m.id === modpackId);
                 playingNameFor(modpackId, playing?.name, async () =>
                   (await launcherService.getInstanceMetadata(modpackId))?.name
@@ -1302,7 +1303,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
               }
 
               playingCountRef.current = Math.max(0, playingCountRef.current - 1);
-              if (playingCountRef.current === 0 && state.userSettings.discordRichPresence !== false) {
+              if (playingCountRef.current === 0 && launcherService.getUserSettings().discordRichPresence !== false) {
                 showMenuPresence();
               }
 
