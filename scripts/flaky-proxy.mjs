@@ -24,7 +24,8 @@ const loss = Number(args.loss ?? 0.02);
 const cutEvery = Number(args['cut-every'] ?? 45) * 1000;
 const cutFor = Number(args['cut-for'] ?? 10) * 1000;
 const start = Date.now();
-const stats = { tunnels: 0, refused: 0, killed: 0, bytes: 0, lossDelayMs: 0, stallMs: 0 };
+const stats = { tunnels: 0, refused: 0, upstreamErrors: 0, killed: 0, bytes: 0, lossDelayMs: 0, stallMs: 0 };
+const log = (msg) => console.error(`[${Math.round((Date.now() - start) / 1000)}s] ${msg}`);
 
 // The network is down during the last `cutFor` ms of each `cutEvery` cycle (a clean start first)
 const downUntil = () => {
@@ -64,6 +65,7 @@ server.on('connect', async (req, client, head) => {
   const down = downUntil();
   if (down && mode === 'reset') {
     stats.refused++;
+    log(`refused ${req.url} (network down)`);
     client.destroy();
     return;
   }
@@ -78,6 +80,11 @@ server.on('connect', async (req, client, head) => {
   });
   const pair = { client, upstream };
   open.add(pair);
+  upstream.on('error', (e) => {
+    if (!upstream.connecting) return;
+    stats.upstreamErrors++;
+    log(`upstream error for ${req.url}: ${e.code || e.message}`);
+  });
   const close = () => {
     open.delete(pair);
     client.destroy();
@@ -103,6 +110,7 @@ if (mode === 'reset' && cutEvery > 0) {
 server.listen(port, '127.0.0.1', () =>
   console.error(`flaky proxy on :${port} mode=${mode} latency=${latency}ms loss=${loss} cut=${cutFor / 1000}s every ${cutEvery / 1000}s`),
 );
+setInterval(() => log('STATS ' + JSON.stringify({ ...stats, open: open.size })), 30000).unref();
 const report = () => {
   console.error('STATS ' + JSON.stringify(stats));
   process.exit(0);
