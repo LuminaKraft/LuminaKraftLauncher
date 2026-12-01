@@ -71,20 +71,42 @@ Varias cosas que este documento daba por pendientes ya están en el código:
 
 Lo único que falta de verdad:
 
-- Probar con un modpack real (instalar, actualizar, copias de `saves/`, RAM, Temurin).
-- **Bandeja al jugar:** probar con el juego abierto, en local con un `.mrpack`.
+- ~~Probar con un modpack real~~ y ~~bandeja al jugar~~: hecho el 2026-12-01, ver "Pruebas con el juego abierto". Solo queda sin probar **actualizar** un modpack a una versión nueva.
 - **Discord Rich Presence:** crear la app en el Developer Portal y pegar el Application ID en `DISCORD_APP_ID` (`src-tauri/src/discord_presence.rs:14`).
 - **Diseño visual (`docs/design/diseno-visual.md`):** fases 0 a 5 hechas (2026-12-01; L-01, L-03, L-04, L-08 y L-09 aprobados). Queda lo marcado como versión 2 (formularios de publicar, asistente, ventana de opciones, colores de marcas, nombres técnicos de Ajustes, mayúsculas). Comprobado el 2026-12-01 en el navegador contra la Supabase local: Inicio, Explorar (tarjeta con ratón y teclado), Detalle (pestañas, versiones con "v", sin insignias vacías), Mis Modpacks, Cuenta, Ajustes y Acerca de (versión 0.1.10). La app de escritorio compila y arranca sin errores, pero no se ha manejado su ventana (no había control del escritorio en la sesión). Importar un ZIP roto en la app de escritorio: comprobado por el dueño el 2026-12-01, sale la ventana "ZIP dañado" con el error original en los detalles.
+
+## Pruebas con el juego abierto (2026-12-01)
+
+En la app de escritorio (versión dev contra la Supabase local, y versión release para el log), con dos modpacks de Modrinth para Fabric 1.20.1: Fabulously Optimized 5.4.1 (instancia `Fabulously_Optimized`) y Cobblemon 1.5.2 (para cancelar).
+
+**Funciona:**
+- Bandeja al jugar: el launcher se esconde al abrir el juego y vuelve al cerrarlo.
+- Diálogo de crash.
+- Copias de `saves/`: se crean al reinstalar y se pueden restaurar.
+- La RAM personalizada se conserva tras Reparar.
+- Temurin por modpack y perfil de JVM "Equilibrado".
+- Cancelar una instalación.
+- Log censurado: oculta `C:\Users\<usuario>` (probado con la versión release).
+- Arreglo `3391d03`: al abrir un modpack importado no sale ningún "Error fetching modpack from Supabase" y no se hace ninguna petición a Supabase.
+- Arreglo `2b041ef`: al cancelar la importación de Cobblemon (al 75 %) se borra `instances/Cobblemon_Modpack_Fabric_` y el modpack desaparece de "Mis Modpacks".
+
+**Detalles menores vistos (sin arreglar):**
+- Si cancelas estando en la página del modpack, esta se queda en "Importando modpack… Por favor espera" con un botón "Instalar". Se arregla al pulsar "Volver a la Lista".
+- Cancelar sale dos veces en la consola como error ("Error installing modpack from ZIP: … INSTALL_CANCELLED"), aunque lo ha pedido el jugador.
+
+**Sin explicar:** la versión dev se cerró sola una vez con la bandeja activada y no se repitió en 20 pruebas. Desde `7f674b4`, `launcher.log` apunta con hora por qué se cierra el launcher; si vuelve a pasar en la versión release, mirar ahí.
+
+**Truco para probar:** arrancar la app con `$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'` permite leer su consola y pulsar botones desde fuera (protocolo de depuración de Chrome en `127.0.0.1:9222`). La ventana de elegir archivo es la de Windows y hay que manejarla a mano: Tauri no deja sustituir `__TAURI_INTERNALS__.invoke`.
 
 ## Sin la key de Supabase de producción (decidido el 2026-12-01)
 
 El compañero que lleva Supabase **no va a pasar** la key de producción (`.env.local`). Todo se prueba contra la Supabase local del repo Backend (`supabase start`).
 
 **Se puede hacer sin la key:**
-- Instalar, actualizar, reparar y lanzar modpacks `.mrpack` de Modrinth en modo sin conexión (el juego no llama a Supabase). Sin probar aún con el juego abierto.
+- Instalar, actualizar, reparar y lanzar modpacks `.mrpack` de Modrinth en modo sin conexión (el juego no llama a Supabase). Probado con el juego abierto el 2026-12-01 (salvo actualizar).
 - Modpacks de CurseForge en local, si creas tu propia key de CurseForge (gratis) en `supabase/functions/.env` del backend y arrancas `supabase functions serve`.
 - Iniciar sesión con Microsoft para jugar (va directo a Microsoft, no a Supabase). Sin probar en local.
-- Todo lo que está pendiente de probar: copias de `saves/`, RAM, Temurin, perfiles de JVM, diálogo de crash, bandeja al jugar, log censurado.
+- Copias de `saves/`, RAM, Temurin, perfiles de JVM, diálogo de crash, bandeja al jugar y log censurado: todo probado el 2026-12-01.
 - Discord Rich Presence (solo necesita el Application ID de Discord, no Supabase).
 - Todo el diseño visual, los tests de JS y Rust y el instalador sin firmar.
 - El catálogo de prueba de la Supabase local (los modpacks del `seed.sql`, que tienen la URL falsa).
