@@ -80,14 +80,19 @@ fn install_aborts() -> &'static std::sync::Mutex<std::collections::HashMap<Strin
 /// Same as `install_modpack_with_shared_storage`, but the install can be stopped with
 /// `cancel_install`. It runs in its own task; aborting drops it at the next await, which
 /// stops every download in flight and releases the install lock.
-pub async fn install_modpack_cancellable<F>(
+///
+/// `before_install` (the world backup) runs first inside the same task: it holds the
+/// install lock too, so a double click can't start two backups, and Cancel stops it.
+pub async fn install_modpack_cancellable<F, B>(
     modpack: Modpack,
     settings: UserSettings,
     emit_progress: F,
     force_clean_install: bool,
+    before_install: B,
 ) -> Result<Vec<serde_json::Value>>
 where
     F: Fn(String, f32, String) + Send + Sync + 'static + Clone,
+    B: std::future::Future<Output = ()> + Send + 'static,
 {
     let modpack_id = modpack.id.clone();
     // Take the lock BEFORE spawning and keep it until the cancel cleanup is done: checking
@@ -98,7 +103,10 @@ where
     // Folder of a first install: a cancel removes it, so no empty instance is left behind
     let new_instance_dir = filesystem::get_instance_dir(&modpack_id).ok().map(NewInstanceDir::before_install);
 
-    let task = tokio::spawn(install_with_lock_held(modpack, settings, emit_progress, force_clean_install));
+    let task = tokio::spawn(async move {
+        before_install.await;
+        install_with_lock_held(modpack, settings, emit_progress, force_clean_install).await
+    });
     if let Ok(mut aborts) = install_aborts().lock() {
         aborts.insert(modpack_id.clone(), task.abort_handle());
     }

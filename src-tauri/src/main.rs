@@ -571,10 +571,24 @@ async fn run_install(app: tauri::AppHandle, modpack: Modpack, settings: UserSett
     // The id becomes the instance folder, which a cancel deletes
     validate_modpack_id(&modpack.id).map_err(|e| anyhow::anyhow!(e))?;
     let emit_progress = install_progress_emitter(app.clone(), modpack.id.clone(), kind);
-    if settings.backup_worlds_before_update != Some(false) {
-        backup_worlds_before_install(&app, &modpack.id, &emit_progress).await;
+    let backup_enabled = settings.backup_worlds_before_update != Some(false);
+    let (backup_app, backup_id, backup_progress) = (app.clone(), modpack.id.clone(), emit_progress.clone());
+    let before_install = async move {
+        if backup_enabled {
+            backup_worlds_before_install(&backup_app, &backup_id, &backup_progress).await;
+        }
+    };
+    launcher::install_modpack_cancellable(modpack, settings, emit_progress, force_clean_install, before_install).await
+}
+
+/// Sets the flag when dropped: a cancelled install drops the backup future, and the
+/// ZIP being written on the blocking thread sees the flag and stops.
+struct StopOnDrop(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
     }
-    launcher::install_modpack_cancellable(modpack, settings, emit_progress, force_clean_install).await
 }
 
 /// Zips an existing instance's saves/ before it is updated or reinstalled.
@@ -589,8 +603,10 @@ async fn backup_worlds_before_install(app: &tauri::AppHandle, modpack_id: &str, 
     emit_progress("progress.backingUpWorlds".to_string(), 2.0, "backing_up_worlds".to_string());
     let backups_dir = world_backup::backups_dir(&root, modpack_id);
     let free = launcher::free_disk_bytes(&root);
+    let stop = StopOnDrop(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    let stop_flag = stop.0.clone();
     let result = tokio::task::spawn_blocking(move || {
-        world_backup::backup_saves(&instance_dir, &backups_dir, world_backup::KEEP, &world_backup::now_stamp(), free)
+        world_backup::backup_saves(&instance_dir, &backups_dir, world_backup::KEEP, &world_backup::now_stamp(), free, &stop_flag)
     })
     .await
     .map_err(|e| anyhow::anyhow!(e.to_string()))
