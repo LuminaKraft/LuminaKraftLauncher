@@ -617,7 +617,10 @@
     "childAccount": "This is a child account and needs permission from the family adult in Microsoft to play.",
     "authNetwork": "Could not reach Microsoft. Check your internet connection and try again.",
     "confirmSignOutMicrosoft": "Are you sure you want to sign out? Your Microsoft account data will be removed.",
-    "signOutFailed": "Could not sign out"
+    "signOutFailed": "Could not sign out",
+    "notLinked": "Not linked",
+    "unlinkFailed": "Could not unlink your {{provider}} account",
+    "unlinked": "{{provider}} account unlinked"
   },
   "about": {
     "title": "About",

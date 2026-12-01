@@ -618,7 +618,10 @@
     "authenticated": "Sesión iniciada con Microsoft",
     "confirmUnlinkDiscord": "¿Seguro que quieres desvincular tu cuenta de Discord? No podrás publicar modpacks hasta que la vuelvas a vincular.",
     "discordUnlinked": "Cuenta de Discord desvinculada",
-    "discordUnlinkFailed": "No se pudo desvincular la cuenta de Discord"
+    "discordUnlinkFailed": "No se pudo desvincular la cuenta de Discord",
+    "notLinked": "Sin vincular",
+    "unlinkFailed": "No se pudo desvincular la cuenta de {{provider}}",
+    "unlinked": "Cuenta de {{provider}} desvinculada"
   },
   "about": {
     "title": "Acerca de",

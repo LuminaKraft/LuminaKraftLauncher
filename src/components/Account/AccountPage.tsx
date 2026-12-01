@@ -288,7 +288,7 @@ const AccountPage: React.FC = () => {
       setLinkedProviders([]);
     } catch (error) {
       console.error('Sign out error:', error);
-      toast.error('Failed to sign out');
+      toast.error(t('auth.signOutFailed'));
     }
   };
 
@@ -311,7 +311,7 @@ const AccountPage: React.FC = () => {
 
   const handleUnlinkProvider = async (provider: 'github' | 'google' | 'azure' | 'discord') => {
     if (!canUnlink) {
-      toast.error(t('auth.cannotUnlinkOnlyProvider') || 'Cannot unlink your only provider');
+      toast.error(t('auth.cannotUnlinkOnlyProvider'));
       return;
     }
 
@@ -319,7 +319,7 @@ const AccountPage: React.FC = () => {
     const success = await authService.unlinkProvider(provider);
 
     if (success) {
-      toast.success(`${provider.charAt(0).toUpperCase() + provider.slice(1)} account unlinked`);
+      toast.success(t('auth.unlinked', { provider: provider.charAt(0).toUpperCase() + provider.slice(1) }));
       // Reload providers after unlinking
       const providers = await authService.getLinkedProviders();
       setLinkedProviders(providers);
@@ -327,7 +327,7 @@ const AccountPage: React.FC = () => {
         setDiscordAccount(null);
       }
     } else {
-      toast.error(`Failed to unlink ${provider} account`);
+      toast.error(t('auth.unlinkFailed', { provider: provider.charAt(0).toUpperCase() + provider.slice(1) }));
     }
   };
 
@@ -341,14 +341,14 @@ const AccountPage: React.FC = () => {
       const success = await authService.deleteAccount();
 
       if (success) {
-        toast.success('Account deleted successfully');
+        toast.success(t('auth.accountDeleted'));
         setLuminaKraftUser(null);
       } else {
-        toast.error('Failed to delete account');
+        toast.error(t('auth.deleteAccountFailed'));
       }
     } catch (error) {
       console.error('Delete account error:', error);
-      toast.error('Failed to delete account');
+      toast.error(t('auth.deleteAccountFailed'));
     }
   };
 
@@ -409,7 +409,7 @@ const AccountPage: React.FC = () => {
         variant="default"
       />
 
-      <h1 className="text-3xl font-bold text-white mb-6">Account</h1>
+      <h1 className="text-3xl font-bold text-white mb-6">{t('navigation.account')}</h1>
 
       {/* LuminaKraft Account Section */}
       <div className="bg-dark-900 rounded-lg p-6 border border-dark-700 mb-6">
@@ -462,7 +462,7 @@ const AccountPage: React.FC = () => {
                         <button
                           onClick={() => handleUnlinkProvider('discord')}
                           disabled={!canUnlink}
-                          title={!canUnlink ? (t('auth.cannotUnlinkOnlyProvider') || 'Cannot unlink only provider') : ''}
+                          title={!canUnlink ? t('auth.cannotUnlinkOnlyProvider') : ''}
                           className={`text-sm font-medium px-3 py-1 rounded transition-colors ${canUnlink
                             ? 'text-red-400 hover:text-red-300 hover:bg-red-400/10'
                             : 'text-gray-600 cursor-not-allowed'
@@ -506,7 +506,7 @@ const AccountPage: React.FC = () => {
                       </div>
                       <span className="text-dark-300 group-hover:text-white transition-colors font-medium">Discord</span>
                     </div>
-                    <span className="text-xs text-gray-500">Not linked</span>
+                    <span className="text-xs text-gray-500">{t('auth.notLinked')}</span>
                   </button>
                 )}
 
@@ -527,7 +527,7 @@ const AccountPage: React.FC = () => {
                     <button
                       onClick={() => handleUnlinkProvider('github')}
                       disabled={!canUnlink}
-                      title={!canUnlink ? (t('auth.cannotUnlinkOnlyProvider') || 'Cannot unlink only provider') : ''}
+                      title={!canUnlink ? t('auth.cannotUnlinkOnlyProvider') : ''}
                       className={`text-sm font-medium px-3 py-1 rounded transition-colors ${canUnlink
                         ? 'text-red-400 hover:text-red-300 hover:bg-red-400/10'
                         : 'text-gray-600 cursor-not-allowed'
@@ -549,7 +549,7 @@ const AccountPage: React.FC = () => {
                       </div>
                       <span className="text-dark-300 group-hover:text-white transition-colors font-medium">GitHub</span>
                     </div>
-                    <span className="text-xs text-gray-500">Not linked</span>
+                    <span className="text-xs text-gray-500">{t('auth.notLinked')}</span>
                   </button>
                 )}
 
@@ -573,7 +573,7 @@ const AccountPage: React.FC = () => {
                     <button
                       onClick={() => handleUnlinkProvider('google')}
                       disabled={!canUnlink}
-                      title={!canUnlink ? (t('auth.cannotUnlinkOnlyProvider') || 'Cannot unlink only provider') : ''}
+                      title={!canUnlink ? t('auth.cannotUnlinkOnlyProvider') : ''}
                       className={`text-sm font-medium px-3 py-1 rounded transition-colors ${canUnlink
                         ? 'text-red-400 hover:text-red-300 hover:bg-red-400/10'
                         : 'text-gray-600 cursor-not-allowed'
@@ -598,7 +598,7 @@ const AccountPage: React.FC = () => {
                       </div>
                       <span className="text-dark-300 group-hover:text-white transition-colors font-medium">Google</span>
                     </div>
-                    <span className="text-xs text-gray-500">Not linked</span>
+                    <span className="text-xs text-gray-500">{t('auth.notLinked')}</span>
                   </button>
                 )}
 
@@ -619,7 +619,7 @@ const AccountPage: React.FC = () => {
                     <button
                       onClick={() => handleUnlinkProvider('azure')}
                       disabled={!canUnlink}
-                      title={!canUnlink ? (t('auth.cannotUnlinkOnlyProvider') || 'Cannot unlink only provider') : ''}
+                      title={!canUnlink ? t('auth.cannotUnlinkOnlyProvider') : ''}
                       className={`text-sm font-medium px-3 py-1 rounded transition-colors ${canUnlink
                         ? 'text-red-400 hover:text-red-300 hover:bg-red-400/10'
                         : 'text-gray-600 cursor-not-allowed'
@@ -641,7 +641,7 @@ const AccountPage: React.FC = () => {
                       </div>
                       <span className="text-dark-300 group-hover:text-white transition-colors font-medium">Microsoft</span>
                     </div>
-                    <span className="text-xs text-gray-500">Not linked</span>
+                    <span className="text-xs text-gray-500">{t('auth.notLinked')}</span>
                   </button>
                 )}
               </div>

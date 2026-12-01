@@ -11,7 +11,7 @@
   },
   "src/components/Account/AccountPage.tsx": {
     "no-restricted-syntax": {
-      "count": 38
+      "count": 28
     }
   },
   "src/components/Common/OfflineBanner.tsx": {
