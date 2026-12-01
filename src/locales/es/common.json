@@ -394,7 +394,7 @@
     "maxConcurrentWrites": "Máximas escrituras concurrentes",
     "maxConcurrentWritesDesc": "La cantidad máxima de archivos que el launcher puede escribir en el disco a la vez. Establézcalo a un valor más bajo si experimenta errores de E/S frecuentes. (requiere reiniciar la aplicación para que surta efecto)",
     "java": "Java",
-    "api": "Estado del Backend",
+    "api": "Conexión con LuminaKraft",
     "language": "Idioma",
     "selectLanguage": "Seleccionar idioma",
     "currentLanguage": "Idioma actual: {{language}}",
@@ -719,7 +719,7 @@
     }
   },
   "metaStorage": {
-    "title": "Almacenamiento Meta",
+    "title": "Archivos compartidos del juego",
     "totalSize": "Espacio Total",
     "resourceCounts": "Recursos Instalados",
     "minecraftVersions": "Versiones de Minecraft",

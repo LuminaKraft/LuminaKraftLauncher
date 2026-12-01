@@ -398,7 +398,7 @@
     "maxConcurrentWrites": "Maximum concurrent writes",
     "maxConcurrentWritesDesc": "The maximum amount of files the launcher can write to the disk at once. Set this to a lower value if you are frequently getting I/O errors. (app restart required to take effect)",
     "java": "Java",
-    "api": "Backend Status",
+    "api": "LuminaKraft connection",
     "language": "Language",
     "selectLanguage": "Select language",
     "currentLanguage": "Current language: {{language}}",
@@ -718,7 +718,7 @@
     }
   },
   "metaStorage": {
-    "title": "Storage",
+    "title": "Shared game files",
     "totalSize": "Total storage size",
     "minecraftVersions": "Minecraft versions installed",
     "javaInstallations": "Java installations",
