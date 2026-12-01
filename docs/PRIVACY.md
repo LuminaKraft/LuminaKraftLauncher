@@ -73,8 +73,10 @@ SDKs**.
 LuminaKraft uses these providers to operate the service:
 
 - **Supabase** — database, authentication and server functions for the account service.
-- **Cloudflare** — website hosting/CDN and file storage (R2) for modpacks and images. The LuminaKraft website uses
-  Cloudflare's privacy-friendly analytics and bot protection.
+- **Cloudflare** — website hosting/CDN and file storage (R2) for modpacks and images. The LuminaKraft website uses no analytics or
+  advertising trackers; its only cookie remembers your language choice. To display, the website loads fonts and icons
+  (Google Fonts, cdnjs), player avatars (mc-heads.net) and, on some pages, content from PayPal (donation button) and
+  TikTok (embedded video); those services can see your IP address.
 - **Microsoft / Mojang** and **Discord** — sign-in providers and sources of the profile data listed above.
 - **CurseForge and Modrinth** — modpack files and metadata. Requests for CurseForge data go through LuminaKraft's
   server so that the launcher does not need to hold an API key; those requests contain the file IDs you are installing
@@ -199,8 +201,10 @@ plano. Si no hay almacén de credenciales, se guardan en el almacenamiento local
 LuminaKraft usa estos proveedores para operar el servicio:
 
 - **Supabase** — base de datos, autenticación y funciones de servidor del servicio de cuentas.
-- **Cloudflare** — alojamiento/CDN de la web y almacenamiento (R2) de modpacks e imágenes. La web de LuminaKraft usa
-  analítica respetuosa con la privacidad y protección antibots de Cloudflare.
+- **Cloudflare** — alojamiento/CDN de la web y almacenamiento (R2) de modpacks e imágenes. La web de LuminaKraft no usa analítica ni
+  rastreadores publicitarios; su única cookie recuerda tu idioma. Para mostrarse, la web carga fuentes e iconos (Google
+  Fonts, cdnjs), avatares de jugadores (mc-heads.net) y, en algunas páginas, contenido de PayPal (botón de donación) y
+  TikTok (vídeo incrustado); esos servicios pueden ver tu IP.
 - **Microsoft / Mojang** y **Discord** — proveedores de inicio de sesión y origen de los datos de perfil indicados.
 - **CurseForge y Modrinth** — archivos y datos de los modpacks. Las peticiones de CurseForge pasan por el servidor de
   LuminaKraft para que el launcher no lleve una clave de API; incluyen los IDs de archivo que instalas y tu sesión
