@@ -1905,7 +1905,10 @@ class LauncherService {
         }
       }
     } catch (error) {
-      console.error('Error installing modpack from ZIP:', error);
+      // A cancel asked for by the player is not an error; the caller reports it
+      if (!String(error instanceof Error ? error.message : error).includes('INSTALL_CANCELLED')) {
+        console.error('Error installing modpack from ZIP:', error);
+      }
       throw error;
     }
   }

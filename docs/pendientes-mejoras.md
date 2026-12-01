@@ -92,7 +92,7 @@ En la app de escritorio (versión dev contra la Supabase local, y versión relea
 
 **Detalles menores vistos (arreglados y comprobados en la app el 2026-12-01):**
 - Si cancelas estando en la página del modpack, esta se quedaba en "Importando modpack… Por favor espera" con un botón "Instalar". Ahora vuelve sola a la lista.
-- Cancelar sale dos veces en la consola como error ("Error installing modpack from ZIP: … INSTALL_CANCELLED"), aunque lo ha pedido el jugador.
+- Cancelar salía dos veces en la consola como error ("Error installing modpack from ZIP: … INSTALL_CANCELLED"). Ahora solo sale "[Import] Import cancelled by the player".
 
 **Sin explicar:** la versión dev se cerró sola una vez con la bandeja activada y no se repitió en 20 pruebas. Desde `7f674b4`, `launcher.log` apunta con hora por qué se cierra el launcher; si vuelve a pasar en la versión release, mirar ahí.
 
