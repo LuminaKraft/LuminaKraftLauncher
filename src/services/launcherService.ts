@@ -716,7 +716,9 @@ class LauncherService {
 
       const modpack = this.modpacksData?.modpacks.find((m: any) => m.id === modpackId);
       if (!modpack) {
-        return 'error';
+        // Installed but not in the catalog (imported from a file): playable, with no
+        // catalog version to compare. Same as the local instances loaded at startup.
+        return 'installed';
       }
 
       if (metadata.version !== modpack.version) {

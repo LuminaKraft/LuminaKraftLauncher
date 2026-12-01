@@ -50,6 +50,17 @@ beforeEach(() => {
   readFileMock.mockReset();
 });
 
+describe('getModpackStatus for an imported modpack', () => {
+  it('is installed (Play), not error (Repair), after Repair or Reinstall', async () => {
+    invokeMock.mockImplementation((command: string) =>
+      Promise.resolve(command === 'get_instance_metadata'
+        ? JSON.stringify({ id: 'Fabulously_Optimized', version: '5.4.1' })
+        : undefined));
+    const svc = await service();
+    await expect(svc.getModpackStatus('Fabulously_Optimized')).resolves.toBe('installed');
+  });
+});
+
 describe('reinstallImportedModpack', () => {
   it('does nothing when the player closes the file picker', async () => {
     openMock.mockResolvedValue(null);
