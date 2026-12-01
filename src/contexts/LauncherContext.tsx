@@ -522,8 +522,12 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
     // Helper that performs the refresh call and updates settings
     const doRefresh = async () => {
+      // Read the token when the timer fires: the effect may have run before the tokens
+      // came back from the OS credential store, when it was still ''
+      const refreshToken = launcherService.getUserSettings().microsoftAccount?.refreshToken;
+      if (!refreshToken) return;
       try {
-        const refreshedAccount = await authService.refreshMicrosoftToken(microsoftAccount.refreshToken);
+        const refreshedAccount = await authService.refreshMicrosoftToken(refreshToken);
         if (refreshedAccount) {
           // Persist the new tokens and expiration
           updateUserSettings({
@@ -557,7 +561,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     return () => {
       clearTimeout(timeoutId);
     };
-  }, [state.userSettings.authMethod, state.userSettings.microsoftAccount?.exp]);
+    // refreshToken: run again once the tokens load from the credential store
+  }, [state.userSettings.authMethod, state.userSettings.microsoftAccount?.exp, state.userSettings.microsoftAccount?.refreshToken]);
 
   // Discord Rich Presence: "In the menu" while idle (the launch flow switches it to playing)
   const playingCountRef = useRef(0);
@@ -746,10 +751,14 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   };
 
   const updateUserSettings = async (settings: Partial<UserSettings>) => {
+    // Start from the service's settings, not from `state`: listeners registered once
+    // (token refresh, sign-out) hold the state of the first render, and saving that
+    // copy undid every setting changed since the launcher opened
+    const current = launcherService.getUserSettings();
     // IMPORTANT: Ensure clientToken is preserved - it's critical for rate limiting
-    const existingClientToken = state.userSettings.clientToken || launcherService.getUserSettings().clientToken;
+    const existingClientToken = current.clientToken || state.userSettings.clientToken;
     const newSettings = {
-      ...state.userSettings,
+      ...current,
       ...settings,
       clientToken: existingClientToken // Always preserve clientToken
     };
@@ -760,8 +769,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     });
 
     // If username changed and user is authenticated, sync with Supabase
-    if (settings.username && settings.username !== state.userSettings.username) {
-      if (state.userSettings.authMethod === 'microsoft' || state.userSettings.authMethod === 'discord' || state.userSettings.authMethod === 'both') {
+    if (settings.username && settings.username !== current.username) {
+      if (current.authMethod === 'microsoft' || current.authMethod === 'discord' || current.authMethod === 'both') {
         const authService = AuthService.getInstance();
         await authService.updateMinecraftUsername(settings.username);
       }
