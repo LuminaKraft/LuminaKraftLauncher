@@ -1539,6 +1539,7 @@
       "unauthorized": "File not allowed: {{path}}",
       "missing": "Missing file: {{path}}",
       "invalidSignature": "The integrity data is damaged or was edited",
+      "missingData": "The integrity data is missing: press Repair to restore the modpack's files",
       "readError": "Some files could not be read (an antivirus may be scanning them). Wait a moment and try again.",
       "outdated": "Your modpack version does not match the server"
     }

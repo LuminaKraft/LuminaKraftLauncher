@@ -757,20 +757,34 @@ async fn repair_minecraft(app: tauri::AppHandle, modpack_id: String, settings: U
 
 
 
-/// Verify instance integrity before launching (anti-cheat for official/partner modpacks)
-/// Returns: { "valid": bool, "issues": string[], "migrated": bool }
-/// - valid: true if integrity check passed
-/// - issues: list of problems found (modified files, unauthorized mods, etc.)
-/// - migrated: true if this was a legacy installation that was auto-migrated
+/// Issue returned when a modpack that must be verified has no integrity data
+const MISSING_INTEGRITY_ISSUE: &str = "Missing integrity data: repair the modpack";
+
+/// Category to verify with: the server's (authoritative) when known, else the local one.
+/// `instance.json` can be edited, so turning "official" into "community" there must not
+/// switch the check off while the launcher knows better.
+fn effective_category(server: Option<&str>, local: Option<&str>) -> Option<String> {
+    match server {
+        Some(c @ ("official" | "partner" | "community")) => Some(c.to_string()),
+        _ => local.map(str::to_string),
+    }
+}
+
+/// Verify instance integrity before launching (anti-cheat for official/partner modpacks).
+/// Not a real anti-cheat: the signing key ships with the launcher. It catches accidental
+/// changes and makes casual tampering harder.
+/// Returns: { "isValid": bool, "issues": string[], "outdated"?: bool }
 /// - expected_zip_sha256: optional SHA256 from server (Supabase modpack_versions.file_sha256)
+/// - override_*: the server's values (category and permissions), preferred over instance.json
 #[tauri::command]
 async fn verify_instance_integrity(
     modpack_id: String,
     expected_zip_sha256: Option<String>,
     override_allow_custom_mods: Option<bool>,
-    override_allow_custom_resourcepacks: Option<bool>
+    override_allow_custom_resourcepacks: Option<bool>,
+    override_category: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    use modpack::integrity::{verify_integrity, create_integrity_data, format_issues};
+    use modpack::integrity::{verify_integrity, format_issues};
     
     println!("🔐 Verifying integrity for instance: {}", modpack_id);
     
@@ -789,8 +803,15 @@ async fn verify_instance_integrity(
     
     // If it's a community/imported modpack AND has no protection enabled, skip verification
     // But if protection is enabled, verify regardless of category
-    let is_managed_category = metadata.category.as_deref() == Some("official") 
-        || metadata.category.as_deref() == Some("partner");
+    let category = effective_category(override_category.as_deref(), metadata.category.as_deref());
+    let is_managed_category = matches!(category.as_deref(), Some("official" | "partner"));
+    if category != metadata.category {
+        println!("🔄 Syncing category from the server to instance.json: {:?}", category);
+        metadata.category = category;
+        if let Err(e) = filesystem::save_instance_metadata(&metadata).await {
+            println!("⚠️ Failed to save the category during verification: {}", e);
+        }
+    }
         
     if !is_managed_category && !has_protection {
         println!("🔓 Skipping integrity check for unprotected community modpack");
@@ -905,47 +926,15 @@ async fn verify_instance_integrity(
             }
         }
         None => {
-            // Legacy installation - perform silent migration
-            println!("🔄 Legacy installation detected for {}. Performing silent migration...", modpack_id);
-            
-            // For legacy installations, we can't verify against server SHA256
-            // but we'll save it for future verifications if provided
-            match create_integrity_data(&instance_dir, expected_zip_sha256.clone()) {
-                Ok(new_integrity_data) => {
-                    // Update metadata with new integrity data
-                    let mut updated_metadata = metadata.clone();
-                    updated_metadata.integrity = Some(new_integrity_data.clone());
-                    
-                    if let Err(e) = filesystem::save_instance_metadata(&updated_metadata).await {
-                        eprintln!("⚠️ Failed to save migrated integrity data: {}", e);
-                        return Ok(serde_json::json!({
-                            "isValid": true, // Allow launching anyway
-                            "issues": ["Failed to save integrity data, will retry next time"],
-                            "migrated": false
-                        }));
-                    }
-                    
-                    println!("✅ Silent migration complete: {} files tracked, zip_sha256: {:?}", 
-                        new_integrity_data.file_hashes.len(),
-                        new_integrity_data.zip_sha256.as_ref().map(|s| &s[..8.min(s.len())])
-                    );
-                    
-                    Ok(serde_json::json!({
-                        "isValid": true,
-                        "issues": [],
-                        "migrated": true
-                    }))
-                }
-                Err(e) => {
-                    eprintln!("⚠️ Failed to create integrity data: {}", e);
-                    // Allow launching anyway for legacy installations
-                    Ok(serde_json::json!({
-                        "isValid": true,
-                        "issues": ["Could not create integrity data"],
-                        "migrated": false
-                    }))
-                }
-            }
+            // A modpack that must be verified but has no integrity data: it was deleted
+            // from instance.json, or the install could not compute it. Recomputing it here
+            // (as before) accepted whatever was in mods/ at that moment, extra mods
+            // included, so a repair reinstalls the modpack's own files instead.
+            println!("⛔ {} has no integrity data: asking for a repair", modpack_id);
+            Ok(serde_json::json!({
+                "isValid": false,
+                "issues": [MISSING_INTEGRITY_ISSUE],
+            }))
         }
     }
 }
@@ -2084,6 +2073,16 @@ mod tests {
         assert!(bad_id.is_err());
         let bad_value = super::update_instance_java_settings("lk-test-no-such-pack".into(), Some("graalvm".into())).await;
         assert_eq!(bad_value, Err("INVALID_JAVA_DISTRIBUTION".to_string()));
+    }
+
+    #[test]
+    fn the_server_category_wins_over_instance_json() {
+        use super::effective_category;
+        assert_eq!(effective_category(Some("official"), Some("community")).as_deref(), Some("official"));
+        assert_eq!(effective_category(None, Some("partner")).as_deref(), Some("partner"));
+        // Unknown server values are ignored
+        assert_eq!(effective_category(Some("weird"), Some("official")).as_deref(), Some("official"));
+        assert_eq!(effective_category(None, None), None);
     }
 
     #[tokio::test]

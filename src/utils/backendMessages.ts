@@ -11,6 +11,7 @@ const INTEGRITY_PATTERNS: Array<[RegExp, string]> = [
   [/^Unauthorized file: (.+)$/, 'integrity.issue.unauthorized'],
   [/^Missing file: (.+)$/, 'integrity.issue.missing'],
   [/^Invalid integrity signature/, 'integrity.issue.invalidSignature'],
+  [/^Missing integrity data/, 'integrity.issue.missingData'],
   [/^Could not read some modpack files/, 'integrity.issue.readError'],
   [/^Modpack version does not match the server/, 'integrity.issue.outdated'],
 ];

@@ -1550,6 +1550,7 @@
       "unauthorized": "Archivo no permitido: {{path}}",
       "missing": "Archivo que falta: {{path}}",
       "invalidSignature": "Los datos de integridad están dañados o se han editado",
+      "missingData": "Faltan los datos de integridad: pulsa Reparar para restaurar los archivos del modpack",
       "readError": "No se pudieron leer algunos archivos (puede que el antivirus los esté analizando). Espera un momento y vuelve a intentarlo.",
       "outdated": "Tu versión del modpack no coincide con la del servidor"
     }

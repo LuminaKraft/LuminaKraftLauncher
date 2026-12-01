@@ -291,22 +291,6 @@ pub fn create_integrity_data_from_list(
     })
 }
 
-/// Create integrity data for an instance (Legacy - scans disk)
-pub fn create_integrity_data(
-    instance_dir: &Path,
-    zip_sha256: Option<String>,
-) -> Result<IntegrityData> {
-    let file_hashes = calculate_instance_hashes(instance_dir, &None)?;
-    let signature = sign_hashes(&file_hashes)?;
-    
-    Ok(IntegrityData {
-        file_hashes,
-        signature,
-        zip_sha256,
-        version: 2, // v2: Includes proper update flow cleanup
-    })
-}
-
 /// Verify integrity of an instance
 /// allow_custom_mods/resourcepacks: If true, don't report extra files as unauthorized
 pub fn verify_integrity(
