@@ -196,44 +196,45 @@ jobs:
           echo "IS_PRERELEASE=$(node -pe "require('./package.json').isPrerelease || false")" >> $GITHUB_ENV
 
       - name: Update manifest files
+        env:
+          VERSION: ${{ env.PACKAGE_VERSION }}
         run: |
           VERSION="${{ env.PACKAGE_VERSION }}"
-          
-          if [ "${{ env.IS_PRERELEASE }}" = "true" ]; then
-            echo "📝 Handling prerelease: $VERSION"
-            
-            # Generate prerelease manifest
-            node scripts/generate-prerelease-manifest.cjs "$VERSION"
-            
-            # For prereleases, ALWAYS use our generated manifest 
-            # because tauri-action generates incorrect version (strips prerelease suffix)
-            echo "ℹ️ Using our generated manifest for prerelease (tauri-action generates incorrect version for prereleases)"
-            
-          else
-            echo "📝 Handling stable release: $VERSION"
-            
-            # Take the manifest from THIS release (not /latest/, which can still point at the
-            # previous one) and retry while GitHub finishes processing the assets
-            TAG="v$VERSION"
-            for attempt in 1 2 3 4 5 6; do
-              if wget -q -O latest.json "https://github.com/${{ github.repository }}/releases/download/$TAG/latest.json" && [ -s latest.json ]; then
-                break
-              fi
-              echo "⏳ latest.json not available yet (attempt $attempt), waiting..."
-              sleep 15
-            done
+          echo "📝 Handling $([ "${{ env.IS_PRERELEASE }}" = "true" ] && echo prerelease || echo stable) release: $VERSION"
 
-            # Never publish an empty or broken manifest: it would break auto-update for every user
-            if ! node -e "const m=require('./latest.json'); if(!m.platforms||Object.keys(m.platforms).length===0){process.exit(1)}"; then
-              echo "❌ latest.json missing or without platforms; refusing to publish it"
-              exit 1
+          # Same path for stable and prerelease: take the manifest tauri-action built for
+          # THIS release (it already has the right version, file names and signatures;
+          # /latest/ can still point at the previous one) and retry while GitHub finishes
+          # processing the assets
+          TAG="v$VERSION"
+          for attempt in 1 2 3 4 5 6; do
+            if wget -q -O latest.json "https://github.com/${{ github.repository }}/releases/download/$TAG/latest.json" && [ -s latest.json ]; then
+              break
             fi
+            echo "⏳ latest.json not available yet (attempt $attempt), waiting..."
+            sleep 15
+          done
 
-            # Pin download URLs to this version: /releases/latest/download/ URLs change under
-            # the signature as soon as another release is published
-            sed -i "s#/releases/latest/download/#/releases/download/$TAG/#g" latest.json
+          # Never publish a broken manifest: it would break auto-update for every user.
+          # Every platform we build must be there with a URL and a signature.
+          if ! node -e "
+            const m = require('./latest.json');
+            const need = ['windows-x86_64', 'linux-x86_64', 'darwin-x86_64', 'darwin-aarch64'];
+            const bad = need.filter(p => !m.platforms || !m.platforms[p] || !m.platforms[p].url || !m.platforms[p].signature);
+            if (m.version !== process.env.VERSION || bad.length) {
+              console.error('version', m.version, 'expected', process.env.VERSION, 'missing or unsigned:', bad.join(', '));
+              process.exit(1);
+            }
+          "; then
+            echo "❌ latest.json incomplete; refusing to publish it"
+            exit 1
           fi
-          
+
+          # Pin download URLs to this version: /releases/latest/download/ URLs change under
+          # the signature as soon as another release is published, and never point at a
+          # prerelease
+          sed -i "s#/releases/latest/download/#/releases/download/$TAG/#g" latest.json
+
           echo "📄 Current manifest content:"
           cat latest.json
 

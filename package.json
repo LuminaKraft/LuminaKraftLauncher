@@ -24,7 +24,6 @@
     "release:major-push": "node scripts/release.js major --push",
     "release:alpha": "node scripts/release.js",
     "release:alpha-push": "node scripts/release.js --push",
-    "generate-prerelease": "node scripts/generate-prerelease-manifest.cjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
