@@ -11,7 +11,7 @@ use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 
 /// Application ID from the Discord Developer Portal (the app's name is what Discord shows,
 /// e.g. "Playing LuminaKraft"). Empty = Rich Presence is off.
-const DISCORD_APP_ID: &str = "";
+const DISCORD_APP_ID: &str = "1577344454811975841";
 const WEBSITE_URL: &str = "https://luminakraft.com";
 
 #[derive(Debug, Clone, serde::Deserialize)]
