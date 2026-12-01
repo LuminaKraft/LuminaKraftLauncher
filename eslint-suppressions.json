@@ -46,7 +46,7 @@
   },
   "src/components/Modpacks/Details/Sections/VersionsSection.tsx": {
     "no-restricted-syntax": {
-      "count": 3
+      "count": 1
     }
   },
   "src/components/Modpacks/EditModpackForm.tsx": {

@@ -47,7 +47,7 @@ const VersionsSection: React.FC<VersionsSectionProps> = ({ modpackId, currentVer
                 setVersions(history);
             } catch (err) {
                 console.error('Failed to load version history:', err);
-                setError(t('modpacks.versions.loadFailed') || 'Failed to load versions');
+                setError(t('modpacks.versions.loadFailed'));
             } finally {
                 setIsLoading(false);
             }
@@ -250,7 +250,7 @@ const VersionsSection: React.FC<VersionsSectionProps> = ({ modpackId, currentVer
                 open={showConfirmDialog}
                 onConfirm={() => { setShowConfirmDialog(false); handleConfirmInstall(); }}
                 onCancel={() => { setShowConfirmDialog(false); handleCancelInstall(); }}
-                title={t('modpacks.versions.changeVersionTitle', 'Change Version')}
+                title={t('modpacks.versions.changeVersionTitle')}
                 message={t('modpacks.versions.confirmChange', { version: pendingVersion?.version || '' })}
                 confirmLabel={t('modpacks.versions.install')}
                 cancelLabel={t('common.cancel')}

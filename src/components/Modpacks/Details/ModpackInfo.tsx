@@ -13,7 +13,7 @@ const ModpackInfo: React.FC<ModpackInfoProps> = ({ modpack }) => {
   const { getAnimationClass, getAnimationStyle } = useAnimation();
 
   const getModloaderDisplayName = (modloader: string | undefined) => {
-    if (!modloader) return 'Unknown';
+    if (!modloader) return '—';
 
     const modloaderMappings: { [key: string]: string } = {
       'forge': 'Forge',
