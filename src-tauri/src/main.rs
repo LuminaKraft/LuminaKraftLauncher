@@ -1670,6 +1670,7 @@ fn main() {
     // Release builds have no console: keep stdout/stderr in logs/launcher.log
     #[cfg(not(debug_assertions))]
     log_file::init();
+    log_panics_with_time();
 
     // Linux graphics/display server compatibility setup must run BEFORE Tauri/GTK init
     // Prefer Wayland with automatic fallback to X11, and disable fragile DMABUF path.
@@ -1823,13 +1824,59 @@ fn main() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app, event| {
+            // Say in launcher.log why the launcher closes, so "it closed by itself" can be explained
+            let why = match &event {
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { .. }, .. } => {
+                    format!("window '{}' close requested", label)
+                }
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } => {
+                    format!("window '{}' destroyed", label)
+                }
+                tauri::RunEvent::ExitRequested { code, .. } => exit_requested_reason(*code),
+                tauri::RunEvent::Exit => "launcher exiting".to_string(),
+                _ => return,
+            };
+            println!("{}", lifecycle_log_line(&why));
+        });
+}
+
+/// `code` is None when Tauri closes on its own (no window left) and Some when the
+/// app asked to exit (e.g. `exit(0)` from the frontend after installing an update).
+fn exit_requested_reason(code: Option<i32>) -> String {
+    match code {
+        None => "exit requested: no window left open".to_string(),
+        Some(code) => format!("exit requested by the app (code {})", code),
+    }
+}
+
+/// Timestamped line for launcher.log about the app's lifecycle (closing, panics)
+fn lifecycle_log_line(what: &str) -> String {
+    format!("🚪 [{}] {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), what)
+}
+
+/// A panic is printed by Rust without a time; add one so it lines up with the rest of the log
+fn log_panics_with_time() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        eprintln!("{}", lifecycle_log_line("panic"));
+        default_hook(info);
+    }));
 }
 
 #[cfg(test)]
 mod tests {
     use super::validate_modpack_id;
+
+    #[test]
+    fn exit_log_tells_a_closed_window_from_an_app_exit() {
+        assert_eq!(super::exit_requested_reason(None), "exit requested: no window left open");
+        assert_eq!(super::exit_requested_reason(Some(0)), "exit requested by the app (code 0)");
+        let line = super::lifecycle_log_line("launcher exiting");
+        assert!(line.starts_with("🚪 [") && line.ends_with("] launcher exiting"), "{}", line);
+    }
 
     #[test]
     fn accepts_safe_ids() {
