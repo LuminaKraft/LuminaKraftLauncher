@@ -74,7 +74,7 @@ Lo único que falta de verdad:
 - Probar con un modpack real (instalar, actualizar, copias de `saves/`, RAM, Temurin).
 - **Bandeja al jugar:** probar con el juego abierto, en local con un `.mrpack`.
 - **Discord Rich Presence:** crear la app en el Developer Portal y pegar el Application ID en `DISCORD_APP_ID` (`src-tauri/src/discord_presence.rs:14`).
-- **Diseño visual (`docs/design/diseno-visual.md`):** fases 0 y 1 hechas; quedan las fases 2 a 5.
+- **Diseño visual (`docs/design/diseno-visual.md`):** fases 0 a 4 hechas (2026-12-01). Queda la fase 5 (cambios de lógica L-01, L-03, L-04, L-08, L-09: cada uno necesita tu OK) y lo marcado como versión 2. Sin probar en la app de escritorio; la tarjeta de modpack (abrir con teclado) sin probar con datos.
 
 ## Sin la key de Supabase de producción (decidido el 2026-12-01)
 
