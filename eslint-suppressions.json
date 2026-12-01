@@ -91,7 +91,7 @@
   },
   "src/components/Settings/SettingsPage.tsx": {
     "no-restricted-syntax": {
-      "count": 13
+      "count": 10
     }
   },
   "src/components/UpdateDialog.tsx": {
