@@ -91,7 +91,7 @@
   },
   "src/components/Onboarding/SetupWizard.tsx": {
     "no-restricted-syntax": {
-      "count": 5
+      "count": 4
     }
   },
   "src/components/RateLimitDialog.tsx": {

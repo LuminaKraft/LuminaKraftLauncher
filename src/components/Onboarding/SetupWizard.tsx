@@ -344,7 +344,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
     );
 
     return (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-dark-900/90 backdrop-blur-md">
+        <div className="fixed inset-0 z-modal flex items-center justify-center bg-dark-900/90 backdrop-blur-md">
             {/* Background ambience */}
             <div className="absolute inset-0 overflow-hidden pointer-events-none">
                 <div className="absolute top-0 right-0 w-96 h-96 bg-lumina-500/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2" />
