@@ -465,7 +465,9 @@ mod off_thread_tests {
 
         assert!(result.is_valid, "{:?}", result.issues);
         assert!(
-            ticks_during >= 3 || started.elapsed() < std::time::Duration::from_millis(40),
+            // A blocked runtime never ticks, however long the work takes; a free one ticks about
+            // every 5-16 ms (Windows timers are coarse), so one tick is enough once it took a while
+            ticks_during >= 1 || started.elapsed() < std::time::Duration::from_millis(50),
             "the runtime only ticked {} times in {:?}: it was blocked",
             ticks_during,
             started.elapsed()
