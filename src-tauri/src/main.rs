@@ -38,6 +38,8 @@ fn validate_modpack_id(modpack_id: &str) -> Result<(), String> {
         || modpack_id.contains("..")
         || modpack_id.contains('/')
         || modpack_id.contains('\\')
+        // "C:" makes join() replace the whole instances path on Windows
+        || modpack_id.contains(':')
         || modpack_id.contains('\0')
         || modpack_id.starts_with('.')
     {
@@ -215,6 +217,7 @@ pub struct InstanceMetadata {
 
 #[tauri::command]
 async fn get_instance_metadata(modpack_id: String) -> Result<Option<String>, String> {
+    validate_modpack_id(&modpack_id)?;
     match filesystem::get_instance_metadata(&modpack_id).await {
         Ok(metadata) => {
             if let Some(metadata) = metadata {
@@ -376,6 +379,7 @@ async fn update_instance_ram_settings(
     ram_allocation: String,
     custom_ram: Option<u32>
 ) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
     // Get existing metadata
     let mut metadata = match filesystem::get_instance_metadata(&modpack_id).await {
         Ok(Some(metadata)) => metadata,
@@ -479,6 +483,14 @@ async fn save_modpack_image(
     image_data: Vec<u8>,
     file_name: String
 ) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
+    // A bare file name ("logo_ab12.png"), never a path, and only the two known types
+    if !matches!(image_type.as_str(), "logo" | "banner")
+        || std::path::Path::new(&file_name).file_name().and_then(|n| n.to_str()) != Some(file_name.as_str())
+        || file_name.contains(':')
+    {
+        return Err(format!("Invalid image name: {} / {}", image_type, file_name));
+    }
     match filesystem::save_modpack_image(&modpack_id, &image_type, image_data, &file_name).await {
         Ok(_) => Ok(()),
         Err(e) => Err(format!("Failed to save modpack image: {}", e)),
@@ -556,6 +568,8 @@ async fn run_install(app: tauri::AppHandle, modpack: Modpack, settings: UserSett
     if let Err(e) = launcher::validate_modpack(&modpack) {
         return Err(anyhow::anyhow!("Invalid modpack configuration: {}", e));
     }
+    // The id becomes the instance folder, which a cancel deletes
+    validate_modpack_id(&modpack.id).map_err(|e| anyhow::anyhow!(e))?;
     let emit_progress = install_progress_emitter(app.clone(), modpack.id.clone(), kind);
     if settings.backup_worlds_before_update != Some(false) {
         backup_worlds_before_install(&app, &modpack.id, &emit_progress).await;
@@ -920,6 +934,7 @@ async fn verify_instance_integrity(
 
 #[tauri::command]
 async fn delete_instance(modpack_id: String) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
     match filesystem::delete_instance(&modpack_id).await {
         Ok(_) => Ok(()),
         Err(e) => Err(format!("Failed to delete instance: {}", e)),
@@ -1284,6 +1299,7 @@ async fn open_microsoft_auth_modal(app: tauri::AppHandle) -> Result<String, Stri
 
 #[tauri::command]
 async fn remove_modpack(modpack_id: String) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
     match filesystem::remove_modpack_completely(&modpack_id).await {
         Ok(_) => Ok(()),
         Err(e) => Err(format!("Failed to remove modpack: {}", e))
@@ -1341,6 +1357,7 @@ async fn cleanup_meta_storage() -> Result<Vec<String>, String> {
 
 #[tauri::command]
 async fn stop_instance(app: tauri::AppHandle, instance_id: String) -> Result<(), String> {
+    validate_modpack_id(&instance_id)?;
     // Emit event that instance is stopping
     let _ = app.emit(&format!("minecraft-stopping-{}", instance_id), serde_json::json!({}));
     
@@ -1550,6 +1567,7 @@ async fn update_refreshed_microsoft_token(app: tauri::AppHandle, refreshed_accou
 
 #[tauri::command]
 async fn add_mods_to_instance(modpack_id: String, file_paths: Vec<String>) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
     use std::path::PathBuf;
 
     // Convert String paths to PathBuf
@@ -1903,6 +1921,8 @@ mod tests {
         assert!(validate_modpack_id("").is_err());
         assert!(validate_modpack_id(".hidden").is_err());
         assert!(validate_modpack_id("foo\0bar").is_err());
+        assert!(validate_modpack_id("C:").is_err());
+        assert!(validate_modpack_id("C:evil").is_err());
     }
 
     #[tokio::test]

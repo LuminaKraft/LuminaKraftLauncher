@@ -17,7 +17,12 @@ pub fn read_manifest(temp_dir: &Path) -> Result<CurseForgeManifest> {
     
     let manifest: CurseForgeManifest = serde_json::from_str(&manifest_content)
         .context("INVALID_MODPACK: could not parse manifest.json")?;
-    
+
+    // The overrides folder must be a folder inside the ZIP, never "../.." or "C:\Users"
+    if !crate::modpack::is_safe_relative_path(&manifest.overrides) {
+        return Err(anyhow!("INVALID_MODPACK: unsafe overrides folder in manifest.json: {}", manifest.overrides));
+    }
+
     Ok(manifest)
 }
 
@@ -136,10 +141,11 @@ fn copy_dir_recursively(src: &Path, dst: &Path) -> Result<()> {
 
 /// Get relative paths from the overrides folder recursively
 /// NOTE: Always uses forward slashes for cross-platform consistency
-pub fn get_override_relative_paths(_manifest: &CurseForgeManifest, temp_dir: &Path) -> std::collections::HashSet<String> {
+pub fn get_override_relative_paths(manifest: &CurseForgeManifest, temp_dir: &Path) -> std::collections::HashSet<String> {
     use walkdir::WalkDir;
     let mut paths = std::collections::HashSet::new();
-    let overrides_dir = temp_dir.join("overrides"); // Standard CurseForge overrides folder
+    // The same folder process_overrides copies from (usually "overrides")
+    let overrides_dir = temp_dir.join(&manifest.overrides);
     
     if !overrides_dir.exists() || !overrides_dir.is_dir() {
         return paths;

@@ -17,6 +17,18 @@ pub fn is_player_settings_file(relative: &std::path::Path) -> bool {
             .unwrap_or(false)
 }
 
+/// A path from a modpack manifest is only used if it stays inside the instance: relative,
+/// no `..`, no drive (`C:`), no empty or `.` parts. Modrinth's spec requires the same; a
+/// `.mrpack` with `"path": "../../…/Startup/x.exe"` would otherwise write outside it.
+pub fn is_safe_relative_path(raw: &str) -> bool {
+    let path = raw.replace('\\', "/");
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.contains(':')
+        && !path.contains('\0')
+        && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
 /// Folder inside the instance where an update leaves the files it would otherwise delete
 pub const SET_ASIDE_DIR: &str = "removed-by-update";
 
@@ -60,9 +72,24 @@ pub fn set_aside_unlisted_files(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_player_settings_file, set_aside_unlisted_files, SET_ASIDE_DIR};
+    use super::{is_player_settings_file, is_safe_relative_path, set_aside_unlisted_files, SET_ASIDE_DIR};
     use std::collections::HashSet;
     use std::path::Path;
+
+    #[test]
+    fn manifest_paths_must_stay_inside_the_instance() {
+        assert!(is_safe_relative_path("mods/a.jar"));
+        assert!(is_safe_relative_path("config/sub/x.toml"));
+        assert!(is_safe_relative_path("overrides"));
+        assert!(!is_safe_relative_path("../../Startup/x.exe"));
+        assert!(!is_safe_relative_path("mods/../../x.jar"));
+        assert!(!is_safe_relative_path(".."));
+        assert!(!is_safe_relative_path("/etc/passwd"));
+        assert!(!is_safe_relative_path("C:\\Users\\x"));
+        assert!(!is_safe_relative_path("mods\\..\\x.jar"));
+        assert!(!is_safe_relative_path(""));
+        assert!(!is_safe_relative_path("mods//a.jar"));
+    }
 
     #[test]
     fn unlisted_mods_are_moved_aside_not_deleted() {
