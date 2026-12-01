@@ -43,7 +43,7 @@ Al terminar cada mejora, informa así: **Hecho** (path:line + build/test), **Dec
 
 Las dos están en el código. Esperan algo de fuera para poder probarlas.
 
-- **Esconder en la bandeja al jugar** (`src-tauri/src/tray.rs`, ajuste `hideToTrayOnLaunch`, apagado por defecto). Falta: probar que la ventana vuelve sola al cerrar Minecraft. Hace falta `.env.local` (lo pasa el compañero) para poder lanzar el juego en desarrollo.
+- **Esconder en la bandeja al jugar** (`src-tauri/src/tray.rs`, ajuste `hideToTrayOnLaunch`, apagado por defecto). Falta: probar que la ventana vuelve sola al cerrar Minecraft. Se puede probar en local con un `.mrpack` y modo sin conexión (no necesita la key de producción).
 - **Discord Rich Presence** (`src-tauri/src/discord_presence.rs`, ajuste `discordRichPresence`, encendido por defecto). Falta: crear una aplicación en el Developer Portal de Discord llamada "LuminaKraft" y pegar su Application ID en `DISCORD_APP_ID`. Hasta entonces no hace nada.
 
 ## Mejoras 1-13 de 2026-11-30 (rama `chore/mejoras-1-13`)
@@ -72,6 +72,28 @@ Varias cosas que este documento daba por pendientes ya están en el código:
 Lo único que falta de verdad:
 
 - Probar con un modpack real (instalar, actualizar, copias de `saves/`, RAM, Temurin).
-- **Bandeja al jugar:** probar con el juego abierto (necesita `.env.local`).
+- **Bandeja al jugar:** probar con el juego abierto, en local con un `.mrpack`.
 - **Discord Rich Presence:** crear la app en el Developer Portal y pegar el Application ID en `DISCORD_APP_ID` (`src-tauri/src/discord_presence.rs:14`).
 - **Diseño visual (`docs/design/diseno-visual.md`):** fases 0 y 1 hechas; quedan las fases 2 a 5.
+
+## Sin la key de Supabase de producción (decidido el 2026-12-01)
+
+El compañero que lleva Supabase **no va a pasar** la key de producción (`.env.local`). Todo se prueba contra la Supabase local del repo Backend (`supabase start`).
+
+**Se puede hacer sin la key:**
+- Instalar, actualizar, reparar y lanzar modpacks `.mrpack` de Modrinth en modo sin conexión (el juego no llama a Supabase). Sin probar aún con el juego abierto.
+- Modpacks de CurseForge en local, si creas tu propia key de CurseForge (gratis) en `supabase/functions/.env` del backend y arrancas `supabase functions serve`.
+- Iniciar sesión con Microsoft para jugar (va directo a Microsoft, no a Supabase). Sin probar en local.
+- Todo lo que está pendiente de probar: copias de `saves/`, RAM, Temurin, perfiles de JVM, diálogo de crash, bandeja al jugar, log censurado.
+- Discord Rich Presence (solo necesita el Application ID de Discord, no Supabase).
+- Todo el diseño visual, los tests de JS y Rust y el instalador sin firmar.
+- El catálogo de prueba de la Supabase local (los modpacks del `seed.sql`, que tienen la URL falsa).
+
+**No se puede hacer sin la key (o sin acceso a producción):**
+- Iniciar sesión con la cuenta LuminaKraft: el login pasa por luminakraft.com, que es producción.
+- Por tanto, tampoco: vincular Discord, sincronizar roles (`sync-discord-roles`), ver el apartado de publicar como admin/partner con una cuenta real, publicar o editar modpacks reales, borrar la cuenta (`delete-account`).
+- Ver el catálogo real de modpacks publicados ni sus estadísticas y reseñas.
+- Usar el proxy de CurseForge de producción.
+
+Lo que necesite producción se le pide al compañero que lo pruebe él, o se prueba después de publicar una versión.
+
