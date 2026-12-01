@@ -15,7 +15,7 @@ import ModpackManagementService from '../../services/modpackManagementService';
 import R2UploadService from '../../services/r2UploadService';
 import { useModpackValidation } from '../../hooks/useModpackValidation';
 import { ModpackValidationDialog } from './ModpackValidationDialog';
-import { ConfirmDialog } from '../Common/ConfirmDialog';
+import { LegacyConfirmDialog as ConfirmDialog } from '../Common/ConfirmDialog';
 import AuthService from '../../services/authService';
 import type { DiscordAccount } from '../../types/launcher';
 import { classifyProtectedPath, normalizeProtectedPath } from '../../utils/protectedPaths';

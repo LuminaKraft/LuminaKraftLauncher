@@ -13,7 +13,7 @@ import ModpackValidationDialog from './ModpackValidationDialog';
 import ModpackCard from './ModpackCard';
 import ModpackDetailsRefactored from './ModpackDetailsRefactored';
 import { useLauncher } from '../../contexts/LauncherContext';
-import { ConfirmDialog } from '../Common/ConfirmDialog';
+import { LegacyConfirmDialog as ConfirmDialog } from '../Common/ConfirmDialog';
 import LauncherService from '../../services/launcherService';
 import type { Modpack } from '../../types/launcher';
 

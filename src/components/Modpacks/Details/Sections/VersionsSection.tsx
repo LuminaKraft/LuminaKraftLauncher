@@ -247,15 +247,14 @@ const VersionsSection: React.FC<VersionsSectionProps> = ({ modpackId, currentVer
 
             {/* Confirmation Modal */}
             <ConfirmDialog
-                isOpen={showConfirmDialog}
-                onClose={() => setShowConfirmDialog(false)}
-                onConfirm={handleConfirmInstall}
-                onCancel={handleCancelInstall}
+                open={showConfirmDialog}
+                onConfirm={() => { setShowConfirmDialog(false); handleConfirmInstall(); }}
+                onCancel={() => { setShowConfirmDialog(false); handleCancelInstall(); }}
                 title={t('modpacks.versions.changeVersionTitle', 'Change Version')}
                 message={t('modpacks.versions.confirmChange', { version: pendingVersion?.version || '' })}
-                confirmText={t('modpacks.versions.install')}
-                cancelText={t('common.cancel')}
-                variant="warning"
+                confirmLabel={t('modpacks.versions.install')}
+                cancelLabel={t('common.cancel')}
+                variant="default"
             />
         </>
     );

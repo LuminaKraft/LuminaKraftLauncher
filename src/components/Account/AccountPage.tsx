@@ -390,22 +390,23 @@ const AccountPage: React.FC = () => {
   return (
     <div className="p-6 max-w-4xl mx-auto">
       <ConfirmDialog
-        isOpen={showDeleteConfirm}
-        onClose={() => setShowDeleteConfirm(false)}
-        onConfirm={performDeleteAccount}
+        open={showDeleteConfirm}
+        onCancel={() => setShowDeleteConfirm(false)}
+        onConfirm={() => { setShowDeleteConfirm(false); performDeleteAccount(); }}
         title={t('settings.deleteAccount')}
         message={t('auth.confirmDeleteAccount')}
-        confirmText={t('settings.deleteAccount')}
+        confirmLabel={t('settings.deleteAccount')}
         variant="danger"
       />
 
       <ConfirmDialog
-        isOpen={showSignOutConfirm}
-        onClose={() => setShowSignOutConfirm(false)}
-        onConfirm={performSignOut}
+        open={showSignOutConfirm}
+        onCancel={() => setShowSignOutConfirm(false)}
+        onConfirm={() => { setShowSignOutConfirm(false); performSignOut(); }}
         title={t('auth.signOut')}
         message={t('auth.confirmSignOut')}
-        confirmText={t('auth.signOut')}
+        confirmLabel={t('auth.signOut')}
+        variant="default"
       />
 
       <h1 className="text-3xl font-bold text-white mb-6">Account</h1>

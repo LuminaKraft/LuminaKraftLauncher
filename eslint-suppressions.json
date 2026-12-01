@@ -14,11 +14,6 @@
       "count": 38
     }
   },
-  "src/components/Common/ConfirmDialog.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/components/Common/OfflineBanner.tsx": {
     "no-restricted-syntax": {
       "count": 1

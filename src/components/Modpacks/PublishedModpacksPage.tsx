@@ -724,16 +724,20 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
 
       {/* Delete Modpack Confirmation Dialog */}
       <ConfirmDialog
-        isOpen={showDeleteDialog}
-        onClose={() => {
+        open={showDeleteDialog}
+        onCancel={() => {
           setShowDeleteDialog(false);
           setSelectedModpack(null);
         }}
-        onConfirm={handleDeleteConfirm}
+        onConfirm={() => {
+          handleDeleteConfirm();
+          setShowDeleteDialog(false);
+          setSelectedModpack(null);
+        }}
         title={t('publishedModpacks.deleteDialog.title')}
         message={t('publishedModpacks.deleteDialog.message', { name: selectedModpack ? getTranslatedName(selectedModpack.name_i18n) : '' })}
-        confirmText={t('publishedModpacks.deleteDialog.confirm')}
-        cancelText={t('publishedModpacks.deleteDialog.cancel')}
+        confirmLabel={t('publishedModpacks.deleteDialog.confirm')}
+        cancelLabel={t('publishedModpacks.deleteDialog.cancel')}
         variant="danger"
       />
 

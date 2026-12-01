@@ -8,7 +8,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { Modpack, ModpackState, ProgressInfo } from '../../../types/launcher';
 import { useLauncher } from '../../../contexts/LauncherContext';
 import { useAnimation } from '../../../contexts/AnimationContext';
-import ConfirmDialog from '../../ConfirmDialog';
+import { ConfirmDialog } from '../../Common/ConfirmDialog';
 import LauncherService from '../../../services/launcherService';
 import { UnknownErrorModal } from '../../UnknownErrorModal';
 
@@ -423,18 +423,17 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
       </div>
 
       {/* Remove Confirmation Dialog */}
-      {showRemoveDialog && (
-        <ConfirmDialog
-          title={t('modpacks.removeConfirmTitle')}
-          message={t('modpacks.removeConfirmMessage', { name: modpack.name })}
-          confirmText={t('modpacks.removeButton')}
-          cancelText={t('app.cancel')}
-          onConfirm={handleRemove}
-          onCancel={() => setShowRemoveDialog(false)}
-          isLoading={isRemoving}
-          type="danger"
-        />
-      )}
+      <ConfirmDialog
+        open={showRemoveDialog}
+        title={t('modpacks.removeConfirmTitle')}
+        message={t('modpacks.removeConfirmMessage', { name: modpack.name })}
+        confirmLabel={t('modpacks.removeButton')}
+        cancelLabel={t('app.cancel')}
+        onConfirm={handleRemove}
+        onCancel={() => setShowRemoveDialog(false)}
+        loading={isRemoving}
+        variant="danger"
+      />
     </>
   );
 };

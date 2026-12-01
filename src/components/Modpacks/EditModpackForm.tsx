@@ -14,7 +14,7 @@ import ModpackManagementService from '../../services/modpackManagementService';
 import R2UploadService from '../../services/r2UploadService';
 import AuthService from '../../services/authService';
 import { supabase } from '../../services/supabaseClient';
-import { ConfirmDialog } from '../Common/ConfirmDialog';
+import { LegacyConfirmDialog as ConfirmDialog } from '../Common/ConfirmDialog';
 import { useModpackValidation } from '../../hooks/useModpackValidation';
 import { ModpackValidationDialog } from './ModpackValidationDialog';
 import JSZip from 'jszip';
