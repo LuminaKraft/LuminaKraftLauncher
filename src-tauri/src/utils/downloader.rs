@@ -342,6 +342,7 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, h
 /// download never leaves a truncated .jar/.zip where the game or the installer will use it.
 /// With `keep_partial` the .part survives a final failure so a later call can resume it
 /// (used for the big modpack ZIP, whose caller retries and cleans it up).
+#[cfg(test)]
 pub async fn download_file_from(urls: &[String], output_path: &Path, keep_partial: bool) -> Result<()> {
     download_file_from_client(&client()?, urls, output_path, keep_partial, Hooks::default()).await
 }
@@ -528,7 +529,9 @@ where
         .await
 }
 
-/// Download a file from a URL (plus its known mirrors) to a local path
+/// Download a file from a URL (plus its known mirrors) to a local path. Production code goes
+/// through `download_file_budgeted`; the tests use this shorthand.
+#[cfg(test)]
 pub async fn download_file(url: &str, output_path: &Path) -> Result<()> {
     if url.is_empty() {
         return Err(anyhow!("Empty download URL"));

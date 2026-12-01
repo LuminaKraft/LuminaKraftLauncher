@@ -784,7 +784,7 @@ async fn verify_instance_integrity(
     override_allow_custom_resourcepacks: Option<bool>,
     override_category: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    use modpack::integrity::{verify_integrity, format_issues};
+    use modpack::integrity::format_issues;
     
     println!("🔐 Verifying integrity for instance: {}", modpack_id);
     
@@ -899,13 +899,15 @@ async fn verify_instance_integrity(
                     "migrated": false
                 }));
             }
-            let result = verify_integrity(
-                &instance_dir,
-                integrity_data,
+            // Hashing every mod must not run on (and block) an async runtime thread
+            let result = modpack::integrity::verify_integrity_off_thread(
+                instance_dir.clone(),
+                integrity_data.clone(),
                 effective_allow_mods,
                 effective_allow_resourcepacks,
-                &metadata.custom_protected_paths,
-            );
+                metadata.custom_protected_paths.clone(),
+            )
+            .await;
             
             if !result.is_valid {
                 all_issues.extend(format_issues(&result.issues));
@@ -1008,38 +1010,6 @@ async fn read_modpack_manifest(file_path: String) -> Result<modpack::ManifestTex
         .await
         .map_err(|e| format!("Manifest task failed: {}", e))?
         .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn check_curseforge_modpack(modpack_url: String) -> Result<bool, String> {
-    use std::fs;
-    
-    let app_data_dir = paths::launcher_root().map_err(|e| e.to_string())?;
-
-
-    
-    let temp_dir = app_data_dir
-        .join("temp");
-    
-    if !temp_dir.exists() {
-        fs::create_dir_all(&temp_dir)
-            .map_err(|e| format!("Failed to create temp directory: {}", e))?;
-    }
-    
-    let temp_file = temp_dir.join("temp_check_curseforge.zip");
-    
-    match utils::downloader::download_file(&modpack_url, &temp_file).await {
-        Ok(_) => {
-            let is_curseforge = lyceris::util::extract::read_file_from_jar(&temp_file, "manifest.json").is_ok();
-            
-            if temp_file.exists() {
-                let _ = fs::remove_file(&temp_file);
-            }
-            
-            Ok(is_curseforge)
-        },
-        Err(e) => Err(format!("Failed to download modpack: {}", e)),
-    }
 }
 
 #[tauri::command]
@@ -1815,7 +1785,6 @@ fn main() {
             get_system_memory,
             validate_modpack_config,
             check_instance_needs_update,
-            check_curseforge_modpack,
             read_modpack_manifest,
             open_url,
             focus_window,
