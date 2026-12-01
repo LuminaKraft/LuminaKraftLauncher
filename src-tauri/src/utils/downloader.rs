@@ -81,13 +81,34 @@ fn retry_after(response: &reqwest::Response) -> Option<Duration> {
 }
 
 enum Failure {
-    /// The server answered with an error status (404, 500...): not a network problem
-    Http(StatusCode),
+    /// The server answered with an error status (404, 500...): not a network problem.
+    /// The number is how many requests were made to this URL before giving up.
+    Http(StatusCode, u32),
     /// Connection problem or cut download: the .part is kept to resume
     Network(String),
     /// Writing to disk failed (disk full, antivirus, permissions): retrying the
     /// download can't fix it, and it must not be reported as a network problem
     Disk(String),
+}
+
+impl Failure {
+    /// Record how many attempts were made (only HTTP failures carry the count)
+    fn after_attempts(self, attempts: u32) -> Self {
+        match self {
+            Failure::Http(status, _) => Failure::Http(status, attempts),
+            other => other,
+        }
+    }
+}
+
+/// Whether asking again can help: timeouts, "slow down" and server-side errors.
+/// 404/403/410 and the like are answers, not hiccups: retrying them only wastes time
+/// (and a concurrency slot) before the next mirror gets its turn.
+fn is_transient_status(status: StatusCode) -> bool {
+    status == StatusCode::REQUEST_TIMEOUT
+        || status == StatusCode::TOO_EARLY
+        || status == StatusCode::TOO_MANY_REQUESTS
+        || status.is_server_error()
 }
 
 /// Download one URL into `part`, resuming what is already there, with growing waits
@@ -109,8 +130,11 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path) -
             }
             Ok(response) if !response.status().is_success() => {
                 let status = response.status();
+                if !is_transient_status(status) {
+                    return Err(Failure::Http(status, attempt + 1));
+                }
                 let wait = if status == StatusCode::TOO_MANY_REQUESTS { retry_after(&response) } else { None };
-                (Failure::Http(status), wait)
+                (Failure::Http(status, 0), wait)
             }
             Ok(response) if response.status() == StatusCode::PARTIAL_CONTENT
                 && parse_content_range(&response).map(|(start, _)| start) != Some(existing) =>
@@ -160,10 +184,10 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path) -
 
         attempt += 1;
         if attempt >= MAX_RETRIES {
-            return Err(failure);
+            return Err(failure.after_attempts(attempt));
         }
         let reason = match &failure {
-            Failure::Http(status) => format!("HTTP {}", status),
+            Failure::Http(status, _) => format!("HTTP {}", status),
             Failure::Network(msg) | Failure::Disk(msg) => msg.clone(),
         };
         let wait = wait.unwrap_or_else(|| backoff(attempt - 1));
@@ -211,7 +235,7 @@ pub async fn download_file_from(urls: &[String], output_path: &Path, keep_partia
         let _ = tokio::fs::remove_file(&part).await;
     }
     Err(match last {
-        Some(Failure::Http(status)) => anyhow!("Failed to download the file after {} attempts: HTTP {}", MAX_RETRIES, status),
+        Some(Failure::Http(status, attempts)) => anyhow!("Failed to download the file after {} attempts: HTTP {}", attempts, status),
         Some(Failure::Network(reason)) => anyhow!("Network error after {} attempts: {}", MAX_RETRIES, reason),
         Some(Failure::Disk(reason)) => anyhow!("DISK_WRITE_ERROR: could not save {}: {}", output_path.display(), reason),
         None => anyhow!("Download failed"),
@@ -360,7 +384,58 @@ mod tests {
 
         assert!(err.contains("HTTP 404"), "{}", err);
         assert!(!crate::utils::net::is_network_error_message(&err), "{}", err);
+        // A 404 is an answer, not a hiccup: asked once, not MAX_RETRIES times
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        assert!(err.contains("after 1 attempts"), "the message must count real attempts: {}", err);
+        cleanup(&target);
+    }
+
+    #[tokio::test]
+    async fn permanent_http_errors_skip_retries_and_go_to_the_next_mirror() {
+        for status in ["403 Forbidden", "404 Not Found", "410 Gone"] {
+            let (dead, dead_hits) = serve_status(status).await;
+            let body = b"from-mirror".to_vec();
+            let (good, _) = serve(vec![(body.len(), body.clone())]).await;
+            let target = temp_target("perm");
+
+            download_file_from(&[dead, good], &target, false).await.unwrap();
+
+            assert_eq!(std::fs::read(&target).unwrap(), body);
+            assert_eq!(dead_hits.load(Ordering::SeqCst), 1, "{} must not be retried", status);
+            cleanup(&target);
+        }
+    }
+
+    #[tokio::test]
+    async fn server_errors_are_still_retried() {
+        let (url, hits) = serve_status("503 Service Unavailable").await;
+        let target = temp_target("503");
+
+        let err = download_file(&url, &target).await.unwrap_err().to_string();
+
         assert_eq!(hits.load(Ordering::SeqCst), MAX_RETRIES as usize);
+        assert!(err.contains(&format!("after {} attempts", MAX_RETRIES)), "{}", err);
+        cleanup(&target);
+    }
+
+    #[tokio::test]
+    async fn rate_limited_requests_wait_and_retry() {
+        let body = b"after-the-429".to_vec();
+        let server = spawn({
+            let body = body.clone();
+            move |req| if req.index == 0 {
+                Response::Status { code: 429, retry_after: Some(0) }
+            } else {
+                Response::Ok(body.clone())
+            }
+        })
+        .await;
+        let target = temp_target("429");
+
+        download_file(&server.url("/f.jar"), &target).await.unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        assert_eq!(server.requests(), 2);
         cleanup(&target);
     }
 
