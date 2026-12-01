@@ -9,9 +9,9 @@ use tokio::io::AsyncWriteExt;
 const MAX_RETRIES: u32 = 4;
 
 /// Base wait between attempts; doubles every time (2 s, 4 s, 8 s...) up to MAX_BACKOFF
-#[cfg(not(test))]
+#[cfg(any(not(test), feature = "real-timings"))]
 const BACKOFF_BASE: Duration = Duration::from_secs(2);
-#[cfg(test)]
+#[cfg(all(test, not(feature = "real-timings")))]
 const BACKOFF_BASE: Duration = Duration::from_millis(10);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
@@ -51,32 +51,32 @@ pub(crate) fn jittered_backoff(attempt: u32) -> Duration {
 /// Time a file may go without receiving a single byte (counting retries, mirrors and waits)
 /// before it is given up as failed. Not a cap on total time: a big mod that keeps arriving
 /// never trips it.
-#[cfg(not(test))]
+#[cfg(any(not(test), feature = "real-timings"))]
 pub const IDLE_BUDGET: Duration = Duration::from_secs(90);
-#[cfg(test)]
+#[cfg(all(test, not(feature = "real-timings")))]
 pub const IDLE_BUDGET: Duration = Duration::from_millis(300);
 
-#[cfg(not(test))]
+#[cfg(any(not(test), feature = "real-timings"))]
 const IDLE_POLL: Duration = Duration::from_secs(1);
-#[cfg(test)]
+#[cfg(all(test, not(feature = "real-timings")))]
 const IDLE_POLL: Duration = Duration::from_millis(20);
 
 /// Wait before asking again after the network failed (the connection may be coming back)
-#[cfg(not(test))]
+#[cfg(any(not(test), feature = "real-timings"))]
 pub const NETWORK_WAIT: Duration = Duration::from_secs(5);
-#[cfg(test)]
+#[cfg(all(test, not(feature = "real-timings")))]
 pub const NETWORK_WAIT: Duration = Duration::from_millis(20);
 
 /// Wait before re-downloading a file whose hash did not match
-#[cfg(not(test))]
+#[cfg(any(not(test), feature = "real-timings"))]
 pub const HASH_RETRY_WAIT: Duration = Duration::from_secs(2);
-#[cfg(test)]
+#[cfg(all(test, not(feature = "real-timings")))]
 pub const HASH_RETRY_WAIT: Duration = Duration::from_millis(10);
 
 /// Wait before the final pass over the files that failed for network reasons
-#[cfg(not(test))]
+#[cfg(any(not(test), feature = "real-timings"))]
 pub(crate) const FINAL_PASS_WAIT: Duration = Duration::from_secs(10);
-#[cfg(test)]
+#[cfg(all(test, not(feature = "real-timings")))]
 pub(crate) const FINAL_PASS_WAIT: Duration = Duration::from_millis(20);
 
 /// Start of the error text when the budget runs out. Deliberately not one of the words that
@@ -149,7 +149,7 @@ fn build_client() -> Result<Client> {
 /// The client every file download shares, so connections are reused instead of opening a
 /// new one (DNS + TCP + TLS) for each mod. Tests build their own: each `#[tokio::test]` has
 /// its own runtime and a pooled connection must not outlive it.
-#[cfg(not(test))]
+#[cfg(any(not(test), feature = "real-timings"))]
 fn client() -> Result<Client> {
     static CLIENT: std::sync::OnceLock<Client> = std::sync::OnceLock::new();
     if let Some(client) = CLIENT.get() {
@@ -159,7 +159,7 @@ fn client() -> Result<Client> {
     Ok(CLIENT.get_or_init(|| built).clone())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "real-timings")))]
 fn client() -> Result<Client> {
     build_client()
 }
