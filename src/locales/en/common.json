@@ -740,7 +740,8 @@
     "save": "Save",
     "delete": "Delete",
     "edit": "Edit",
-    "close": "Close"
+    "close": "Close",
+    "or": "or"
   },
   "update": {
     "alphaTitle": "Alpha Update Available",

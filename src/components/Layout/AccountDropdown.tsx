@@ -113,7 +113,7 @@ const MinecraftAccountDropdown: React.FC<MinecraftAccountDropdownProps> = ({
       onClose();
     } catch (error: any) {
       console.error('Microsoft login failed:', error);
-      toast.error(error.message || t('errors.failedLogin'));
+      toast.error(t('errors.failedLogin'));
     } finally {
       setIsAuthenticating(false);
     }
@@ -207,7 +207,7 @@ const MinecraftAccountDropdown: React.FC<MinecraftAccountDropdownProps> = ({
                 <div className="w-full border-t border-dark-600"></div>
               </div>
               <div className="relative flex justify-center text-xs">
-                <span className="px-2 bg-dark-800 text-gray-500">OR</span>
+                <span className="px-2 bg-dark-800 text-gray-500">{t('common.or')}</span>
               </div>
             </div>
 
@@ -249,7 +249,7 @@ const MinecraftAccountDropdown: React.FC<MinecraftAccountDropdownProps> = ({
         {/* LuminaKraft Account Section */}
         <div className="pt-3 border-t border-dark-700">
           <div className="flex items-center justify-between mb-2">
-            <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider">LuminaKraft Account</h4>
+            <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider">{t('settings.luminakraftAccount')}</h4>
           </div>
           {luminaKraftUser ? (
             <div className="flex items-center justify-between p-2 bg-lumina-900/10 border border-lumina-800/30 rounded">
@@ -276,7 +276,7 @@ const MinecraftAccountDropdown: React.FC<MinecraftAccountDropdownProps> = ({
               className="w-full btn-secondary text-sm py-2 flex items-center justify-center space-x-2"
             >
               <LogIn className="w-4 h-4" />
-              <span>Sign In</span>
+              <span>{t('auth.signIn')}</span>
             </button>
           )}
         </div>

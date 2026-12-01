@@ -741,7 +741,8 @@
     "save": "Guardar",
     "delete": "Eliminar",
     "edit": "Editar",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "or": "o"
   },
   "update": {
     "alphaTitle": "Actualización Alpha disponible",
