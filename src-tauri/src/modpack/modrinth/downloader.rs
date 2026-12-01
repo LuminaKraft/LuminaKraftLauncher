@@ -96,7 +96,7 @@ where
             }
             
             // Check if file already exists with correct hash
-            if verify_file_hash(&dest_path, &file.hashes.sha1) {
+            if verify_file_hash_async(&dest_path, &file.hashes.sha1).await {
                 let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
                 let mod_progress = start_percentage + (completed as f32 / total_files as f32) * progress_range;
                 emit(format!("progress.downloadingModsProgress|{}|{}", completed, total_files), mod_progress, "file_already_exists".to_string());
@@ -143,7 +143,7 @@ where
                 if urls.is_empty() { urls.push(download_url.clone()); }
                 match crate::utils::downloader::download_file_budgeted(&urls, &dest_path, &activity).await {
                     Ok(()) => {
-                        if verify_file_hash(&dest_path, &file.hashes.sha1) {
+                        if verify_file_hash_async(&dest_path, &file.hashes.sha1).await {
                             let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
                             let mod_progress = start_percentage + (completed as f32 / total_files as f32) * progress_range;
                             emit(
@@ -228,7 +228,7 @@ where
             .collect();
         let sha1_of: std::collections::HashMap<String, String> =
             pending.iter().map(|(file, _, _)| (file.path.clone(), file.hashes.sha1.clone())).collect();
-        let recovered = crate::utils::downloader::retry_failed_downloads(jobs, max_concurrent, |job| {
+        let recovered = crate::utils::downloader::retry_failed_downloads(jobs, max_concurrent, move |job| {
             sha1_of.get(&job.key).is_some_and(|sha1| verify_file_hash(&job.dest, sha1))
         })
         .await;
@@ -316,6 +316,12 @@ async fn fetch_version_info_by_hash(sha1: &str) -> Option<ModrinthVersion> {
     }
 }
 
+/// `verify_file_hash` on the blocking pool, for use inside async tasks
+pub async fn verify_file_hash_async(file_path: &std::path::Path, expected_sha1: &str) -> bool {
+    let (path, sha1) = (file_path.to_path_buf(), expected_sha1.to_string());
+    crate::utils::blocking(move || verify_file_hash(&path, &sha1)).await.unwrap_or(false)
+}
+
 /// Verify if a file exists and has the correct SHA1 hash
 pub fn verify_file_hash(file_path: &PathBuf, expected_sha1: &str) -> bool {
     if !file_path.exists() {
@@ -375,5 +381,29 @@ mod final_pass_tests {
         assert!(failed.is_empty(), "the final pass should have recovered it: {:?}", failed);
         assert_eq!(std::fs::read(instance.join("mods").join("a.jar")).unwrap(), content);
         let _ = std::fs::remove_dir_all(&instance);
+    }
+}
+
+#[cfg(test)]
+mod blocking_tests {
+    use super::*;
+    use crate::utils::ticks_during;
+    use sha1::{Digest, Sha1};
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn hashing_a_big_file_does_not_freeze_the_runtime() {
+        let dir = std::env::temp_dir().join(format!("lk_blocking_mr_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("big.jar");
+        let bytes = vec![7u8; 64 * 1024 * 1024];
+        std::fs::write(&path, &bytes).unwrap();
+        let sha1 = format!("{:x}", Sha1::digest(&bytes));
+
+        let (ok, ticks) = ticks_during(verify_file_hash_async(&path, &sha1)).await;
+        assert!(ok, "the hash should still match");
+        assert!(ticks >= 3, "the runtime was blocked while hashing (only {} ticks)", ticks);
+        assert!(!verify_file_hash_async(&path, &"00".repeat(20)).await);
+        assert!(!verify_file_hash_async(&dir.join("missing.jar"), &sha1).await);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

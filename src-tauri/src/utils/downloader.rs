@@ -490,6 +490,7 @@ pub fn format_transfer(done: u64, total: Option<u64>, bytes_per_s: u64) -> Strin
 }
 
 /// A file to try one more time at the end
+#[derive(Clone)]
 pub struct RetryJob {
     /// Whatever the caller uses to recognise the file again
     pub key: String,
@@ -500,27 +501,35 @@ pub struct RetryJob {
 /// A last attempt, after everything else is done, for files that failed because of the
 /// network. By then a Wi-Fi hiccup has usually passed, so most of them succeed and the player
 /// doesn't have to retry by hand. `verify` checks each downloaded file (a failed check deletes
-/// it). Returns the keys of the files that made it.
+/// it). `verify` reads the file, so it runs on the blocking pool. Returns the keys of the
+/// files that made it.
 pub async fn retry_failed_downloads<V>(jobs: Vec<RetryJob>, concurrency: usize, verify: V) -> std::collections::HashSet<String>
 where
-    V: Fn(&RetryJob) -> bool + Send + Sync,
+    V: Fn(&RetryJob) -> bool + Send + Sync + 'static,
 {
     use futures::StreamExt;
     if jobs.is_empty() {
         return Default::default();
     }
     tokio::time::sleep(FINAL_PASS_WAIT).await;
-    let verify = &verify;
+    let verify = std::sync::Arc::new(verify);
     futures::stream::iter(jobs)
-        .map(|job| async move {
-            let activity = Activity::new();
-            match download_file_budgeted(&job.urls, &job.dest, &activity).await {
-                Ok(()) if verify(&job) => Some(job.key),
-                Ok(()) => {
-                    let _ = tokio::fs::remove_file(&job.dest).await;
-                    None
+        .map(|job| {
+            let verify = verify.clone();
+            async move {
+                let activity = Activity::new();
+                match download_file_budgeted(&job.urls, &job.dest, &activity).await {
+                    Ok(()) => {
+                        let for_check = job.clone();
+                        if crate::utils::blocking(move || verify(&for_check)).await.unwrap_or(false) {
+                            Some(job.key)
+                        } else {
+                            let _ = tokio::fs::remove_file(&job.dest).await;
+                            None
+                        }
+                    }
+                    Err(_) => None,
                 }
-                Err(_) => None,
             }
         })
         .buffer_unordered(concurrency.max(1))
