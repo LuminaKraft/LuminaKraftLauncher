@@ -8,6 +8,8 @@ import { ModpackManagementService } from '../../services/modpackManagementServic
 import logo from '../../assets/logo.png';
 import toast from 'react-hot-toast';
 import { classifyMicrosoftAuthError } from '../../utils/microsoftAuthError';
+import { Button } from '../Common/Button';
+import { IconButton } from '../Common/IconButton';
 
 interface SetupWizardProps {
     onComplete: () => void;
@@ -149,13 +151,10 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
                 </p>
             </div>
 
-            <button
-                onClick={() => changeStep('account')}
-                className="group flex items-center gap-2 px-8 py-4 bg-white text-dark-900 rounded-full font-bold text-lg hover:bg-gray-100 transition-all shadow-lg hover:shadow-white/20 active:scale-95"
-            >
+            <Button type="button" size="lg" onClick={() => changeStep('account')} className="group px-8 font-bold">
                 {t('onboarding.welcome.start')}
-                <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
-            </button>
+                <ArrowRight aria-hidden="true" className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+            </Button>
         </div>
     );
 
@@ -176,7 +175,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
                         : 'bg-dark-800/50 border-dark-700 hover:border-lumina-500/50 hover:bg-dark-700/50'
                         }`}>
                         <div className="flex flex-col items-center space-y-4">
-                            <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${msAccount ? 'bg-transparent' : 'bg-[#00A4EF] text-white'
+                            <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${msAccount ? 'bg-transparent' : 'bg-microsoft text-white'
                                 }`}>
                                 {msAccount ? (
                                     <img
@@ -199,13 +198,9 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
                                     {t('onboarding.account.microsoft.connected', { username: msAccount.username })}
                                 </div>
                             ) : (
-                                <button
-                                    onClick={handleMicrosoftLogin}
-                                    disabled={isLoading}
-                                    className="w-full py-2.5 bg-dark-700 hover:bg-dark-600 border border-dark-600 rounded-xl text-white font-medium transition-colors flex items-center justify-center gap-2"
-                                >
+                                <Button type="button" variant="secondary" fullWidth onClick={handleMicrosoftLogin} disabled={isLoading}>
                                     {isLoading ? t('onboarding.account.microsoft.connecting') : t('onboarding.account.microsoft.connect')}
-                                </button>
+                                </Button>
                             )}
                         </div>
                     </div>
@@ -239,15 +234,9 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
                                     {t('onboarding.account.luminakraft.connected')}
                                 </div>
                             ) : (
-                                <div className="flex gap-2 w-full">
-                                    <button
-                                        onClick={handleLuminaLogin}
-                                        disabled={isLoading}
-                                        className="flex-1 py-2.5 bg-lumina-600 hover:bg-lumina-500 rounded-xl text-white font-medium transition-colors text-sm"
-                                    >
-                                        {t('onboarding.account.luminakraft.connect')}
-                                    </button>
-                                </div>
+                                <Button type="button" fullWidth onClick={handleLuminaLogin} disabled={isLoading}>
+                                    {t('onboarding.account.luminakraft.connect')}
+                                </Button>
                             )}
                         </div>
                     </div>
@@ -255,19 +244,13 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
 
                 <div className={`mt-8 flex items-center px-4 md:px-12 pb-8 ${msAccount ? 'justify-end' : 'justify-between'}`}>
                     {!msAccount && (
-                        <button
-                            onClick={handleNextFromAccount}
-                            className="text-gray-400 hover:text-white transition-colors text-sm font-medium"
-                        >
+                        <Button type="button" variant="ghost" onClick={handleNextFromAccount}>
                             {t('onboarding.account.configureLater')}
-                        </button>
+                        </Button>
                     )}
-                    <button
-                        onClick={handleNextFromAccount}
-                        className="px-6 py-2.5 bg-white text-dark-900 rounded-xl font-bold hover:bg-gray-200 transition-colors flex items-center gap-2"
-                    >
-                        {t('onboarding.account.next')} <ChevronRight className="w-4 h-4" />
-                    </button>
+                    <Button type="button" onClick={handleNextFromAccount} className="font-bold">
+                        {t('onboarding.account.next')} <ChevronRight aria-hidden="true" className="w-4 h-4" />
+                    </Button>
                 </div>
             </div>
         );
@@ -299,13 +282,9 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
                 </div>
 
                 <div className="flex justify-end">
-                    <button
-                        onClick={() => changeStep('finish')}
-                        disabled={!username.trim()}
-                        className="w-full py-3 bg-white text-dark-900 rounded-xl font-bold hover:bg-gray-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
+                    <Button type="button" size="lg" fullWidth onClick={() => changeStep('finish')} disabled={!username.trim()} className="font-bold">
                         {t('onboarding.profile.continue')}
-                    </button>
+                    </Button>
                 </div>
             </div>
         </div>
@@ -321,13 +300,9 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
             <p className="text-gray-400 max-w-md mx-auto mb-12 text-lg">{t('onboarding.finish.description')}</p>
 
             <div className="w-full max-w-sm space-y-4">
-                <button
-                    onClick={handleFinish}
-                    className="w-full py-4 bg-white text-dark-900 rounded-2xl font-bold text-lg hover:bg-gray-100 transition-all shadow-xl shadow-white/5 active:scale-95 flex items-center justify-center gap-3"
-                >
-                    <Gamepad2 className="w-6 h-6" />
+                <Button type="button" size="lg" fullWidth icon={Gamepad2} onClick={handleFinish} className="font-bold">
                     {t('onboarding.finish.startPlaying')}
-                </button>
+                </Button>
 
                 <button
                     onClick={handleOpenDiscord}
@@ -342,6 +317,11 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
             </div>
         </div>
     );
+
+    // Steps shown as progress dots (the profile step is skipped with a Microsoft account)
+    const progressSteps: Step[] = (userSettings.microsoftAccount || localMsAccount)
+        ? ['account', 'finish']
+        : ['account', 'profile', 'finish'];
 
     return (
         <div className="fixed inset-0 z-modal flex items-center justify-center bg-dark-900/90 backdrop-blur-md">
@@ -360,6 +340,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
                         <div className="flex bg-dark-800 rounded-lg p-1 border border-dark-700">
                             <button
                                 onClick={() => changeLanguage('en')}
+                                aria-pressed={i18n.language.startsWith('en')}
                                 className={`px-3 py-1 text-xs font-bold rounded-md transition-colors ${i18n.language.startsWith('en')
                                     ? 'bg-dark-600 text-white shadow-sm'
                                     : 'text-gray-500 hover:text-gray-300'
@@ -369,6 +350,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
                             </button>
                             <button
                                 onClick={() => changeLanguage('es')}
+                                aria-pressed={i18n.language.startsWith('es')}
                                 className={`px-3 py-1 text-xs font-bold rounded-md transition-colors ${i18n.language.startsWith('es')
                                     ? 'bg-dark-600 text-white shadow-sm'
                                     : 'text-gray-500 hover:text-gray-300'
@@ -380,12 +362,12 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
                     </div>
 
                     {step !== 'welcome' && (
-                        <button
+                        <IconButton
+                            label={t('onboarding.account.back')}
+                            icon={ChevronLeft}
                             onClick={handleBack}
-                            className="absolute top-8 left-8 p-2 text-gray-500 hover:text-white transition-colors rounded-full hover:bg-white/10"
-                        >
-                            <ChevronLeft className="w-6 h-6" />
-                        </button>
+                            className="absolute top-8 left-8"
+                        />
                     )}
 
                     {step === 'welcome' && renderWelcome()}
@@ -394,15 +376,15 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
                     {step === 'finish' && renderFinish()}
                 </div>
 
-                {/* Status Bar / Dots */}
-                {/* Status Bar / Dots */}
+                {/* Progress dots, read out as "Step 2 of 3" (A-101) */}
                 {step !== 'welcome' && (
                     <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex gap-2">
-                        <div className={`w-2 h-2 rounded-full transition-colors ${step === 'account' ? 'bg-white' : 'bg-dark-600'}`} />
-                        {!(userSettings.microsoftAccount || localMsAccount) && (
-                            <div className={`w-2 h-2 rounded-full transition-colors ${step === 'profile' ? 'bg-white' : 'bg-dark-600'}`} />
-                        )}
-                        <div className={`w-2 h-2 rounded-full transition-colors ${step === 'finish' ? 'bg-white' : 'bg-dark-600'}`} />
+                        <span className="sr-only">
+                            {t('onboarding.progress', { current: progressSteps.indexOf(step) + 1, total: progressSteps.length })}
+                        </span>
+                        {progressSteps.map((s) => (
+                            <div key={s} aria-hidden="true" className={`w-2 h-2 rounded-full transition-colors ${step === s ? 'bg-white' : 'bg-dark-600'}`} />
+                        ))}
                     </div>
                 )}
             </div>

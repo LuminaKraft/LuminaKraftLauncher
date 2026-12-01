@@ -3,7 +3,7 @@ import { Loader2, type LucideIcon } from 'lucide-react';
 import { useAnimationsEnabled } from '../../contexts/animationContextBase';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
-export type ButtonSize = 'sm' | 'md';
+export type ButtonSize = 'sm' | 'md' | 'lg';
 
 // docs/design/diseno-visual.md §3.1
 export const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
@@ -16,6 +16,8 @@ export const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
 const SIZES: Record<ButtonSize, string> = {
   sm: 'h-8 px-3 text-xs gap-1.5',
   md: 'h-10 px-4 text-sm gap-2',
+  // Main action of a full-screen step (setup wizard)
+  lg: 'h-12 px-6 text-base gap-2',
 };
 
 export interface ButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'type'> {

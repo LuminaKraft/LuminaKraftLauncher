@@ -498,6 +498,7 @@
     "profileImageAlt": "Imagen de perfil"
   },
   "onboarding": {
+    "progress": "Paso {{current}} de {{total}}",
     "welcome": {
       "title": "Bienvenido a LuminaKraft Launcher",
       "subtitle": "Tu nueva experiencia para gestionar modpacks, simple, moderna y potente.",
