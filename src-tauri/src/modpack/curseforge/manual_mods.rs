@@ -57,6 +57,17 @@ fn is_plain_file_name(name: &str) -> bool {
 }
 
 /// Verify uploaded jars against CurseForge and install the ones that match.
+/// Instance folder for a CurseForge file, the same rule as the downloader
+fn target_folder(file_name: &str, file: &std::path::Path) -> &'static str {
+    if !file_name.to_lowercase().ends_with(".zip") {
+        "mods"
+    } else if super::downloader::is_shader_pack(file) {
+        "shaderpacks"
+    } else {
+        "resourcepacks"
+    }
+}
+
 /// Returns how many were installed; errors if any upload was rejected.
 pub async fn add_verified_mods(
     modpack_id: &str,
@@ -94,8 +105,6 @@ pub async fn add_verified_mods(
         fetch_mod_files_batch(&ids, auth_token, anon_key, |_, _| {}).await?
     };
 
-    let mods_dir = instance_dir.join("mods");
-    std::fs::create_dir_all(&mods_dir)?;
     let mut installed: Vec<String> = Vec::new();
 
     for upload in wanted {
@@ -113,10 +122,15 @@ pub async fn add_verified_mods(
             continue;
         }
 
-        // Install under the official name so integrity paths match the manifest
-        std::fs::copy(&src, mods_dir.join(name))
+        // Install under the official name so integrity paths match the manifest, in the
+        // same folder the automatic download uses: .zip files are resourcepacks, or
+        // shaderpacks when they hold a shaders/ folder
+        let folder = target_folder(name, &src);
+        let dir = instance_dir.join(folder);
+        std::fs::create_dir_all(&dir)?;
+        std::fs::copy(&src, dir.join(name))
             .map_err(|e| anyhow!("Could not copy {}: {}", name, e))?;
-        installed.push(format!("mods/{}", name));
+        installed.push(format!("{}/{}", folder, name));
         pending.remove(&upload.file_id);
     }
 
@@ -150,7 +164,9 @@ async fn register_in_integrity(modpack_id: &str, instance_dir: &Path, rel_paths:
     if !integrity::verify_signature(&data.file_hashes, &data.signature) {
         return Err(anyhow!("Instance integrity data is invalid; repair the modpack"));
     }
-    for rel in rel_paths {
+    // Only what the launch check verifies: a shader pack in the list would show up as a
+    // "missing file" and block the game
+    for rel in rel_paths.iter().filter(|r| r.starts_with("mods/") || r.starts_with("resourcepacks/")) {
         let hash = integrity::hash_file(&instance_dir.join(rel))?;
         data.file_hashes.insert(rel.clone(), hash);
     }
@@ -168,6 +184,26 @@ fn display_name(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uploads_go_to_the_same_folder_as_downloads() {
+        let dir = std::env::temp_dir().join(format!("lk-manual-folder-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shader = dir.join("shader.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&shader).unwrap());
+        zip.add_directory("shaders/", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.finish().unwrap();
+        let pack = dir.join("pack.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&pack).unwrap());
+        zip.add_directory("assets/", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.finish().unwrap();
+
+        assert_eq!(target_folder("jei.jar", &dir.join("jei.jar")), "mods");
+        assert_eq!(target_folder("Jei.JAR", &dir.join("Jei.JAR")), "mods");
+        assert_eq!(target_folder("pack.zip", &pack), "resourcepacks");
+        assert_eq!(target_folder("shader.ZIP", &shader), "shaderpacks");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn plain_file_names_reject_path_tricks() {
