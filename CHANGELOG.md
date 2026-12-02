@@ -5,6 +5,29 @@ All notable changes to the LuminaKraft Launcher will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.11-beta.6] - 2026-12-02
+
+### ✨ **New Features**
+- **Startup intro**: a LuminaKraft brand curtain with the logo now opens when the launcher is ready. Click, Esc, Enter or Space skips it, and it is left out when animations are off in Windows or in the launcher settings.
+- **VirusTotal privacy notice**: nothing is sent to VirusTotal until the notice is accepted, and it now links to the privacy policy.
+- The editor switches now show a "saving" state.
+
+### 🐛 **Bug Fixes**
+- No more white flash when the window opens.
+- VirusTotal checks retry when the request limit is hit and no longer scan files you removed.
+- Dropping a whole `.minecraft` folder no longer walks folders that are not part of it.
+- A modpack tier can no longer be changed while a launch is in progress.
+- The editor goes back to the server state if two changes in a row fail.
+- A list requested before being invalidated is no longer cached.
+- Form labels in publish, edit, settings and profile options are now linked to their fields for screen readers.
+
+### ⚡ **Performance**
+- The catalog loads at the same time as the rest of the startup instead of after it.
+
+### ♻️ **Refactor**
+- Decorative animations were removed (hover sparkles, icon spins and zooms, pulsing cards).
+- `main.rs` is split into modules by domain.
+
 ## [0.1.11-beta.5] - 2026-12-02
 
 ### ✨ **New Features**
