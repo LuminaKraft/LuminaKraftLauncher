@@ -287,7 +287,12 @@ fn apply_installed_tier(instance_dir: &std::path::Path, descriptor_text: Option<
     use crate::modpack::tiers;
     let stored = tiers::descriptor_path(instance_dir);
     let Some(text) = descriptor_text else {
-        // The new version of the pack dropped its tiers
+        // The new version of the pack dropped its tiers: switch parked mods back on first
+        if let Some(old) = tiers::read_instance_descriptor(instance_dir) {
+            if let Err(e) = tiers::enable_all(instance_dir, &old) {
+                eprintln!("⚠️ Could not switch parked mods back on: {}", e);
+            }
+        }
         let _ = std::fs::remove_file(&stored);
         return None;
     };

@@ -336,13 +336,19 @@ class LauncherService {
   }
 
   private revalidatingModpacks = false;
+  /** Set when fetchModpacksData got a fresh catalog (not a fallback to the saved one) */
+  private catalogFetchedFromNetwork = false;
 
   private revalidateModpacksInBackground(): void {
     if (this.revalidatingModpacks) return;
     this.revalidatingModpacks = true;
+    this.catalogFetchedFromNetwork = false;
     this.fetchModpacksData()
       .then(() => {
-        window.dispatchEvent(new CustomEvent('luminakraft:catalog-updated'));
+        // Offline, the call falls back to the saved copy: nothing new to show
+        if (this.catalogFetchedFromNetwork) {
+          window.dispatchEvent(new CustomEvent('luminakraft:catalog-updated'));
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -507,6 +513,7 @@ class LauncherService {
         expiresAt: now + CACHE_TTL.MODPACKS
       });
       this.writePersistentCache(cacheKey, this.modpacksData);
+      this.catalogFetchedFromNetwork = true;
       return this.modpacksData;
     } catch (error) {
       console.error('Error fetching modpacks data:', error);

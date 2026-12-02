@@ -163,6 +163,24 @@ impl TierDescriptor {
     }
 }
 
+/// Switch everything the descriptor can switch off back on. Used when a new version of the
+/// modpack drops its tiers, so no mod stays parked as `.disabled` with nothing to manage it.
+pub fn enable_all(instance_dir: &Path, descriptor: &TierDescriptor) -> Result<()> {
+    let all: BTreeSet<&String> = descriptor.tiers.values().flat_map(|s| s.disable.iter()).collect();
+    for rel in all {
+        let live = instance_dir.join(rel);
+        let parked = disabled_name(&live);
+        if parked.is_file() {
+            if live.is_file() {
+                std::fs::remove_file(&parked)?;
+            } else {
+                std::fs::rename(&parked, &live)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn disabled_name(live: &Path) -> PathBuf {
     let mut name = live.file_name().map(|n| n.to_os_string()).unwrap_or_default();
     name.push(".disabled");
@@ -184,10 +202,8 @@ pub fn apply_tier(instance_dir: &Path, descriptor: &TierDescriptor, tier: &str) 
             let live = instance_dir.join(&rel);
             let parked = disabled_name(&live);
             if live.is_file() {
-                // A leftover from an older install is replaced by the file that is live now
-                if parked.exists() {
-                    std::fs::remove_file(&parked)?;
-                }
+                // rename replaces a leftover parked copy from an older install in one step,
+                // so a failure never leaves us without either file
                 std::fs::rename(&live, &parked)?;
                 done.push((live, parked));
             }
@@ -338,6 +354,17 @@ mod tests {
         apply_tier(&dir.0, &descriptor(), "low").unwrap();
         assert!(dir.exists("mods/my-own-mod.jar"));
         assert!(!dir.exists("mods/shader.jar.disabled"));
+    }
+
+    #[test]
+    fn enable_all_brings_every_parked_mod_back() {
+        let dir = TempDir::new("enable-all");
+        dir.write("mods/shader.jar.disabled");
+        dir.write("mods/map.jar.disabled");
+        dir.write("mods/map.jar"); // a fresh copy already exists: the parked one is stale
+        enable_all(&dir.0, &descriptor()).unwrap();
+        assert!(dir.exists("mods/shader.jar") && dir.exists("mods/map.jar"));
+        assert!(!dir.exists("mods/shader.jar.disabled") && !dir.exists("mods/map.jar.disabled"));
     }
 
     #[test]

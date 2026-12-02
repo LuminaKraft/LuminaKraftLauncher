@@ -23,7 +23,7 @@ interface TierSelectorProps {
 export function TierSelector({ modpackId, installed, disabled = false, reloadKey }: TierSelectorProps) {
   const { t } = useTranslation();
   const [info, setInfo] = useState<InstanceTiers | null>(null);
-  const [suggested, setSuggested] = useState<Tier | null>(null);
+  const [totalRamMb, setTotalRamMb] = useState<number | null>(null);
   const [switching, setSwitching] = useState<Tier | null>(null);
 
   const load = useCallback(async () => {
@@ -42,12 +42,16 @@ export function TierSelector({ modpackId, installed, disabled = false, reloadKey
     void load();
   }, [load]);
 
+  // Total RAM does not change: ask once, and only for a modpack that has tiers
+  const hasTiers = info !== null;
   useEffect(() => {
-    if (!info) return;
+    if (!hasTiers) return;
     invoke<number>('get_system_memory')
-      .then(bytes => setSuggested(suggestTier(bytes / (1024 * 1024), info.tiers.map(x => x.id))))
-      .catch(() => setSuggested(null));
-  }, [info]);
+      .then(bytes => setTotalRamMb(bytes / (1024 * 1024)))
+      .catch(() => setTotalRamMb(null));
+  }, [hasTiers]);
+
+  const suggested = info && totalRamMb !== null ? suggestTier(totalRamMb, info.tiers.map(x => x.id)) : null;
 
   if (!info || info.tiers.length < 2) return null;
 

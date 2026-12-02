@@ -682,11 +682,12 @@ async fn set_instance_tier(modpack_id: String, tier: String) -> Result<(), Strin
     if metadata.tier.as_deref() == Some(tier.as_str()) {
         return Ok(());
     }
-    let previous = metadata.tier.clone();
+    // Tier to go back to if something fails; an instance that never recorded one gets the default
+    let fallback_tier = metadata.tier.clone().unwrap_or_else(|| descriptor.choose_tier(None));
 
     let dir = instance_dir.clone();
     let wanted = tier.clone();
-    let previous_tier = previous.clone();
+    let previous_tier = fallback_tier.clone();
     let desc = descriptor.clone();
     let mut integrity = metadata.integrity.take();
     let integrity = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<modpack::integrity::IntegrityData>> {
@@ -694,9 +695,7 @@ async fn set_instance_tier(modpack_id: String, tier: String) -> Result<(), Strin
         if let Some(data) = integrity.as_mut() {
             if let Err(e) = modpack::integrity::sync_tier_hashes(data, &dir, &desc.paths_off(&wanted), &desc.paths_on(&wanted)) {
                 // Could not re-hash: put the files back so disk and instance.json agree
-                if let Some(old) = previous_tier.as_deref() {
-                    let _ = modpack::tiers::apply_tier(&dir, &desc, old);
-                }
+                let _ = modpack::tiers::apply_tier(&dir, &desc, &previous_tier);
                 return Err(e);
             }
         }
@@ -706,13 +705,17 @@ async fn set_instance_tier(modpack_id: String, tier: String) -> Result<(), Strin
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
 
+    // Hashing can take seconds: read instance.json again so a RAM or JVM change made
+    // meanwhile is not overwritten with the copy read before
+    let mut metadata = match filesystem::get_instance_metadata(&modpack_id).await {
+        Ok(Some(fresh)) => fresh,
+        _ => metadata,
+    };
     metadata.integrity = integrity;
     metadata.tier = Some(tier);
     if let Err(e) = filesystem::save_instance_metadata(&metadata).await {
         // Metadata not saved: put the files back as they were so both agree
-        if let Some(old) = previous.as_deref() {
-            let _ = modpack::tiers::apply_tier(&instance_dir, &descriptor, old);
-        }
+        let _ = modpack::tiers::apply_tier(&instance_dir, &descriptor, &fallback_tier);
         return Err(e.to_string());
     }
     Ok(())
