@@ -623,31 +623,30 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
 
   // --- Settings Tab Handlers ---
 
+  // Optimistic: flip the switch right away and roll back if the server refuses
   const handleToggleVisibility = async () => {
     if (!formData) return;
     const newStatus = !formData.isActive;
-    setIsUpdating(true);
+    setFormData(prev => prev ? ({ ...prev, isActive: newStatus }) : null);
     try {
-      await service.updateModpack(modpackId, { isActive: newStatus });
-      setFormData(prev => prev ? ({ ...prev, isActive: newStatus }) : null);
+      const result = await service.updateModpack(modpackId, { isActive: newStatus });
+      if (!result.success) throw new Error(result.error);
     } catch {
+      setFormData(prev => prev ? ({ ...prev, isActive: !newStatus }) : null);
       toast.error(t('toast.visibilityFailed'));
-    } finally {
-      setIsUpdating(false);
     }
   };
 
   const handleToggleComingSoon = async () => {
     if (!formData) return;
     const newStatus = !formData.isComingSoon;
-    setIsUpdating(true);
+    setFormData(prev => prev ? ({ ...prev, isComingSoon: newStatus }) : null);
     try {
-      await service.updateModpack(modpackId, { isComingSoon: newStatus });
-      setFormData(prev => prev ? ({ ...prev, isComingSoon: newStatus }) : null);
+      const result = await service.updateModpack(modpackId, { isComingSoon: newStatus });
+      if (!result.success) throw new Error(result.error);
     } catch {
+      setFormData(prev => prev ? ({ ...prev, isComingSoon: !newStatus }) : null);
       toast.error(t('toast.comingSoonFailed'));
-    } finally {
-      setIsUpdating(false);
     }
   };
 
