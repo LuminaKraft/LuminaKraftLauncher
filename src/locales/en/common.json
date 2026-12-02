@@ -1449,6 +1449,7 @@
   },
   "errors": {
     "unknown": "Unknown error occurred",
+    "removeBusy": "Close the game (or wait for the current task to finish) before removing this modpack.",
     "errorOccurred": "An error occurred",
     "downloadFailed": "Failed to download modpack files",
     "extractionFailed": "Failed to extract modpack files",

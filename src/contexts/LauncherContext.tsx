@@ -1724,6 +1724,12 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   const reinstallModpack = (id: string) => performModpackAction('reinstall', id);
 
   const removeModpack = async (id: string) => {
+    // Another action owns this card: neither its state nor its claim is ours to touch
+    if (busyModpacksRef.current.has(id) || backgroundInstallsRef.current.has(id)) {
+      toast.error(t('errors.removeBusy'));
+      throw new Error('REMOVE_BUSY');
+    }
+    const previousState = state.modpackStates[id] || createModpackState('not_installed');
     // Seen by the auto-updater: it must not restart the launcher halfway through a delete
     busyModpacksRef.current.add(id);
     try {
@@ -1733,7 +1739,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         payload: {
           id,
           state: {
-            ...(state.modpackStates[id] || createModpackState('not_installed')),
+            ...previousState,
             // Its own state: 'installing' showed a progress bar and a Cancel that did nothing
             status: 'removing'
           },
@@ -1752,12 +1758,18 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       });
     } catch (error) {
       console.error('❌ Error removing instance:', error);
+      // Refused because the game or an install is using it: nothing was deleted
+      if (String(error instanceof Error ? error.message : error).includes('REMOVE_BUSY')) {
+        dispatch({ type: 'SET_MODPACK_STATE', payload: { id, state: previousState } });
+        toast.error(t('errors.removeBusy'));
+        throw error;
+      }
       dispatch({
         type: 'SET_MODPACK_STATE',
         payload: {
           id,
           state: {
-            ...(state.modpackStates[id] || createModpackState('not_installed')),
+            ...previousState,
             status: 'error',
             error: error instanceof Error ? error.message : 'Error al remover la instancia'
           },

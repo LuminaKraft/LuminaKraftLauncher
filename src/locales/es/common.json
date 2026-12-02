@@ -1460,6 +1460,7 @@
   },
   "errors": {
     "unknown": "Error desconocido",
+    "removeBusy": "Cierra el juego (o espera a que termine la tarea en curso) antes de eliminar este modpack.",
     "errorOccurred": "Ha ocurrido un error",
     "downloadFailed": "Error al descargar archivos del modpack",
     "extractionFailed": "Error al extraer archivos del modpack",

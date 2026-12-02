@@ -35,6 +35,11 @@ pub fn any_launch_in_progress() -> bool {
     LAUNCHING.lock().map(|l| !l.is_empty()).unwrap_or(true)
 }
 
+/// Same, for one modpack
+pub fn is_launch_in_progress(modpack_id: &str) -> bool {
+    LAUNCHING.lock().map(|l| l.contains(modpack_id)).unwrap_or(true)
+}
+
 /// Modpacks between "Play" and the game process being registered. Installing/verifying the
 /// game takes seconds, and a second click in that window used to open two clients.
 static LAUNCHING: Lazy<std::sync::Mutex<std::collections::HashSet<String>>> =

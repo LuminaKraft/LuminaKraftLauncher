@@ -464,9 +464,23 @@ pub(crate) async fn get_instance_file_paths(modpack_id: String) -> Result<Vec<St
     Ok(result)
 }
 
+/// Takes the install lock before an instance is deleted. `REMOVE_BUSY` while it is being
+/// installed, restored, launched or played: deleting then leaves half an instance behind
+fn lock_for_removal(modpack_id: &str) -> Result<launcher::InstallGuard, String> {
+    let lock = launcher::InstallGuard::acquire(modpack_id).map_err(|e| {
+        let message = e.to_string();
+        if message.starts_with("INSTALL_IN_PROGRESS") { "REMOVE_BUSY".to_string() } else { message }
+    })?;
+    if minecraft::is_launch_in_progress(modpack_id) || minecraft::is_game_running(modpack_id) {
+        return Err("REMOVE_BUSY".to_string());
+    }
+    Ok(lock)
+}
+
 #[tauri::command]
 pub(crate) async fn remove_modpack(modpack_id: String) -> Result<(), String> {
     validate_modpack_id(&modpack_id)?;
+    let _lock = lock_for_removal(&modpack_id)?;
     match filesystem::remove_modpack_completely(&modpack_id).await {
         Ok(_) => Ok(()),
         Err(e) => Err(format!("Failed to remove modpack: {}", e))
@@ -555,4 +569,18 @@ pub(crate) async fn add_verified_mods_to_instance(
     modpack::curseforge::manual_mods::add_verified_mods(&modpack_id, uploads, auth_token.as_deref(), &anon_key)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod removal_lock_tests {
+    use super::lock_for_removal;
+
+    #[test]
+    fn an_instance_being_installed_cannot_be_removed() {
+        let id = "removal-lock-test";
+        let install = crate::launcher::InstallGuard::acquire(id).unwrap();
+        assert_eq!(lock_for_removal(id).err().as_deref(), Some("REMOVE_BUSY"));
+        drop(install);
+        assert!(lock_for_removal(id).is_ok());
+    }
 }
