@@ -201,6 +201,7 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
                     className={`w-full h-full object-cover transition-transform duration-200 ${getAnimationClass('', 'group-hover:scale-105')}`}
                     loading="lazy"
                     decoding="async"
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                   />
 
                   {/* Hover overlay */}

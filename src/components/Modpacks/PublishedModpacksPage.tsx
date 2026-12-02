@@ -597,6 +597,7 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
                     alt={getTranslatedName(modpack.name_i18n)}
                     loading="lazy"
                     decoding="async"
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                     className="w-full h-full object-cover"
                   />
                 ) : (
