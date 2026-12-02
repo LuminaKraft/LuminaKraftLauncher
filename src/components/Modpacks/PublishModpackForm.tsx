@@ -169,20 +169,20 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
   };
 
   const renderLanguageTabs = () => (
-    <div className="flex gap-2 mb-6 border-b border-gray-200 dark:border-gray-700">
+    <div className="flex gap-2 mb-6 border-b border-line">
       {languageOrder.map((lang) => (
         <button
           key={lang}
           type="button"
           onClick={() => setCurrentLang(lang)}
           className={`px-4 py-2 font-medium transition-colors relative ${currentLang === lang
-            ? 'text-blue-600 dark:text-blue-400'
-            : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+            ? 'text-accent'
+            : 'text-fg-muted hover:text-fg-secondary'
             }`}
         >
           {langLabels[lang]}
           {currentLang === lang && (
-            <span className="absolute bottom-0 left-0 w-full h-0.5 bg-blue-600 dark:bg-blue-400 rounded-t-full"></span>
+            <span className="absolute bottom-0 left-0 w-full h-0.5 bg-blue-400 rounded-t-full"></span>
           )}
         </button>
       ))}
@@ -190,15 +190,15 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
   );
 
   const renderSmallLanguageTabs = () => (
-    <div className="flex bg-gray-100 dark:bg-gray-700 rounded-lg p-1 mr-4">
+    <div className="flex bg-surface-raised rounded-lg p-1 mr-4">
       {languageOrder.map((lang) => (
         <button
           key={lang}
           type="button"
           onClick={() => setCurrentLang(lang)}
           className={`px-3 py-1 text-sm font-medium rounded-md transition-colors ${currentLang === lang
-            ? 'bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm'
-            : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+            ? 'bg-surface-hover text-fg shadow-sm'
+            : 'text-fg-muted hover:text-fg-secondary'
             }`}
         >
           {lang.toUpperCase()}
@@ -886,18 +886,18 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
     <div className="max-w-5xl mx-auto p-6">
       <div className="mb-8">
         <div className="flex items-center justify-between mb-6">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white">
+          <h1 className="text-3xl font-bold text-fg">
             {t('publishModpack.title')}
           </h1>
           <button
             onClick={handleClose}
-            className="p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            className="p-2 text-fg-muted hover:text-fg-secondary rounded-lg hover:bg-surface transition-colors"
           >
             <X className="w-6 h-6" />
           </button>
         </div>
         <div className="relative flex justify-between items-center w-full mb-8">
-          <div className="absolute top-1/2 left-0 w-full h-1 bg-gray-200 dark:bg-gray-700 -z-10 rounded-full"></div>
+          <div className="absolute top-1/2 left-0 w-full h-1 bg-surface-raised -z-10 rounded-full"></div>
           <div
             className="absolute top-1/2 left-0 h-1 bg-blue-600 -z-10 rounded-full transition-all duration-500 ease-in-out"
             style={{ width: `${((currentStep - 1) / (effectiveSteps.length - 1)) * 100}%` }}
@@ -907,21 +907,21 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
               const isCompleted = currentStep > step.id;
               const isCurrent = currentStep === step.id;
               return (
-                <div key={step.id} className="flex flex-col items-center gap-2 bg-gray-50 dark:bg-gray-900 px-2">
+                <div key={step.id} className="flex flex-col items-center gap-2 bg-app px-2">
                   <div
                     className={`
                   w-10 h-10 rounded-full flex items-center justify-center border-2 transition-all duration-200
                   ${isCurrent
-                        ? 'border-blue-600 bg-blue-600 text-white scale-110 shadow-lg shadow-blue-500/30'
+                        ? 'border-blue-600 bg-blue-600 text-fg scale-110 shadow-lg shadow-blue-500/30'
                         : isCompleted
-                          ? 'border-blue-600 bg-blue-600 text-white'
-                          : 'border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-400'
+                          ? 'border-blue-600 bg-blue-600 text-fg'
+                          : 'border-line-strong bg-surface text-fg-muted'
                       }
                 `}
                   >
                     {isCompleted ? <Check className="w-6 h-6" /> : <step.icon className="w-5 h-5" />}
                   </div>
-                  <span className={`text-xs font-medium ${isCurrent ? 'text-blue-600 dark:text-blue-400' : 'text-gray-500'}`}>
+                  <span className={`text-xs font-medium ${isCurrent ? 'text-accent' : 'text-fg-muted'}`}>
                     {step.title}
                   </span>
                 </div>
@@ -932,28 +932,28 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
       </div>
 
       {isCheckingAccess && (
-        <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-8 shadow-md text-center mb-6">
+        <div className="bg-surface rounded-lg p-8 shadow-md text-center mb-6">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto mb-4"></div>
-          <p className="text-gray-600 dark:text-gray-400">{t('publishModpack.checkingAccess')}</p>
+          <p className="text-fg-muted">{t('publishModpack.checkingAccess')}</p>
         </div>
       )}
 
       {/* No Discord Account Linked */}
       {!isCheckingAccess && !discordAccount && (
-        <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg p-6 shadow-md mb-6">
+        <div className="bg-yellow-900/20 border border-yellow-800 rounded-lg p-6 shadow-md mb-6">
           <div className="flex items-start space-x-3">
-            <AlertCircle className="w-6 h-6 text-yellow-600 dark:text-yellow-400 flex-shrink-0 mt-1" />
+            <AlertCircle className="w-6 h-6 text-yellow-400 flex-shrink-0 mt-1" />
             <div className="flex-1">
-              <h3 className="text-lg font-semibold text-yellow-800 dark:text-yellow-200 mb-2">
+              <h3 className="text-lg font-semibold text-yellow-200 mb-2">
                 {t('publishModpack.alerts.discordRequired')}
               </h3>
-              <p className="text-yellow-700 dark:text-yellow-300 mb-4">
+              <p className="text-yellow-300 mb-4">
                 {t('publishModpack.alerts.discordRequiredDesc')}
               </p>
               <button
                 onClick={handleLinkDiscord}
                 disabled={isLinkingDiscord}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-yellow-600 hover:bg-yellow-700 disabled:bg-yellow-500 disabled:cursor-not-allowed text-white rounded-lg transition-colors"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-yellow-600 hover:bg-yellow-700 disabled:bg-yellow-500 disabled:cursor-not-allowed text-fg rounded-lg transition-colors"
               >
                 {isLinkingDiscord ? t('publishModpack.buttons.linking') : t('publishModpack.buttons.linkDiscord')}
               </button>
@@ -964,21 +964,21 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
 
       {/* Has Discord but Not Member of Server */}
       {!isCheckingAccess && discordAccount && !discordAccount.isMember && (
-        <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg p-6 shadow-md mb-6">
+        <div className="bg-yellow-900/20 border border-yellow-800 rounded-lg p-6 shadow-md mb-6">
           <div className="flex items-start space-x-3">
-            <AlertCircle className="w-6 h-6 text-yellow-600 dark:text-yellow-400 flex-shrink-0 mt-1" />
+            <AlertCircle className="w-6 h-6 text-yellow-400 flex-shrink-0 mt-1" />
             <div className="flex-1">
-              <h3 className="text-lg font-semibold text-yellow-800 dark:text-yellow-200 mb-2">
+              <h3 className="text-lg font-semibold text-yellow-200 mb-2">
                 {t('publishModpack.alerts.joinServer')}
               </h3>
-              <p className="text-yellow-700 dark:text-yellow-300 mb-4">
+              <p className="text-yellow-300 mb-4">
                 {t('publishModpack.alerts.joinServerDesc')}
               </p>
               <a
                 href="https://discord.gg/5wwpdpu83K"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-fg rounded-lg transition-colors"
               >
                 {t('publishModpack.buttons.joinDiscord')}
               </a>
@@ -989,17 +989,17 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
 
       {/* Is Member but Not Partner/Admin (Regular User) */}
       {!isCheckingAccess && discordAccount && discordAccount.isMember && (userRole === 'user' || userRole === null) && (
-        <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-6 shadow-md mb-6">
+        <div className="bg-blue-900/20 border border-blue-800 rounded-lg p-6 shadow-md mb-6">
           <div className="flex items-start space-x-3">
-            <Info className="w-6 h-6 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-1" />
+            <Info className="w-6 h-6 text-accent flex-shrink-0 mt-1" />
             <div className="flex-1">
-              <h3 className="text-lg font-semibold text-blue-800 dark:text-blue-200 mb-2">
+              <h3 className="text-lg font-semibold text-blue-200 mb-2">
                 {t('publishModpack.alerts.comingSoonTitle')}
               </h3>
-              <p className="text-blue-700 dark:text-blue-300 mb-2">
+              <p className="text-accent mb-2">
                 {t('publishModpack.alerts.comingSoonDesc')}
               </p>
-              <p className="text-blue-700 dark:text-blue-300">
+              <p className="text-accent">
                 {t('publishModpack.alerts.comingSoonNote')}
               </p>
             </div>
@@ -1012,19 +1012,19 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
         {currentStep === 1 && (
           <div className="space-y-6 animate-fade-in">
             {/* Coming Soon Status Checkbox */}
-            <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-md">
-              <h3 className="text-lg font-semibold mb-4 text-gray-900 dark:text-white">{t('publishModpack.status.title')}</h3>
+            <div className="bg-surface rounded-lg p-6 shadow-md">
+              <h3 className="text-lg font-semibold mb-4 text-fg">{t('publishModpack.status.title')}</h3>
               <div className="flex items-start gap-3">
                 <input
                   type="checkbox"
                   id="isComingSoon"
                   checked={formData.isComingSoon || false}
                   onChange={(e) => updateFormData('isComingSoon', e.target.checked)}
-                  className="mt-1 w-5 h-5 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 dark:focus:ring-blue-600 dark:ring-offset-gray-800 focus:ring-2 dark:bg-gray-700 dark:border-gray-600"
+                  className="mt-1 w-5 h-5 text-blue-600 rounded focus:ring-blue-600 ring-offset-gray-800 focus:ring-2 bg-surface-raised border-line-strong"
                 />
-                <label htmlFor="isComingSoon" className="flex-1 text-sm text-gray-700 dark:text-gray-300">
-                  <span className="font-medium text-gray-900 dark:text-white">{t('publishModpack.status.comingSoon')}</span>
-                  <p className="text-gray-600 dark:text-gray-400 mt-1">
+                <label htmlFor="isComingSoon" className="flex-1 text-sm text-fg-secondary">
+                  <span className="font-medium text-fg">{t('publishModpack.status.comingSoon')}</span>
+                  <p className="text-fg-muted mt-1">
                     {t('publishModpack.status.comingSoonDesc')}
                   </p>
                 </label>
@@ -1032,9 +1032,9 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
             </div>
 
             {/* Upload ZIP Section */}
-            <div className="bg-white dark:bg-gray-800 rounded-lg p-4 shadow-md">
-              <h2 className="text-lg font-semibold mb-3 text-gray-900 dark:text-white">
-                {t('publishModpack.steps.uploadDesc')} {formData.isComingSoon && <span className="text-xs text-gray-500 dark:text-gray-400 font-normal">{t('publishModpack.upload.optional')}</span>}
+            <div className="bg-surface rounded-lg p-4 shadow-md">
+              <h2 className="text-lg font-semibold mb-3 text-fg">
+                {t('publishModpack.steps.uploadDesc')} {formData.isComingSoon && <span className="text-xs text-fg-muted font-normal">{t('publishModpack.upload.optional')}</span>}
               </h2>
               <div
                 onDragOver={handleDragOver}
@@ -1044,8 +1044,8 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                 className={`
               relative border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-all duration-200 min-h-0
               ${isDragging
-                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                    : 'border-gray-300 dark:border-gray-600 hover:border-blue-400 dark:hover:border-blue-500 hover:bg-gray-50 dark:hover:bg-gray-800/50'
+                    ? 'border-blue-500 bg-blue-900/20'
+                    : 'border-line-strong hover:border-blue-500 hover:bg-surface/50'
                   }
             `}
               >
@@ -1064,22 +1064,22 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                   {isParsing ? (
                     <>
                       <div className="animate-spin rounded-full h-10 w-10 border-b-4 border-blue-600"></div>
-                      <p className="text-sm text-gray-600 dark:text-gray-400 font-medium">{t('publishModpack.upload.parsing')}</p>
+                      <p className="text-sm text-fg-muted font-medium">{t('publishModpack.upload.parsing')}</p>
                     </>
                   ) : zipFile ? (
                     <div className="flex items-center justify-between w-full gap-3">
                       <div className="flex items-center gap-2 flex-1">
-                        <div className="w-12 h-12 bg-green-100 dark:bg-green-900/30 rounded-lg flex items-center justify-center flex-shrink-0">
-                          <FileArchive className="w-6 h-6 text-green-600 dark:text-green-400" />
+                        <div className="w-12 h-12 bg-green-900/30 rounded-lg flex items-center justify-center flex-shrink-0">
+                          <FileArchive className="w-6 h-6 text-green-400" />
                         </div>
                         <div className="text-left min-w-0">
-                          <p className="text-sm font-semibold text-gray-900 dark:text-white truncate max-w-full px-2">{zipFile.name}</p>
+                          <p className="text-sm font-semibold text-fg truncate max-w-full px-2">{zipFile.name}</p>
                           <div className="flex items-center gap-1.5">
-                            <p className="text-xs text-gray-500 dark:text-gray-400">
+                            <p className="text-xs text-fg-muted">
                               {(getUpdatedZipSize() / 1024 / 1024).toFixed(2)} MB
                             </p>
                             {pendingUploadedFiles && pendingUploadedFiles.size > 0 && (
-                              <span className="text-xs bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 px-1.5 py-0.5 rounded font-medium">
+                              <span className="text-xs bg-blue-900/40 text-accent px-1.5 py-0.5 rounded font-medium">
                                 +{pendingUploadedFiles.size}
                               </span>
                             )}
@@ -1094,7 +1094,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                           resetValidation();
                           if (fileInputRef.current) fileInputRef.current.value = '';
                         }}
-                        className="p-2 text-gray-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors flex-shrink-0"
+                        className="p-2 text-fg-muted hover:text-red-400 hover:bg-red-900/20 rounded-lg transition-colors flex-shrink-0"
                         title={t('publishModpack.upload.remove')}
                       >
                         <X className="w-5 h-5" />
@@ -1102,12 +1102,12 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                     </div>
                   ) : (
                     <>
-                      <Upload className="w-8 h-8 text-blue-600 dark:text-blue-400 mb-1" />
+                      <Upload className="w-8 h-8 text-accent mb-1" />
                       <div>
-                        <p className="text-sm font-semibold text-gray-900 dark:text-white">
+                        <p className="text-sm font-semibold text-fg">
                           {t('publishModpack.upload.dragDropAlt')}
                         </p>
-                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                        <p className="text-xs text-fg-muted mt-0.5">
                           {t('publishModpack.upload.formatInfo')}
                         </p>
                       </div>
@@ -1120,14 +1120,14 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
             {isUploading && (
               <div className="mt-6">
                 <div className="flex justify-between mb-2">
-                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  <span className="text-sm font-medium text-fg-secondary">
                     {t('publishModpack.upload.uploading')}
                   </span>
-                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  <span className="text-sm font-medium text-fg-secondary">
                     {Math.round(uploadProgress)}%
                   </span>
                 </div>
-                <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5 overflow-hidden">
+                <div className="w-full bg-surface-raised rounded-full h-2.5 overflow-hidden">
                   <div
                     className="bg-blue-600 h-2.5 rounded-full transition-all duration-200"
                     style={{ width: `${uploadProgress}%` }}
@@ -1141,8 +1141,8 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
         {/* Step 1.5: Category Selection (Partner/Admin only) */}
         {currentStep === 2 && (userRole === 'admin' || userRole === 'partner') && (
           <div className="space-y-6 animate-fade-in">
-            <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-sm">
-              <h2 className="text-xl font-semibold mb-6 text-gray-900 dark:text-white">{t('publishModpack.steps.categoryDesc')}</h2>
+            <div className="bg-surface rounded-lg p-6 shadow-sm">
+              <h2 className="text-xl font-semibold mb-6 text-fg">{t('publishModpack.steps.categoryDesc')}</h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {userRole === 'admin' && (
                   <div
@@ -1157,17 +1157,17 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                       }));
                     }}
                     className={`p-6 rounded-lg border-2 cursor-pointer transition-all ${formData.category === 'official'
-                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                      : 'border-gray-200 dark:border-gray-700 hover:border-blue-300'
+                      ? 'border-blue-500 bg-blue-900/20'
+                      : 'border-line hover:border-blue-300'
                       }`}
                   >
                     <div className="flex items-center gap-3 mb-3">
-                      <div className="p-2 bg-blue-100 dark:bg-blue-900 rounded-lg text-blue-600 dark:text-blue-400">
+                      <div className="p-2 bg-blue-900 rounded-lg text-accent">
                         <Package className="w-6 h-6" />
                       </div>
-                      <h3 className="font-semibold text-gray-900 dark:text-white">{t('publishModpack.category.official')}</h3>
+                      <h3 className="font-semibold text-fg">{t('publishModpack.category.official')}</h3>
                     </div>
-                    <p className="text-sm text-gray-600 dark:text-gray-400">
+                    <p className="text-sm text-fg-muted">
                       {t('publishModpack.category.officialDesc')}
                     </p>
                   </div>
@@ -1186,20 +1186,20 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                       }));
                     }}
                     className={`p-6 rounded-lg border-2 cursor-pointer transition-all ${formData.category === 'partner'
-                      ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/20'
-                      : 'border-gray-200 dark:border-gray-700 hover:border-purple-300'
+                      ? 'border-purple-500 bg-purple-900/20'
+                      : 'border-line hover:border-purple-300'
                       }`}
                   >
                     <div className="flex items-center gap-3 mb-3">
-                      <div className="p-2 bg-purple-100 dark:bg-purple-900 rounded-lg text-purple-600 dark:text-purple-400">
+                      <div className="p-2 bg-purple-900 rounded-lg text-purple-400">
                         <Layers className="w-6 h-6" />
                       </div>
-                      <h3 className="font-semibold text-gray-900 dark:text-white">{t('publishModpack.category.partner')}</h3>
+                      <h3 className="font-semibold text-fg">{t('publishModpack.category.partner')}</h3>
                     </div>
-                    <p className="text-sm text-gray-600 dark:text-gray-400">
+                    <p className="text-sm text-fg-muted">
                       {t('publishModpack.category.partnerDesc')}
                       {partnerName && (
-                        <span className="block mt-1 font-medium text-purple-600 dark:text-purple-400">
+                        <span className="block mt-1 font-medium text-purple-400">
                           {t('publishModpack.category.partnerInfo', { name: partnerName })}
                         </span>
                       )}
@@ -1220,20 +1220,20 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                       }));
                     }}
                     className={`p-6 rounded-lg border-2 cursor-pointer transition-all ${formData.category === 'community'
-                      ? 'border-green-500 bg-green-50 dark:bg-green-900/20'
-                      : 'border-gray-200 dark:border-gray-700 hover:border-green-300'
+                      ? 'border-green-500 bg-green-900/20'
+                      : 'border-line hover:border-green-300'
                       }`}
                   >
                     <div className="flex items-center gap-3 mb-3">
-                      <div className="p-2 bg-green-100 dark:bg-green-900 rounded-lg text-green-600 dark:text-green-400">
+                      <div className="p-2 bg-green-900 rounded-lg text-green-400">
                         <Globe className="w-6 h-6" />
                       </div>
-                      <h3 className="font-semibold text-gray-900 dark:text-white">{t('publishModpack.category.community')}</h3>
+                      <h3 className="font-semibold text-fg">{t('publishModpack.category.community')}</h3>
                     </div>
-                    <p className="text-sm text-gray-600 dark:text-gray-400">
+                    <p className="text-sm text-fg-muted">
                       {t('publishModpack.category.communityDesc')}
                       {discordAccount?.username && (
-                        <span className="block mt-1 font-medium text-green-600 dark:text-green-400">
+                        <span className="block mt-1 font-medium text-green-400">
                           {t('publishModpack.category.communityInfo', { name: discordAccount.globalName || discordAccount.username })}
                         </span>
                       )}
@@ -1247,8 +1247,8 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
               {/* Stability & Protection Section (Shield UI) */}
               <div className="mt-8">
                 <div className="flex items-center space-x-3 mb-4">
-                  <Shield className="w-5 h-5 text-blue-500" />
-                  <h3 className="text-gray-900 dark:text-white text-lg font-semibold">{t('profileOptions.stability.title')}</h3>
+                  <Shield className="w-5 h-5 text-accent" />
+                  <h3 className="text-fg text-lg font-semibold">{t('profileOptions.stability.title')}</h3>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
@@ -1264,17 +1264,17 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                       }));
                     }}
                     className={`flex flex-col items-start p-5 rounded-xl border transition-all text-left group ${topProtectionMode === 'protected'
-                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                      : 'border-gray-200 dark:border-gray-700 hover:border-blue-400 dark:hover:border-blue-800 bg-white dark:bg-gray-800/50'
+                      ? 'border-blue-500 bg-blue-900/20'
+                      : 'border-line hover:border-blue-800 bg-surface/50'
                       }`}
                   >
                     <div className="flex items-center gap-2 mb-2">
-                      <Shield className={`w-5 h-5 ${topProtectionMode === 'protected' ? 'text-blue-500' : 'text-gray-400'}`} />
-                      <span className={`font-bold ${topProtectionMode === 'protected' ? 'text-gray-900 dark:text-white' : 'text-gray-500'}`}>
+                      <Shield className={`w-5 h-5 ${topProtectionMode === 'protected' ? 'text-accent' : 'text-fg-muted'}`} />
+                      <span className={`font-bold ${topProtectionMode === 'protected' ? 'text-fg' : 'text-fg-muted'}`}>
                         {t('profileOptions.stability.protected')}
                       </span>
                     </div>
-                    <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
+                    <p className="text-sm text-fg-muted leading-relaxed">
                       {t('profileOptions.stability.protectedDesc')}
                     </p>
                   </button>
@@ -1292,28 +1292,28 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                       }));
                     }}
                     className={`flex flex-col items-start p-5 rounded-xl border transition-all text-left group ${topProtectionMode === 'open'
-                      ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20'
-                      : 'border-gray-200 dark:border-gray-700 hover:border-emerald-400 dark:hover:border-emerald-800 bg-white dark:bg-gray-800/50'
+                      ? 'border-emerald-500 bg-emerald-50 bg-emerald-900/20'
+                      : 'border-line hover:border-emerald-400 hover:border-emerald-800 bg-surface/50'
                       }`}
                   >
                     <div className="flex items-center gap-2 mb-2">
-                      <ShieldOff className={`w-5 h-5 ${topProtectionMode === 'open' ? 'text-emerald-500' : 'text-gray-400'}`} />
-                      <span className={`font-bold ${topProtectionMode === 'open' ? 'text-gray-900 dark:text-white' : 'text-gray-500'}`}>
+                      <ShieldOff className={`w-5 h-5 ${topProtectionMode === 'open' ? 'text-emerald-500' : 'text-fg-muted'}`} />
+                      <span className={`font-bold ${topProtectionMode === 'open' ? 'text-fg' : 'text-fg-muted'}`}>
                         {t('profileOptions.stability.open')}
                       </span>
                     </div>
-                    <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
+                    <p className="text-sm text-fg-muted leading-relaxed">
                       {t('profileOptions.stability.openDesc')}
                     </p>
                   </button>
                 </div>
 
                 {/* Advanced Mode Toggle */}
-                {topProtectionMode === 'protected' && <div className="border-t border-gray-200 dark:border-gray-700 pt-4">
+                {topProtectionMode === 'protected' && <div className="border-t border-line pt-4">
                   <button
                     type="button"
                     onClick={() => setShowAdvancedProtection(!showAdvancedProtection)}
-                    className="flex items-center justify-between w-full text-gray-600 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors text-sm font-medium"
+                    className="flex items-center justify-between w-full text-fg-muted hover:text-accent transition-colors text-sm font-medium"
                   >
                     <span className="flex items-center gap-2">
                       <Settings className="w-4 h-4" />
@@ -1323,15 +1323,15 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                   </button>
 
                   {showAdvancedProtection && (
-                    <div className="mt-4 space-y-3 bg-gray-50 dark:bg-gray-900/40 p-4 rounded-xl border border-gray-200 dark:border-gray-700/50 animate-fade-in text-gray-900 dark:text-white">
+                    <div className="mt-4 space-y-3 bg-app/40 p-4 rounded-xl border border-line/50 animate-fade-in text-fg">
                       <table className="w-full text-sm">
                         <thead>
-                          <tr className="text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700">
+                          <tr className="text-fg-muted border-b border-line">
                             <th className="text-left font-medium pb-2">{t('profileOptions.stability.foldersTable.folder')}</th>
                             <th className="text-right font-medium pb-2">{t('profileOptions.stability.foldersTable.status')}</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-gray-100 dark:divide-gray-700/50">
+                        <tbody className="divide-y divide-line/50">
                           <tr>
                             <td className="py-2.5 font-medium">/mods</td>
                             <td className="py-2.5 text-right">
@@ -1339,8 +1339,8 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                                 type="button"
                                 onClick={() => updateFormData('allowCustomMods', !formData.allowCustomMods)}
                                 className={`text-xs px-2.5 py-1 rounded-lg font-medium transition-colors ${!formData.allowCustomMods
-                                  ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400'
-                                  : 'bg-gray-200 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
+                                  ? 'bg-blue-900/40 text-accent'
+                                  : 'bg-surface-raised text-fg-muted'
                                   }`}
                               >
                                 {!formData.allowCustomMods ? t('profileOptions.stability.protected') : t('profileOptions.stability.foldersTable.unprotected')}
@@ -1354,8 +1354,8 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                                 type="button"
                                 onClick={() => updateFormData('allowCustomResourcepacks', !formData.allowCustomResourcepacks)}
                                 className={`text-xs px-2.5 py-1 rounded-lg font-medium transition-colors ${!formData.allowCustomResourcepacks
-                                  ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400'
-                                  : 'bg-gray-200 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
+                                  ? 'bg-blue-900/40 text-accent'
+                                  : 'bg-surface-raised text-fg-muted'
                                   }`}
                               >
                                 {!formData.allowCustomResourcepacks ? t('profileOptions.stability.protected') : t('profileOptions.stability.foldersTable.unprotected')}
@@ -1364,7 +1364,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                           </tr>
 
                           <tr>
-                            <td className="py-2.5 font-medium text-gray-700 dark:text-gray-300">{t('common.customPaths')}</td>
+                            <td className="py-2.5 font-medium text-fg-secondary">{t('common.customPaths')}</td>
                             <td className="py-2.5 text-right">
                               <div className="flex flex-col items-end gap-1.5">
                                 {(formData.customProtectedPaths?.length ?? 0) > 0 && (
@@ -1374,7 +1374,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                                       const isVolatile = status !== 'ok';
                                       const warnText = status === 'blocked' ? t('profileOptions.stability.customPaths.blocked') : t('profileOptions.stability.customPaths.volatileWarn');
                                       return (
-                                        <span key={i} title={isVolatile ? warnText : undefined} className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md font-medium ${status === 'blocked' ? 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-400 line-through cursor-help' : isVolatile ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400 cursor-help' : 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300'}`}>
+                                        <span key={i} title={isVolatile ? warnText : undefined} className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md font-medium ${status === 'blocked' ? 'bg-red-900/40 text-red-400 line-through cursor-help' : isVolatile ? 'bg-amber-900/40 text-amber-400 cursor-help' : 'bg-blue-900/40 text-accent'}`}>
                                           {p}
                                           <button type="button" onClick={() => updateFormData('customProtectedPaths', formData.customProtectedPaths!.filter((_, j) => j !== i))} className="hover:text-red-500 transition-colors">×</button>
                                         </span>
@@ -1402,7 +1402,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                                   }}
                                   placeholder="e.g. kubejs/server_scripts, defaultconfigs"
                                 />
-                                <p className="text-[11px] text-gray-400 dark:text-gray-500 text-right">
+                                <p className="text-[11px] text-fg-muted text-right">
                                   {t('profileOptions.stability.customPaths.hint')}
                                 </p>
                               </div>
@@ -1422,13 +1422,13 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
         {((userRole !== 'admin' && userRole !== 'partner' && currentStep === 2) ||
           ((userRole === 'admin' || userRole === 'partner') && currentStep === 3)) && (
             <div className="space-y-6 animate-fade-in">
-              <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-md">
-                <h2 className="text-xl font-semibold mb-4 text-gray-900 dark:text-white">
+              <div className="bg-surface rounded-lg p-6 shadow-md">
+                <h2 className="text-xl font-semibold mb-4 text-fg">
                   {t('publishModpack.steps.basicInfo')}
                 </h2>
                 {renderLanguageTabs()}
                 <div className="mb-4">
-                  <label className="block font-medium mb-2 text-gray-700 dark:text-gray-300">
+                  <label className="block font-medium mb-2 text-fg-secondary">
                     {t('publishModpack.basicInfo.name')} <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
@@ -1436,9 +1436,9 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                       type="text"
                       value={formData.name[currentLang]}
                       onChange={(e) => updateI18nField('name', currentLang, e.target.value)}
-                      className={`w-full px-4 py-2 border rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 transition-shadow ${nameError
-                        ? 'border-red-500 dark:border-red-500'
-                        : 'border-gray-300 dark:border-gray-600'
+                      className={`w-full px-4 py-2 border rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow ${nameError
+                        ? 'border-red-500'
+                        : 'border-line-strong'
                         }`}
                       required
                       placeholder={currentLang === 'en' ? 'My Awesome Modpack' : 'Mi Increíble Modpack'}
@@ -1459,49 +1459,49 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                   }
                 </div >
               </div >
-              <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-md">
-                <h2 className="text-xl font-semibold mb-4 text-gray-900 dark:text-white">
+              <div className="bg-surface rounded-lg p-6 shadow-md">
+                <h2 className="text-xl font-semibold mb-4 text-fg">
                   {t('publishModpack.basicInfo.title')}
                 </h2>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mb-6 flex items-center gap-2">
+                <p className="text-sm text-fg-muted mb-6 flex items-center gap-2">
                   <Info className="w-4 h-4" />
                   {manifestParsed ? t('publishModpack.basicInfo.autoFilled') : t('publishModpack.basicInfo.autoFilledOnUpload')}
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
-                    <label className="block font-medium mb-2 text-gray-700 dark:text-gray-300">
+                    <label className="block font-medium mb-2 text-fg-secondary">
                       {t('publishModpack.basicInfo.version')} <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="text"
                       value={formData.version}
                       onChange={(e) => updateFormData('version', e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 transition-shadow"
+                      className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
                       required
                       placeholder="1.0.0"
                     />
                   </div>
                   <div>
-                    <label className="block font-medium mb-2 text-gray-700 dark:text-gray-300">
+                    <label className="block font-medium mb-2 text-fg-secondary">
                       {t('publishModpack.basicInfo.minecraftVersion')} <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="text"
                       value={formData.minecraftVersion}
                       onChange={(e) => updateFormData('minecraftVersion', e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 transition-shadow"
+                      className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
                       required
                       placeholder="1.20.1"
                     />
                   </div>
                   <div>
-                    <label className="block font-medium mb-2 text-gray-700 dark:text-gray-300">
+                    <label className="block font-medium mb-2 text-fg-secondary">
                       {t('publishModpack.basicInfo.modloader')} <span className="text-red-500">*</span>
                     </label>
                     <select
                       value={formData.modloader}
                       onChange={(e) => updateFormData('modloader', e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 transition-shadow"
+                      className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
                     >
                       <option value="forge">Forge</option>
                       <option value="fabric">Fabric</option>
@@ -1510,44 +1510,44 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                     </select>
                   </div>
                   <div>
-                    <label className="block font-medium mb-2 text-gray-700 dark:text-gray-300">
+                    <label className="block font-medium mb-2 text-fg-secondary">
                       {t('publishModpack.basicInfo.modloaderVersion')} <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="text"
                       value={formData.modloaderVersion}
                       onChange={(e) => updateFormData('modloaderVersion', e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 transition-shadow"
+                      className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
                       required
                       placeholder="47.2.0"
                     />
                   </div>
                   <div>
-                    <label className="block font-medium mb-2 text-gray-700 dark:text-gray-300">
+                    <label className="block font-medium mb-2 text-fg-secondary">
                       {t('publishModpack.basicInfo.gamemode')} {t('publishModpack.basicInfo.gamemodeOptional')}
                     </label>
                     <input
                       type="text"
                       value={formData.gamemode || ''}
                       onChange={(e) => updateFormData('gamemode', e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 transition-shadow"
+                      className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
                       placeholder="survival, creative, pvp, rpg, etc."
                     />
                   </div>
                   <div>
-                    <label className="block font-medium mb-2 text-gray-700 dark:text-gray-300">
+                    <label className="block font-medium mb-2 text-fg-secondary">
                       {t('publishModpack.basicInfo.serverIp')} {t('publishModpack.basicInfo.serverIpOptional')}
                     </label>
                     <input
                       type="text"
                       value={formData.serverIp || ''}
                       onChange={(e) => updateFormData('serverIp', e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 transition-shadow"
+                      className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
                       placeholder="play.example.com"
                     />
                   </div>
                   <div>
-                    <label className="block font-medium mb-2 text-gray-700 dark:text-gray-300">
+                    <label className="block font-medium mb-2 text-fg-secondary">
                       {t('publishModpack.basicInfo.primaryColor')}
                     </label>
                     <div className="flex gap-4 items-center">
@@ -1555,9 +1555,9 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                         type="color"
                         value={formData.primaryColor}
                         onChange={(e) => updateFormData('primaryColor', e.target.value)}
-                        className="w-12 h-12 p-1 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 cursor-pointer"
+                        className="w-12 h-12 p-1 border border-line-strong rounded-lg bg-surface-raised cursor-pointer"
                       />
-                      <span className="text-gray-600 dark:text-gray-400 font-mono">{formData.primaryColor}</span>
+                      <span className="text-fg-muted font-mono">{formData.primaryColor}</span>
                     </div>
                   </div>
                 </div>
@@ -1570,13 +1570,13 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
           ((userRole !== 'admin' && userRole !== 'partner' && currentStep === 3) ||
             ((userRole === 'admin' || userRole === 'partner') && currentStep === 4)) && (
             <div className="space-y-6 animate-fade-in">
-              <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-md">
-                <h2 className="text-xl font-semibold mb-4 text-gray-900 dark:text-white">
+              <div className="bg-surface rounded-lg p-6 shadow-md">
+                <h2 className="text-xl font-semibold mb-4 text-fg">
                   {t('publishModpack.steps.details')}
                 </h2>
                 {renderLanguageTabs()}
                 <div className="mb-4">
-                  <label className="block font-medium mb-2 text-gray-700 dark:text-gray-300">
+                  <label className="block font-medium mb-2 text-fg-secondary">
                     {t('publishModpack.details.shortDescription')} <span className="text-red-500">*</span>
                   </label>
                   <input
@@ -1585,13 +1585,13 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                     maxLength={50}
                     value={formData.shortDescription[currentLang]}
                     onChange={(e) => updateI18nField('shortDescription', currentLang, e.target.value)}
-                    className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 transition-shadow"
+                    className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
                     placeholder={currentLang === 'en' ? 'A brief description...' : 'Una breve descripción...'}
                   />
-                  <p className="text-xs text-gray-500 mt-1">{formData.shortDescription[currentLang].length}/50 - {t('publishModpack.details.shortDescriptionHelper')}</p>
+                  <p className="text-xs text-fg-muted mt-1">{formData.shortDescription[currentLang].length}/50 - {t('publishModpack.details.shortDescriptionHelper')}</p>
                 </div>
                 <div className="mb-4">
-                  <label className="block font-medium mb-2 text-gray-700 dark:text-gray-300">
+                  <label className="block font-medium mb-2 text-fg-secondary">
                     {t('publishModpack.details.fullDescription')} <span className="text-red-500">*</span>
                   </label>
                   <textarea
@@ -1599,15 +1599,15 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                     maxLength={380}
                     value={formData.description[currentLang]}
                     onChange={(e) => updateI18nField('description', currentLang, e.target.value)}
-                    className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 min-h-[150px] transition-shadow"
+                    className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 min-h-[150px] transition-shadow"
                     placeholder={currentLang === 'en' ? 'Full description...' : 'Descripción completa...'}
                   />
-                  <p className="text-xs text-gray-500 mt-1">{formData.description[currentLang].length}/380 - {t('publishModpack.details.fullDescriptionHelper')}</p>
+                  <p className="text-xs text-fg-muted mt-1">{formData.description[currentLang].length}/380 - {t('publishModpack.details.fullDescriptionHelper')}</p>
                 </div>
               </div>
-              <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-md">
+              <div className="bg-surface rounded-lg p-6 shadow-md">
                 <div className="flex justify-between items-center mb-4">
-                  <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
+                  <h2 className="text-xl font-semibold text-fg">
                     {t('publishModpack.details.features')}
                   </h2>
                   <div className="flex gap-2">
@@ -1615,7 +1615,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                     <button
                       type="button"
                       onClick={addFeature}
-                      className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors text-sm font-medium"
+                      className="flex items-center gap-2 px-4 py-2 bg-green-600 text-fg rounded-lg hover:bg-green-700 transition-colors text-sm font-medium"
                     >
                       <Plus className="w-4 h-4" />
                       {t('publishModpack.details.addFeature')}
@@ -1623,50 +1623,50 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                   </div>
                 </div>
                 {formData.features.length === 0 ? (
-                  <div className="text-center py-8 border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-lg">
-                    <p className="text-gray-500 dark:text-gray-400">
+                  <div className="text-center py-8 border-2 border-dashed border-line rounded-lg">
+                    <p className="text-fg-muted">
                       {t('publishModpack.details.noFeatures')}
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-4">
                     {formData.features.map((feature, index) => (
-                      <div key={index} className="p-4 border border-gray-300 dark:border-gray-600 rounded-lg relative bg-gray-50 dark:bg-gray-700/50">
+                      <div key={index} className="p-4 border border-line-strong rounded-lg relative bg-surface-raised/50">
                         <button
                           type="button"
                           onClick={() => removeFeature(index)}
-                          className="absolute top-2 right-2 p-1 text-red-600 hover:bg-red-100 dark:hover:bg-red-900 rounded transition-colors"
+                          className="absolute top-2 right-2 p-1 text-red-600 hover:bg-red-900 rounded transition-colors"
                           title={t('publishModpack.upload.remove')}
                         >
                           <X className="w-5 h-5" />
                         </button>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           <div>
-                            <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('publishModpack.details.featureTitle')} ({currentLang.toUpperCase()})</label>
+                            <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('publishModpack.details.featureTitle')} ({currentLang.toUpperCase()})</label>
                             <input
                               type="text"
                               value={feature.title[currentLang]}
                               onChange={(e) => updateFeature(index, 'title', currentLang, e.target.value)}
-                              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500"
+                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500"
                               placeholder={currentLang === 'en' ? 'Feature title' : 'Título de la característica'}
                             />
                           </div>
                           <div>
-                            <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('publishModpack.details.featureIcon')}</label>
+                            <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('publishModpack.details.featureIcon')}</label>
                             <input
                               type="text"
                               value={feature.icon}
                               onChange={(e) => updateFeatureIcon(index, e.target.value)}
-                              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500"
+                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500"
                               placeholder="e.g. fa-star"
                             />
                           </div>
                           <div className="md:col-span-2">
-                            <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('publishModpack.details.featureDescription')} ({currentLang.toUpperCase()})</label>
+                            <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('publishModpack.details.featureDescription')} ({currentLang.toUpperCase()})</label>
                             <textarea
                               value={feature.description[currentLang]}
                               onChange={(e) => updateFeature(index, 'description', currentLang, e.target.value)}
-                              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 h-20"
+                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 h-20"
                               placeholder={currentLang === 'en' ? 'Feature description' : 'Descripción de la característica'}
                             />
                           </div>
@@ -1684,13 +1684,13 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
           ((userRole !== 'admin' && userRole !== 'partner' && currentStep === 4) ||
             ((userRole === 'admin' || userRole === 'partner') && currentStep === 5)) && (
             <div className="space-y-6 animate-fade-in">
-              <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-md">
-                <h2 className="text-xl font-semibold mb-6 text-gray-900 dark:text-white">
+              <div className="bg-surface rounded-lg p-6 shadow-md">
+                <h2 className="text-xl font-semibold mb-6 text-fg">
                   {t('publishModpack.steps.media')}
                 </h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
-                    <label className="block font-medium mb-2 text-gray-700 dark:text-gray-300">
+                    <label className="block font-medium mb-2 text-fg-secondary">
                       {t('publishModpack.media.logo')} <span className="text-red-500">*</span>
                     </label>
                     <div
@@ -1705,8 +1705,8 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                         }
                       }}
                       className={`border-2 border-dashed rounded-lg p-4 text-center transition-colors cursor-pointer relative group h-48 flex flex-col items-center justify-center ${isDraggingLogo
-                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                        : 'border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                        ? 'border-blue-500 bg-blue-900/20'
+                        : 'border-line-strong hover:bg-surface-raised/50'
                         }`}
                     >
                       <input
@@ -1722,20 +1722,20 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                             alt={t('publishModpack.media.logoPreview')}
                             className="w-24 h-24 object-contain mb-2 rounded-lg"
                           />
-                          <p className="text-sm font-medium text-gray-900 dark:text-white truncate max-w-full px-2">{logoFile.name}</p>
-                          <p className="text-xs text-gray-500">{(logoFile.size / 1024).toFixed(1)} KB</p>
+                          <p className="text-sm font-medium text-fg truncate max-w-full px-2">{logoFile.name}</p>
+                          <p className="text-xs text-fg-muted">{(logoFile.size / 1024).toFixed(1)} KB</p>
                         </div>
                       ) : (
                         <div className="py-2">
-                          <ImageIcon className="w-10 h-10 text-gray-400 mx-auto mb-2" />
-                          <p className="text-sm text-gray-600 dark:text-gray-400">{t('publishModpack.media.logoUpload')}</p>
-                          <p className="text-xs text-gray-500 mt-1">{t('publishModpack.media.logoSize')}</p>
+                          <ImageIcon className="w-10 h-10 text-fg-muted mx-auto mb-2" />
+                          <p className="text-sm text-fg-muted">{t('publishModpack.media.logoUpload')}</p>
+                          <p className="text-xs text-fg-muted mt-1">{t('publishModpack.media.logoSize')}</p>
                         </div>
                       )}
                     </div>
                   </div>
                   <div>
-                    <label className="block font-medium mb-2 text-gray-700 dark:text-gray-300">
+                    <label className="block font-medium mb-2 text-fg-secondary">
                       {t('publishModpack.media.banner')} <span className="text-red-500">*</span>
                     </label>
                     <div
@@ -1750,8 +1750,8 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                         }
                       }}
                       className={`border-2 border-dashed rounded-lg p-4 text-center transition-colors cursor-pointer relative group h-48 flex flex-col items-center justify-center ${isDraggingBanner
-                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                        : 'border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                        ? 'border-blue-500 bg-blue-900/20'
+                        : 'border-line-strong hover:bg-surface-raised/50'
                         }`}
                     >
                       <input
@@ -1767,14 +1767,14 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                             alt={t('publishModpack.media.bannerPreview')}
                             className="w-full h-24 object-cover mb-2 rounded-lg"
                           />
-                          <p className="text-sm font-medium text-gray-900 dark:text-white truncate max-w-full px-2">{bannerFile.name}</p>
-                          <p className="text-xs text-gray-500">{(bannerFile.size / 1024).toFixed(1)} KB</p>
+                          <p className="text-sm font-medium text-fg truncate max-w-full px-2">{bannerFile.name}</p>
+                          <p className="text-xs text-fg-muted">{(bannerFile.size / 1024).toFixed(1)} KB</p>
                         </div>
                       ) : (
                         <div className="py-2">
-                          <ImageIcon className="w-10 h-10 text-gray-400 mx-auto mb-2" />
-                          <p className="text-sm text-gray-600 dark:text-gray-400">{t('publishModpack.media.bannerUpload')}</p>
-                          <p className="text-xs text-gray-500 mt-1">{t('publishModpack.media.bannerSize')}</p>
+                          <ImageIcon className="w-10 h-10 text-fg-muted mx-auto mb-2" />
+                          <p className="text-sm text-fg-muted">{t('publishModpack.media.bannerUpload')}</p>
+                          <p className="text-xs text-fg-muted mt-1">{t('publishModpack.media.bannerSize')}</p>
                         </div>
                       )}
                     </div>
@@ -1782,7 +1782,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                 </div>
 
                 <div className="mt-8">
-                  <label className="block font-medium mb-2 text-gray-700 dark:text-gray-300">
+                  <label className="block font-medium mb-2 text-fg-secondary">
                     {t('publishModpack.media.screenshots')} {t('publishModpack.media.screenshotsOptional')}
                   </label>
                   <div
@@ -1797,8 +1797,8 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                       }
                     }}
                     className={`border-2 border-dashed rounded-lg p-6 text-center transition-colors cursor-pointer relative ${isDraggingScreenshots
-                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                      : 'border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                      ? 'border-blue-500 bg-blue-900/20'
+                      : 'border-line-strong hover:bg-surface-raised/50'
                       }`}
                   >
                     <input
@@ -1814,11 +1814,11 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                       disabled={screenshotFiles.length >= 6}
                     />
                     <div className="py-4">
-                      <ImageIcon className="w-10 h-10 text-gray-400 mx-auto mb-2" />
-                      <p className="text-sm text-gray-600 dark:text-gray-400">
+                      <ImageIcon className="w-10 h-10 text-fg-muted mx-auto mb-2" />
+                      <p className="text-sm text-fg-muted">
                         {screenshotFiles.length >= 6 ? t('publishModpack.media.screenshotMax') : t('publishModpack.media.screenshotUpload')}
                       </p>
-                      <p className="text-xs text-gray-500 mt-1">{t('publishModpack.media.screenshotHelper')}</p>
+                      <p className="text-xs text-fg-muted mt-1">{t('publishModpack.media.screenshotHelper')}</p>
                     </div>
                   </div>
                   {screenshotFiles.length > 0 && (
@@ -1828,12 +1828,12 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                           <img
                             src={URL.createObjectURL(file)}
                             alt={t('modpacks.screenshots') + ` ${index + 1}`}
-                            className="w-full h-24 object-cover rounded-lg border border-gray-200 dark:border-gray-700"
+                            className="w-full h-24 object-cover rounded-lg border border-line"
                           />
                           <button
                             type="button"
                             onClick={() => setScreenshotFiles(prev => prev.filter((_, i) => i !== index))}
-                            className="absolute top-1 right-1 p-1 bg-red-600 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+                            className="absolute top-1 right-1 p-1 bg-red-600 text-fg rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -1850,15 +1850,15 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
         {
           ((userRole !== 'admin' && userRole !== 'partner' && currentStep === 5) ||
             ((userRole === 'admin' || userRole === 'partner') && currentStep === 6)) && (
-            <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-md animate-fade-in">
-              <h2 className="text-xl font-semibold mb-6 text-gray-900 dark:text-white">
+            <div className="bg-surface rounded-lg p-6 shadow-md animate-fade-in">
+              <h2 className="text-xl font-semibold mb-6 text-fg">
                 {t('publishModpack.steps.review')}
               </h2>
               <div className="space-y-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
-                    <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">{t('publishModpack.review.basicInfo')}</h3>
-                    <div className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4 space-y-2">
+                    <h3 className="text-sm font-medium text-fg-muted uppercase tracking-wider mb-2">{t('publishModpack.review.basicInfo')}</h3>
+                    <div className="bg-surface-raised/50 rounded-lg p-4 space-y-2">
                       <p><span className="font-medium">{t('publishModpack.review.labels.name')}</span> {formData.name[currentLang]}</p>
                       <p><span className="font-medium">{t('publishModpack.review.labels.version')}</span> {formData.version}</p>
                       <p><span className="font-medium">{t('publishModpack.review.labels.minecraft')}</span> {formData.minecraftVersion}</p>
@@ -1866,8 +1866,8 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                     </div>
                   </div>
                   <div>
-                    <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">{t('publishModpack.review.files')}</h3>
-                    <div className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4 space-y-2">
+                    <h3 className="text-sm font-medium text-fg-muted uppercase tracking-wider mb-2">{t('publishModpack.review.files')}</h3>
+                    <div className="bg-surface-raised/50 rounded-lg p-4 space-y-2">
                       <p className="flex items-center gap-2">
                         <FileArchive className="w-4 h-4" />
                         {zipFile?.name || t('publishModpack.review.noZip')}
@@ -1888,25 +1888,25 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                   </div>
                 </div>
                 <div>
-                  <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">{t('publishModpack.review.description')}</h3>
-                  <div className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4">
-                    <p className="line-clamp-3 text-gray-600 dark:text-gray-300">{formData.description[currentLang] || t('publishModpack.review.noDescription')}</p>
+                  <h3 className="text-sm font-medium text-fg-muted uppercase tracking-wider mb-2">{t('publishModpack.review.description')}</h3>
+                  <div className="bg-surface-raised/50 rounded-lg p-4">
+                    <p className="line-clamp-3 text-fg-secondary">{formData.description[currentLang] || t('publishModpack.review.noDescription')}</p>
                   </div>
                 </div>
                 <div>
-                  <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">{t('publishModpack.review.features')}</h3>
-                  <div className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4">
+                  <h3 className="text-sm font-medium text-fg-muted uppercase tracking-wider mb-2">{t('publishModpack.review.features')}</h3>
+                  <div className="bg-surface-raised/50 rounded-lg p-4">
                     {formData.features.length > 0 ? (
                       <ul className="list-disc list-inside">
                         {formData.features.map((f, i) => (
                           <li key={i}>
                             <span className="font-medium">{f.title[currentLang]}</span>
-                            {f.title[currentLang !== 'en' ? 'en' : 'es'] && <span className="text-gray-500 text-sm ml-2">({f.title[currentLang !== 'en' ? 'en' : 'es']})</span>}
+                            {f.title[currentLang !== 'en' ? 'en' : 'es'] && <span className="text-fg-muted text-sm ml-2">({f.title[currentLang !== 'en' ? 'en' : 'es']})</span>}
                           </li>
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-gray-500 italic">{t('publishModpack.review.noFeatures')}</p>
+                      <p className="text-fg-muted italic">{t('publishModpack.review.noFeatures')}</p>
                     )}
                   </div>
                 </div>
@@ -1914,11 +1914,11 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
             </div>
           )}
 
-        <div className="flex justify-between pt-6 border-t border-gray-200 dark:border-gray-700 mt-8">
+        <div className="flex justify-between pt-6 border-t border-line mt-8">
           <button
             type="button"
             onClick={currentStep === 1 ? handleClose : prevStep}
-            className="px-6 py-3 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-600 font-medium transition-colors flex items-center gap-2"
+            className="px-6 py-3 bg-surface-raised text-fg-secondary rounded-lg hover:bg-surface-hover font-medium transition-colors flex items-center gap-2"
             disabled={isUploading}
           >
             {currentStep === 1 ? t('publishModpack.buttons.cancel') : (
@@ -1932,7 +1932,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
             <button
               type="button"
               onClick={nextStep}
-              className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors flex items-center gap-2"
+              className="px-6 py-3 bg-blue-600 text-fg rounded-lg hover:bg-blue-700 font-medium transition-colors flex items-center gap-2"
             >
               {t('publishModpack.buttons.nextStep')}
               <ChevronRight className="w-4 h-4" />
@@ -1942,7 +1942,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
               type="button"
               onClick={handleSubmit}
               disabled={isUploading}
-              className="px-8 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed font-medium transition-colors flex items-center gap-2 shadow-lg shadow-green-500/30"
+              className="px-8 py-3 bg-green-600 text-fg rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed font-medium transition-colors flex items-center gap-2 shadow-lg shadow-green-500/30"
             >
               {isUploading ? (
                 <>
@@ -2013,22 +2013,22 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
       {
         isDownloadingZip && createPortal(
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-            <div className="relative w-full max-w-md bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl p-8 text-center">
+            <div className="relative w-full max-w-md bg-app border border-line rounded-2xl shadow-2xl p-8 text-center">
               <div className="flex flex-col items-center gap-4">
                 <div className="animate-spin rounded-full h-16 w-16 border-4 border-blue-600 border-t-transparent"></div>
-                <h2 className="text-xl font-semibold text-white">
+                <h2 className="text-xl font-semibold text-fg">
                   {t('publishModpack.dialogs.downloadingTitle')}
                 </h2>
-                <p className="text-gray-400 text-sm">
+                <p className="text-fg-muted text-sm">
                   {t('publishModpack.dialogs.downloadingMessage')}
                 </p>
 
                 {/* Progress Bar */}
                 <div className="w-full mt-4">
                   <div className="flex justify-between mb-2">
-                    <span className="text-xs font-medium text-gray-300">{downloadProgress}%</span>
+                    <span className="text-xs font-medium text-fg-secondary">{downloadProgress}%</span>
                   </div>
-                  <div className="w-full bg-gray-700 rounded-full h-2 overflow-hidden">
+                  <div className="w-full bg-surface-raised rounded-full h-2 overflow-hidden">
                     <div
                       className="bg-gradient-to-r from-blue-500 to-blue-600 h-2 rounded-full transition-all duration-300"
                       style={{ width: `${downloadProgress}%` }}
@@ -2036,7 +2036,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                   </div>
                 </div>
 
-                <p className="text-xs text-gray-500 mt-3">
+                <p className="text-xs text-fg-muted mt-3">
                   {t('publishModpack.dialogs.downloadingNote')}
                 </p>
               </div>

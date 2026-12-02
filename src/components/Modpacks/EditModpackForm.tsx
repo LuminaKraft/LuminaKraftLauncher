@@ -722,20 +722,20 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     <div className="max-w-6xl mx-auto p-6">
       <div className="flex justify-between items-center mb-8">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white flex items-center gap-3">
+          <h1 className="text-3xl font-bold text-fg flex items-center gap-3">
             {formData.name.en}
             <span className={`text-sm px-3 py-1 rounded-full border ${formData.isActive
-              ? 'bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-400 dark:border-green-800'
-              : 'bg-yellow-100 text-yellow-700 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-400 dark:border-yellow-800'
+              ? 'bg-green-900/30 text-green-400 border-green-800'
+              : 'bg-yellow-900/30 text-yellow-400 border-yellow-800'
               }`}>
               {formData.isActive ? 'Published' : 'Hidden'}
             </span>
           </h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">v{formData.version} • {formData.modloader} {formData.modloaderVersion}</p>
+          <p className="text-fg-muted mt-1">v{formData.version} • {formData.modloader} {formData.modloaderVersion}</p>
         </div>
         <button
           onClick={handleClose}
-          className="p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+          className="p-2 text-fg-muted hover:text-fg-secondary rounded-lg hover:bg-surface transition-colors"
         >
           <X className="w-6 h-6" />
         </button>
@@ -744,14 +744,14 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
       <div className="flex flex-col md:flex-row gap-8">
         {/* Sidebar Navigation */}
         <div className="w-full md:w-64 flex-shrink-0">
-          <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm overflow-hidden sticky top-6">
+          <div className="bg-surface rounded-lg shadow-sm overflow-hidden sticky top-6">
             {tabs.map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as any)}
                 className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors border-l-4 ${activeTab === tab.id
-                  ? 'border-blue-600 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400'
-                  : 'border-transparent text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                  ? 'border-blue-600 bg-blue-900/20 text-accent'
+                  : 'border-transparent text-fg-muted hover:bg-surface-raised/50'
                   }`}
               >
                 <tab.icon className="w-5 h-5" />
@@ -766,99 +766,99 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
           {/* General Tab */}
           {activeTab === 'general' && (
             <div className="space-y-6 animate-fade-in">
-              <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-sm">
-                <h2 className="text-xl font-semibold mb-6 text-gray-900 dark:text-white">{t('editModpack.general.basicInfo')}</h2>
+              <div className="bg-surface rounded-lg p-6 shadow-sm">
+                <h2 className="text-xl font-semibold mb-6 text-fg">{t('editModpack.general.basicInfo')}</h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.general.nameEnglish')}</label>
+                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.nameEnglish')}</label>
                     <input
                       type="text"
                       value={formData.name.en}
                       onChange={(e) => updateI18nField('name', 'en', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.general.nameSpanish')}</label>
+                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.nameSpanish')}</label>
                     <input
                       type="text"
                       value={formData.name.es}
                       onChange={(e) => updateI18nField('name', 'es', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
                     />
                   </div>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.general.shortDescEnglish')}</label>
+                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.shortDescEnglish')}</label>
                     <input
                       type="text"
                       maxLength={50}
                       value={formData.shortDescription.en}
                       onChange={(e) => updateI18nField('shortDescription', 'en', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
                     />
-                    <p className="text-xs text-gray-500 mt-1">{formData.shortDescription.en.length}/50</p>
+                    <p className="text-xs text-fg-muted mt-1">{formData.shortDescription.en.length}/50</p>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.general.shortDescSpanish')}</label>
+                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.shortDescSpanish')}</label>
                     <input
                       type="text"
                       maxLength={50}
                       value={formData.shortDescription.es}
                       onChange={(e) => updateI18nField('shortDescription', 'es', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
                     />
-                    <p className="text-xs text-gray-500 mt-1">{formData.shortDescription.es.length}/50</p>
+                    <p className="text-xs text-fg-muted mt-1">{formData.shortDescription.es.length}/50</p>
                   </div>
                 </div>
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.general.descriptionEnglish')}</label>
+                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.descriptionEnglish')}</label>
                     <textarea
                       maxLength={380}
                       value={formData.description.en}
                       onChange={(e) => updateI18nField('description', 'en', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white h-32"
+                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg h-32"
                     />
-                    <p className="text-xs text-gray-500 mt-1">{formData.description.en.length}/380</p>
+                    <p className="text-xs text-fg-muted mt-1">{formData.description.en.length}/380</p>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.general.descriptionSpanish')}</label>
+                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.descriptionSpanish')}</label>
                     <textarea
                       maxLength={380}
                       value={formData.description.es}
                       onChange={(e) => updateI18nField('description', 'es', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white h-32"
+                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg h-32"
                     />
-                    <p className="text-xs text-gray-500 mt-1">{formData.description.es.length}/380</p>
+                    <p className="text-xs text-fg-muted mt-1">{formData.description.es.length}/380</p>
                   </div>
                 </div>
               </div>
 
-              <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-sm">
-                <h2 className="text-xl font-semibold mb-6 text-gray-900 dark:text-white">{t('editModpack.general.technicalDetails')}</h2>
+              <div className="bg-surface rounded-lg p-6 shadow-sm">
+                <h2 className="text-xl font-semibold mb-6 text-fg">{t('editModpack.general.technicalDetails')}</h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.general.minecraftVersion')}</label>
+                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.minecraftVersion')}</label>
                     <input
                       type="text"
                       value={formData.minecraftVersion}
                       onChange={(e) => updateFormData('minecraftVersion', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.general.modloaderVersion')}</label>
+                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.modloaderVersion')}</label>
                     <input
                       type="text"
                       value={formData.modloaderVersion}
                       onChange={(e) => updateFormData('modloaderVersion', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.general.primaryColor')}</label>
+                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.primaryColor')}</label>
                     <div className="flex gap-3">
                       <input
                         type="color"
@@ -870,27 +870,27 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         type="text"
                         value={formData.primaryColor}
                         onChange={(e) => updateFormData('primaryColor', e.target.value)}
-                        className="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                        className="flex-1 px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
                       />
                     </div>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.general.gamemode')} {t('editModpack.general.optional')}</label>
+                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.gamemode')} {t('editModpack.general.optional')}</label>
                     <input
                       type="text"
                       value={formData.gamemode}
                       onChange={(e) => updateFormData('gamemode', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
                       placeholder="survival, creative, pvp, rpg, etc."
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.general.serverIp')} {t('editModpack.general.optional')}</label>
+                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.serverIp')} {t('editModpack.general.optional')}</label>
                     <input
                       type="text"
                       value={formData.serverIp}
                       onChange={(e) => updateFormData('serverIp', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
                       placeholder="play.example.com"
                     />
                   </div>
@@ -901,7 +901,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                 <button
                   onClick={handleSaveGeneral}
                   disabled={isUpdating}
-                  className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+                  className="px-6 py-2 bg-blue-600 text-fg rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
                 >
                   <Save className="w-4 h-4" />
                   {t('editModpack.general.saveChanges')}
@@ -913,11 +913,11 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
           {/* Media Tab */}
           {activeTab === 'media' && (
             <div className="space-y-6 animate-fade-in">
-              <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-sm">
-                <h2 className="text-xl font-semibold mb-6 text-gray-900 dark:text-white">{t('editModpack.media.branding')}</h2>
+              <div className="bg-surface rounded-lg p-6 shadow-sm">
+                <h2 className="text-xl font-semibold mb-6 text-fg">{t('editModpack.media.branding')}</h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                   <div>
-                    <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">{t('editModpack.media.logo')}</label>
+                    <label className="block text-sm font-medium mb-2 text-fg-secondary">{t('editModpack.media.logo')}</label>
                     <div
                       onDragOver={(e) => { e.preventDefault(); setIsDraggingLogo(true); }}
                       onDragLeave={(e) => { e.preventDefault(); setIsDraggingLogo(false); }}
@@ -930,14 +930,14 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         }
                       }}
                       className={`border-2 border-dashed rounded-lg p-4 text-center relative group ${isDraggingLogo
-                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                        : 'border-gray-300 dark:border-gray-600'
+                        ? 'border-blue-500 bg-blue-900/20'
+                        : 'border-line-strong'
                         }`}
                     >
                       {formData.logoUrl ? (
                         <img src={formData.logoUrl} alt="Logo" className="w-32 h-32 object-contain mx-auto rounded-lg" />
                       ) : (
-                        <div className="py-8 text-gray-400">{t('editModpack.media.noLogoUploaded')}</div>
+                        <div className="py-8 text-fg-muted">{t('editModpack.media.noLogoUploaded')}</div>
                       )}
                       <input
                         type="file"
@@ -946,12 +946,12 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                       />
                       <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-lg pointer-events-none">
-                        <p className="text-white font-medium">{t('editModpack.media.clickToReplace')}</p>
+                        <p className="text-fg font-medium">{t('editModpack.media.clickToReplace')}</p>
                       </div>
                     </div>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">{t('editModpack.media.banner')}</label>
+                    <label className="block text-sm font-medium mb-2 text-fg-secondary">{t('editModpack.media.banner')}</label>
                     <div
                       onDragOver={(e) => { e.preventDefault(); setIsDraggingBanner(true); }}
                       onDragLeave={(e) => { e.preventDefault(); setIsDraggingBanner(false); }}
@@ -964,14 +964,14 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         }
                       }}
                       className={`border-2 border-dashed rounded-lg p-4 text-center relative group ${isDraggingBanner
-                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                        : 'border-gray-300 dark:border-gray-600'
+                        ? 'border-blue-500 bg-blue-900/20'
+                        : 'border-line-strong'
                         }`}
                     >
                       {formData.bannerUrl ? (
                         <img src={formData.bannerUrl} alt="Banner" className="w-full h-32 object-cover mx-auto rounded-lg" />
                       ) : (
-                        <div className="py-8 text-gray-400">{t('editModpack.media.noBannerUploaded')}</div>
+                        <div className="py-8 text-fg-muted">{t('editModpack.media.noBannerUploaded')}</div>
                       )}
                       <input
                         type="file"
@@ -980,16 +980,16 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                       />
                       <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-lg pointer-events-none">
-                        <p className="text-white font-medium">{t('editModpack.media.clickToReplace')}</p>
+                        <p className="text-fg font-medium">{t('editModpack.media.clickToReplace')}</p>
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-sm">
+              <div className="bg-surface rounded-lg p-6 shadow-sm">
                 <div className="flex justify-between items-center mb-6">
-                  <h2 className="text-xl font-semibold text-gray-900 dark:text-white">{t('editModpack.media.screenshots')}</h2>
+                  <h2 className="text-xl font-semibold text-fg">{t('editModpack.media.screenshots')}</h2>
                   <div
                     onDragOver={(e) => { e.preventDefault(); setIsDraggingScreenshots(true); }}
                     onDragLeave={(e) => { e.preventDefault(); setIsDraggingScreenshots(false); }}
@@ -1004,7 +1004,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                     className={`relative overflow-hidden rounded-lg ${isDraggingScreenshots ? 'ring-2 ring-blue-500' : ''
                       }`}
                   >
-                    <label className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 flex items-center gap-2 cursor-pointer inline-flex">
+                    <label className="px-4 py-2 bg-blue-600 text-fg rounded-lg hover:bg-blue-700 flex items-center gap-2 cursor-pointer inline-flex">
                       <Upload className="w-4 h-4" />
                       {t('editModpack.media.uploadScreenshot')}
                       <input
@@ -1023,7 +1023,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                 </div>
 
                 {images.length === 0 ? (
-                  <div className="text-center py-12 text-gray-500 dark:text-gray-400 border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-lg">
+                  <div className="text-center py-12 text-fg-muted border-2 border-dashed border-line rounded-lg">
                     {t('editModpack.media.noScreenshotsUploaded')}
                   </div>
                 ) : (
@@ -1033,11 +1033,11 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         <img
                           src={img.image_url}
                           alt="Screenshot"
-                          className="w-full h-48 object-cover rounded-lg border border-gray-200 dark:border-gray-700"
+                          className="w-full h-48 object-cover rounded-lg border border-line"
                         />
                         <button
                           onClick={() => handleDeleteScreenshot(img.id)}
-                          className="absolute top-2 right-2 p-2 bg-red-600 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-700"
+                          className="absolute top-2 right-2 p-2 bg-red-600 text-fg rounded-full opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-700"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1052,12 +1052,12 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
           {/* Features Tab */}
           {activeTab === 'features' && (
             <div className="space-y-6 animate-fade-in">
-              <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-sm">
+              <div className="bg-surface rounded-lg p-6 shadow-sm">
                 <div className="flex justify-between items-center mb-6">
-                  <h2 className="text-xl font-semibold text-gray-900 dark:text-white">{t('editModpack.features.title')}</h2>
+                  <h2 className="text-xl font-semibold text-fg">{t('editModpack.features.title')}</h2>
                   <button
                     onClick={addFeature}
-                    className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 flex items-center gap-2"
+                    className="px-4 py-2 bg-green-600 text-fg rounded-lg hover:bg-green-700 flex items-center gap-2"
                   >
                     <Plus className="w-4 h-4" />
                     {t('editModpack.features.addFeature')}
@@ -1065,13 +1065,13 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                 </div>
 
                 {features.length === 0 ? (
-                  <div className="text-center py-12 text-gray-500 dark:text-gray-400 border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-lg">
+                  <div className="text-center py-12 text-fg-muted border-2 border-dashed border-line rounded-lg">
                     {t('editModpack.features.noFeaturesAdded')}
                   </div>
                 ) : (
                   <div className="space-y-4">
                     {features.map((feature, index) => (
-                      <div key={index} className="p-4 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-700/30 relative">
+                      <div key={index} className="p-4 border border-line rounded-lg bg-surface-raised/30 relative">
                         <button
                           onClick={() => removeFeature(index)}
                           className="absolute top-4 right-4 text-red-500 hover:text-red-700"
@@ -1081,46 +1081,46 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           <div>
-                            <label className="block text-xs font-medium mb-1 text-gray-500">{t('editModpack.features.titleEn')}</label>
+                            <label className="block text-xs font-medium mb-1 text-fg-muted">{t('editModpack.features.titleEn')}</label>
                             <input
                               type="text"
                               value={feature.title.en}
                               onChange={(e) => updateFeatureI18n(index, 'title', 'en', e.target.value)}
-                              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm"
                             />
                           </div>
                           <div>
-                            <label className="block text-xs font-medium mb-1 text-gray-500">{t('editModpack.features.titleEs')}</label>
+                            <label className="block text-xs font-medium mb-1 text-fg-muted">{t('editModpack.features.titleEs')}</label>
                             <input
                               type="text"
                               value={feature.title.es}
                               onChange={(e) => updateFeatureI18n(index, 'title', 'es', e.target.value)}
-                              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm"
                             />
                           </div>
                           <div className="md:col-span-2">
-                            <label className="block text-xs font-medium mb-1 text-gray-500">{t('editModpack.features.icon')}</label>
+                            <label className="block text-xs font-medium mb-1 text-fg-muted">{t('editModpack.features.icon')}</label>
                             <input
                               type="text"
                               value={feature.icon}
                               onChange={(e) => updateFeature(index, 'icon', e.target.value)}
-                              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm"
                             />
                           </div>
                           <div className="md:col-span-2">
-                            <label className="block text-xs font-medium mb-1 text-gray-500">{t('editModpack.features.descriptionEn')}</label>
+                            <label className="block text-xs font-medium mb-1 text-fg-muted">{t('editModpack.features.descriptionEn')}</label>
                             <textarea
                               value={feature.description.en}
                               onChange={(e) => updateFeatureI18n(index, 'description', 'en', e.target.value)}
-                              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm h-16"
+                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm h-16"
                             />
                           </div>
                           <div className="md:col-span-2">
-                            <label className="block text-xs font-medium mb-1 text-gray-500">{t('editModpack.features.descriptionEs')}</label>
+                            <label className="block text-xs font-medium mb-1 text-fg-muted">{t('editModpack.features.descriptionEs')}</label>
                             <textarea
                               value={feature.description.es}
                               onChange={(e) => updateFeatureI18n(index, 'description', 'es', e.target.value)}
-                              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm h-16"
+                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm h-16"
                             />
                           </div>
                         </div>
@@ -1133,7 +1133,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                   <button
                     onClick={handleSaveFeatures}
                     disabled={isUpdating}
-                    className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+                    className="px-6 py-2 bg-blue-600 text-fg rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
                   >
                     <Save className="w-4 h-4" />
                     {t('editModpack.features.saveFeatures')}
@@ -1146,18 +1146,18 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
           {/* Versions Tab */}
           {activeTab === 'versions' && (
             <div className="space-y-6 animate-fade-in">
-              <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-sm">
-                <h2 className="text-xl font-semibold mb-6 text-gray-900 dark:text-white">{t('editModpack.versions.versionHistory')}</h2>
+              <div className="bg-surface rounded-lg p-6 shadow-sm">
+                <h2 className="text-xl font-semibold mb-6 text-fg">{t('editModpack.versions.versionHistory')}</h2>
                 {versions.length === 0 ? (
-                  <p className="text-gray-500 dark:text-gray-400">{t('editModpack.versions.noVersionsUploaded')}</p>
+                  <p className="text-fg-muted">{t('editModpack.versions.noVersionsUploaded')}</p>
                 ) : (
                   <div className="space-y-4">
                     {versions.map((v) => (
-                      <div key={v.id} className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
+                      <div key={v.id} className="border border-line rounded-lg p-4">
                         <div className="flex justify-between items-start">
                           <div>
-                            <h3 className="font-bold text-lg text-gray-900 dark:text-white">v{v.version}</h3>
-                            <p className="text-sm text-gray-500 dark:text-gray-400">
+                            <h3 className="font-bold text-lg text-fg">v{v.version}</h3>
+                            <p className="text-sm text-fg-muted">
                               Released on {new Date(v.created_at).toLocaleDateString()}
                             </p>
                           </div>
@@ -1190,7 +1190,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                           </div>
                         </div>
                         {v.changelog_i18n && (
-                          <div className="mt-3 text-sm text-gray-600 dark:text-gray-300">
+                          <div className="mt-3 text-sm text-fg-secondary">
                             <p className="font-medium mb-1">Changelog:</p>
                             <p className="whitespace-pre-wrap">{v.changelog_i18n.en}</p>
                           </div>
@@ -1201,16 +1201,16 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                 )}
               </div>
 
-              <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-sm">
-                <h2 className="text-xl font-semibold mb-6 text-gray-900 dark:text-white">{t('editModpack.versions.uploadNewVersion')}</h2>
+              <div className="bg-surface rounded-lg p-6 shadow-sm">
+                <h2 className="text-xl font-semibold mb-6 text-fg">{t('editModpack.versions.uploadNewVersion')}</h2>
 
                 <div className="space-y-6">
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.versions.modpackZipFile')}</label>
+                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.versions.modpackZipFile')}</label>
                     <div
                       className={`border-2 border-dashed rounded-lg p-6 text-center transition-colors ${isDragging
-                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                        : 'border-gray-300 dark:border-gray-600'
+                        ? 'border-blue-500 bg-blue-900/20'
+                        : 'border-line-strong'
                         }`}
                       onDragOver={handleDragOver}
                       onDragLeave={handleDragLeave}
@@ -1228,17 +1228,17 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         {isParsing ? (
                           <>
                             <div className="animate-spin rounded-full h-12 w-12 border-b-4 border-blue-600 mb-2"></div>
-                            <p className="text-sm text-gray-600 dark:text-gray-400 font-medium">{t('editModpack.versions.validating')}</p>
+                            <p className="text-sm text-fg-muted font-medium">{t('editModpack.versions.validating')}</p>
                           </>
                         ) : (
                           <>
-                            <Package className="w-12 h-12 text-gray-400 mb-2" />
+                            <Package className="w-12 h-12 text-fg-muted mb-2" />
                             <span className="text-blue-600 font-medium hover:underline">{t('editModpack.versions.clickToUploadZip')}</span>
                             {zipFile && (
-                              <div className="mt-2 flex items-center gap-2 bg-blue-50 dark:bg-blue-900/30 px-3 py-1 rounded-full text-blue-700 dark:text-blue-300 text-sm">
+                              <div className="mt-2 flex items-center gap-2 bg-blue-900/30 px-3 py-1 rounded-full text-accent text-sm">
                                 <span>{zipFile.name} ({(zipFile.size / 1024 / 1024).toFixed(2)} MB)</span>
                                 {pendingUploadedFiles && pendingUploadedFiles.size > 0 && (
-                                  <span className="bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 px-1.5 py-0.5 rounded font-medium text-xs">
+                                  <span className="bg-blue-900/40 text-accent px-1.5 py-0.5 rounded font-medium text-xs">
                                     +{pendingUploadedFiles.size}
                                   </span>
                                 )}
@@ -1253,39 +1253,39 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                   {manifestParsed && (
                     <>
                       <div>
-                        <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.versions.newVersionNumber')}</label>
+                        <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.versions.newVersionNumber')}</label>
                         <input
                           type="text"
                           value={newVersion}
                           onChange={(e) => setNewVersion(e.target.value)}
                           placeholder={t('editModpack.versions.versionPlaceholder')}
-                          className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                          className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
                         />
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
-                          <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.versions.changelogEn')}</label>
+                          <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.versions.changelogEn')}</label>
                           <textarea
                             value={changelog.en}
                             onChange={(e) => setChangelog(prev => ({ ...prev, en: e.target.value }))}
-                            className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white h-32"
+                            className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg h-32"
                             placeholder="- Added new items..."
                           />
                         </div>
                         <div>
-                          <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">{t('editModpack.versions.changelogEs')}</label>
+                          <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.versions.changelogEs')}</label>
                           <textarea
                             value={changelog.es}
                             onChange={(e) => setChangelog(prev => ({ ...prev, es: e.target.value }))}
-                            className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white h-32"
+                            className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg h-32"
                             placeholder="- Nuevos items..."
                           />
                         </div>
                       </div>
 
                       {isUpdating && uploadProgress > 0 && (
-                        <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5">
+                        <div className="w-full bg-surface-raised rounded-full h-2.5">
                           <div className="bg-blue-600 h-2.5 rounded-full transition-all" style={{ width: `${uploadProgress}%` }}></div>
                         </div>
                       )}
@@ -1294,7 +1294,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         <button
                           onClick={handleUploadNewVersion}
                           disabled={isUpdating || !newVersion || !zipFile}
-                          className="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 flex items-center gap-2"
+                          className="px-6 py-2 bg-green-600 text-fg rounded-lg hover:bg-green-700 disabled:opacity-50 flex items-center gap-2"
                         >
                           {isUpdating ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                           {t('editModpack.versions.publishVersion')}
@@ -1310,13 +1310,13 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
           {/* Settings Tab */}
           {activeTab === 'settings' && (
             <div className="space-y-6 animate-fade-in">
-              <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-sm">
-                <h2 className="text-xl font-semibold mb-6 text-gray-900 dark:text-white">{t('editModpack.settings.visibility')}</h2>
+              <div className="bg-surface rounded-lg p-6 shadow-sm">
+                <h2 className="text-xl font-semibold mb-6 text-fg">{t('editModpack.settings.visibility')}</h2>
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700/30 rounded-lg border border-gray-200 dark:border-gray-700">
+                  <div className="flex items-center justify-between p-4 bg-surface-raised/30 rounded-lg border border-line">
                     <div>
-                      <h3 className="font-medium text-gray-900 dark:text-white">{t('editModpack.settings.modpackStatus')}</h3>
-                      <p className="text-sm text-gray-500 dark:text-gray-400">
+                      <h3 className="font-medium text-fg">{t('editModpack.settings.modpackStatus')}</h3>
+                      <p className="text-sm text-fg-muted">
                         {formData.isActive
                           ? t('editModpack.settings.visibleToAllUsers')
                           : t('editModpack.settings.hiddenFromUsers')}
@@ -1326,18 +1326,18 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                       onClick={handleToggleVisibility}
                       disabled={isUpdating}
                       className={`px-4 py-2 rounded-lg font-medium transition-colors ${formData.isActive
-                        ? 'bg-yellow-100 text-yellow-700 hover:bg-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-400 dark:hover:bg-yellow-900/50'
-                        : 'bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900/30 dark:text-green-400 dark:hover:bg-green-900/50'
+                        ? 'bg-yellow-900/30 text-yellow-400 hover:bg-yellow-900/50'
+                        : 'bg-green-900/30 text-green-400 hover:bg-green-900/50'
                         }`}
                     >
                       {formData.isActive ? t('editModpack.settings.hideModpack') : t('editModpack.settings.publishModpack')}
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-200 dark:border-blue-800">
+                  <div className="flex items-center justify-between p-4 bg-blue-900/20 rounded-lg border border-blue-800">
                     <div>
-                      <h3 className="font-medium text-gray-900 dark:text-white">{t('editModpack.settings.comingSoonStatus')}</h3>
-                      <p className="text-sm text-gray-500 dark:text-gray-400">
+                      <h3 className="font-medium text-fg">{t('editModpack.settings.comingSoonStatus')}</h3>
+                      <p className="text-sm text-fg-muted">
                         {formData.isComingSoon
                           ? t('editModpack.settings.comingSoonDescription')
                           : t('editModpack.settings.fullyAvailableDescription')}
@@ -1347,8 +1347,8 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                       onClick={handleToggleComingSoon}
                       disabled={isUpdating}
                       className={`px-4 py-2 rounded-lg font-medium transition-colors ${formData.isComingSoon
-                        ? 'bg-orange-100 text-orange-700 hover:bg-orange-200 dark:bg-orange-900/30 dark:text-orange-400 dark:hover:bg-orange-900/50'
-                        : 'bg-blue-100 text-blue-700 hover:bg-blue-200 dark:bg-blue-900/30 dark:text-blue-400 dark:hover:bg-blue-900/50'
+                        ? 'bg-orange-100 text-orange-700 hover:bg-orange-200 bg-orange-900/30 text-orange-400 hover:bg-orange-900/50'
+                        : 'bg-blue-900/30 text-accent hover:bg-blue-900/50'
                         }`}
                     >
                       {formData.isComingSoon ? t('editModpack.settings.removeComingSoon') : t('editModpack.settings.markAsComingSoon')}
@@ -1359,11 +1359,11 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
 
               {/* Stability & Protection Section (Shield UI) */}
               {(formData.category === 'official' || formData.category === 'partner') && (
-                <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-sm border border-gray-100 dark:border-gray-700/50 mt-8">
+                <div className="bg-surface rounded-lg p-6 shadow-sm border border-line/50 mt-8">
                   <div className="space-y-4">
                     <div className="flex items-center space-x-3 mb-4">
-                      <Shield className="w-5 h-5 text-blue-500" />
-                      <h3 className="text-gray-900 dark:text-white text-lg font-semibold">{t('profileOptions.stability.title')}</h3>
+                      <Shield className="w-5 h-5 text-accent" />
+                      <h3 className="text-fg text-lg font-semibold">{t('profileOptions.stability.title')}</h3>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
@@ -1384,18 +1384,18 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                           });
                         }}
                         className={`flex flex-col items-start p-5 rounded-xl border transition-all text-left group ${topProtectionMode === 'protected'
-                          ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                          : 'border-gray-200 dark:border-gray-700 hover:border-blue-400 dark:hover:border-blue-800 bg-white dark:bg-gray-800/50'
+                          ? 'border-blue-500 bg-blue-900/20'
+                          : 'border-line hover:border-blue-800 bg-surface/50'
                           }`}
                         disabled={isUpdating}
                       >
                         <div className="flex items-center gap-3 mb-2">
-                          <Shield className={`w-5 h-5 ${topProtectionMode === 'protected' ? 'text-blue-500' : 'text-gray-400'}`} />
-                          <span className={`font-bold ${topProtectionMode === 'protected' ? 'text-gray-900 dark:text-white' : 'text-gray-500'}`}>
+                          <Shield className={`w-5 h-5 ${topProtectionMode === 'protected' ? 'text-accent' : 'text-fg-muted'}`} />
+                          <span className={`font-bold ${topProtectionMode === 'protected' ? 'text-fg' : 'text-fg-muted'}`}>
                             {t('profileOptions.stability.protected')}
                           </span>
                         </div>
-                        <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
+                        <p className="text-sm text-fg-muted leading-relaxed">
                           {t('profileOptions.stability.protectedDesc')}
                         </p>
                       </button>
@@ -1418,29 +1418,29 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                           });
                         }}
                         className={`flex flex-col items-start p-5 rounded-xl border transition-all text-left group ${topProtectionMode === 'open'
-                          ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20'
-                          : 'border-gray-200 dark:border-gray-700 hover:border-emerald-400 dark:hover:border-emerald-800 bg-white dark:bg-gray-800/50'
+                          ? 'border-emerald-500 bg-emerald-50 bg-emerald-900/20'
+                          : 'border-line hover:border-emerald-400 hover:border-emerald-800 bg-surface/50'
                           }`}
                         disabled={isUpdating}
                       >
                         <div className="flex items-center gap-3 mb-2">
-                          <ShieldOff className={`w-5 h-5 ${topProtectionMode === 'open' ? 'text-emerald-500' : 'text-gray-400'}`} />
-                          <span className={`font-bold ${topProtectionMode === 'open' ? 'text-gray-900 dark:text-white' : 'text-gray-500'}`}>
+                          <ShieldOff className={`w-5 h-5 ${topProtectionMode === 'open' ? 'text-emerald-500' : 'text-fg-muted'}`} />
+                          <span className={`font-bold ${topProtectionMode === 'open' ? 'text-fg' : 'text-fg-muted'}`}>
                             {t('profileOptions.stability.open')}
                           </span>
                         </div>
-                        <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
+                        <p className="text-sm text-fg-muted leading-relaxed">
                           {t('profileOptions.stability.openDesc')}
                         </p>
                       </button>
                     </div>
 
                     {/* Advanced Mode Toggle */}
-                    {topProtectionMode === 'protected' && <div className="border-t border-gray-200 dark:border-gray-700 pt-4">
+                    {topProtectionMode === 'protected' && <div className="border-t border-line pt-4">
                       <button
                         type="button"
                         onClick={() => setShowAdvancedProtection(!showAdvancedProtection)}
-                        className="flex items-center justify-between w-full text-gray-600 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors text-sm font-medium"
+                        className="flex items-center justify-between w-full text-fg-muted hover:text-accent transition-colors text-sm font-medium"
                       >
                         <span className="flex items-center gap-2">
                           <Settings className="w-4 h-4" />
@@ -1450,15 +1450,15 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                       </button>
 
                       {showAdvancedProtection && (
-                        <div className="mt-4 space-y-3 bg-gray-50 dark:bg-gray-900/40 p-4 rounded-xl border border-gray-200 dark:border-gray-700/50 animate-fade-in text-gray-900 dark:text-white">
+                        <div className="mt-4 space-y-3 bg-app/40 p-4 rounded-xl border border-line/50 animate-fade-in text-fg">
                           <table className="w-full text-sm">
                             <thead>
-                              <tr className="text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700">
+                              <tr className="text-fg-muted border-b border-line">
                                 <th className="text-left font-medium pb-2">{t('profileOptions.stability.foldersTable.folder')}</th>
                                 <th className="text-right font-medium pb-2">{t('profileOptions.stability.foldersTable.status')}</th>
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-gray-100 dark:divide-gray-700/50">
+                            <tbody className="divide-y divide-line/50">
                               <tr>
                                 <td className="py-2.5 font-medium">/mods</td>
                                 <td className="py-2.5 text-right">
@@ -1470,8 +1470,8 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                                       await service.updateModpack(modpackId, { allowCustomMods: allowed });
                                     }}
                                     className={`text-xs px-2.5 py-1 rounded-lg font-medium transition-colors ${!formData.allowCustomMods
-                                      ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400'
-                                      : 'bg-gray-200 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
+                                      ? 'bg-blue-900/40 text-accent'
+                                      : 'bg-surface-raised text-fg-muted'
                                       }`}
                                   >
                                     {!formData.allowCustomMods ? t('profileOptions.stability.protected') : t('profileOptions.stability.foldersTable.unprotected')}
@@ -1489,8 +1489,8 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                                       await service.updateModpack(modpackId, { allowCustomResourcepacks: allowed });
                                     }}
                                     className={`text-xs px-2.5 py-1 rounded-lg font-medium transition-colors ${!formData.allowCustomResourcepacks
-                                      ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400'
-                                      : 'bg-gray-200 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
+                                      ? 'bg-blue-900/40 text-accent'
+                                      : 'bg-surface-raised text-fg-muted'
                                       }`}
                                   >
                                     {!formData.allowCustomResourcepacks ? t('profileOptions.stability.protected') : t('profileOptions.stability.foldersTable.unprotected')}
@@ -1498,7 +1498,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                                 </td>
                               </tr>
                               <tr>
-                                <td className="py-2.5 font-medium text-gray-700 dark:text-gray-300">{t('common.customPaths')}</td>
+                                <td className="py-2.5 font-medium text-fg-secondary">{t('common.customPaths')}</td>
                                 <td className="py-2.5 text-right">
                                   <div className="flex flex-col items-end gap-1.5">
                                     {(formData.customProtectedPaths?.length ?? 0) > 0 && (
@@ -1508,7 +1508,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                                           const isVolatile = status !== 'ok';
                                           const warnText = status === 'blocked' ? t('profileOptions.stability.customPaths.blocked') : t('profileOptions.stability.customPaths.volatileWarn');
                                           return (
-                                            <span key={i} title={isVolatile ? warnText : undefined} className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md font-medium ${status === 'blocked' ? 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-400 line-through cursor-help' : isVolatile ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400 cursor-help' : 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300'}`}>
+                                            <span key={i} title={isVolatile ? warnText : undefined} className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md font-medium ${status === 'blocked' ? 'bg-red-900/40 text-red-400 line-through cursor-help' : isVolatile ? 'bg-amber-900/40 text-amber-400 cursor-help' : 'bg-blue-900/40 text-accent'}`}>
                                               {p}
                                               <button type="button" onClick={async () => {
                                                 const paths = formData.customProtectedPaths!.filter((_, j) => j !== i);
@@ -1541,7 +1541,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                                       }}
                                       placeholder="e.g. kubejs/server_scripts, defaultconfigs"
                                     />
-                                    <p className="text-[11px] text-gray-400 dark:text-gray-500 text-right">
+                                    <p className="text-[11px] text-fg-muted text-right">
                                       {t('profileOptions.stability.customPaths.hint')}
                                     </p>
                                   </div>
@@ -1555,14 +1555,14 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                   </div>
                 </div>
               )}
-              <div className="mt-12 bg-red-50 dark:bg-red-900/10 rounded-lg p-6 border border-red-200 dark:border-red-900/30">
-                <h2 className="text-xl font-semibold mb-4 text-red-700 dark:text-red-400">{t('editModpack.settings.dangerZone')}</h2>
-                <p className="text-red-600 dark:text-red-300 mb-6">
+              <div className="mt-12 bg-red-900/10 rounded-lg p-6 border border-red-900/30">
+                <h2 className="text-xl font-semibold mb-4 text-red-400">{t('editModpack.settings.dangerZone')}</h2>
+                <p className="text-red-300 mb-6">
                   Deleting a modpack is permanent and cannot be undone. All versions, files, and images will be removed.
                 </p>
                 <button
                   onClick={() => setShowDeleteDialog(true)}
-                  className="px-6 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 flex items-center gap-2"
+                  className="px-6 py-2 bg-red-600 text-fg rounded-lg hover:bg-red-700 flex items-center gap-2"
                 >
                   <Trash2 className="w-4 h-4" />
                   {t('editModpack.settings.deleteModpack')}
