@@ -89,6 +89,29 @@ describe('EditModpackForm: optimistic switches and delete', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it('marks the switch as saving until the server answers, then clears it', async () => {
+    const server = deferred<{ success: boolean }>();
+    service.updateModpack.mockReturnValue(server.promise);
+    await renderSettingsTab();
+    expect(visibilityBtn()).toHaveAttribute('aria-busy', 'false');
+
+    fireEvent.click(visibilityBtn());
+    expect(visibilityBtn()).toHaveAttribute('aria-busy', 'true');
+    expect(comingSoonBtn()).toHaveAttribute('aria-busy', 'false'); // the other switch is not affected
+
+    await act(async () => server.resolve({ success: true }));
+    expect(visibilityBtn()).toHaveAttribute('aria-busy', 'false');
+  });
+
+  it('clears the saving mark when the server refuses too', async () => {
+    service.updateModpack.mockResolvedValue({ success: false, error: 'no' });
+    await renderSettingsTab();
+
+    fireEvent.click(visibilityBtn());
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await waitFor(() => expect(visibilityBtn()).toHaveAttribute('aria-busy', 'false'));
+  });
+
   it('puts visibility back and shows the error when the server refuses', async () => {
     service.updateModpack.mockResolvedValue({ success: false, error: 'RLS denied' });
     await renderSettingsTab();

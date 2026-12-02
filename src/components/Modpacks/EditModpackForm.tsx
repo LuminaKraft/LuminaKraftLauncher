@@ -95,6 +95,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
   // The two switches write to the server in click order; `confirmedSwitches` is what
   // it last confirmed, which a refused switch falls back to
   const switchQueue = useRef(createSerialQueue()).current;
+  const [savingSwitches, setSavingSwitches] = useState({ isActive: 0, isComingSoon: 0 });
   const confirmedSwitches = useRef({ isActive: false, isComingSoon: false });
 
   // Version Upload State
@@ -635,6 +636,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     if (!formData) return;
     const newStatus = !formData[field];
     setFormData(prev => prev ? ({ ...prev, [field]: newStatus }) : null);
+    setSavingSwitches(prev => ({ ...prev, [field]: prev[field] + 1 }));
     return switchQueue.run(field, async (isLast) => {
       try {
         const result = await service.updateModpack(modpackId, { [field]: newStatus });
@@ -645,6 +647,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
       }
       // Only the last queued click settles the switch; earlier ones would flash a state already moved past
       if (isLast()) setFormData(prev => prev ? ({ ...prev, [field]: confirmedSwitches.current[field] }) : null);
+      setSavingSwitches(prev => ({ ...prev, [field]: prev[field] - 1 }));
     });
   };
 
@@ -1304,7 +1307,8 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                     <button
                       onClick={handleToggleVisibility}
                       disabled={isUpdating}
-                      className={`px-4 py-2 rounded-lg font-medium transition-colors ${formData.isActive
+                      aria-busy={savingSwitches.isActive > 0}
+                      className={`px-4 py-2 rounded-lg font-medium transition-colors ${savingSwitches.isActive > 0 ? 'opacity-60 ' : ''}${formData.isActive
                         ? 'bg-yellow-900/30 text-yellow-400 hover:bg-yellow-900/50'
                         : 'bg-green-900/30 text-green-400 hover:bg-green-900/50'
                         }`}
@@ -1325,7 +1329,8 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                     <button
                       onClick={handleToggleComingSoon}
                       disabled={isUpdating}
-                      className={`px-4 py-2 rounded-lg font-medium transition-colors ${formData.isComingSoon
+                      aria-busy={savingSwitches.isComingSoon > 0}
+                      className={`px-4 py-2 rounded-lg font-medium transition-colors ${savingSwitches.isComingSoon > 0 ? 'opacity-60 ' : ''}${formData.isComingSoon
                         ? 'bg-orange-100 text-orange-700 hover:bg-orange-200 bg-orange-900/30 text-orange-400 hover:bg-orange-900/50'
                         : 'bg-blue-900/30 text-accent hover:bg-blue-900/50'
                         }`}
