@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search, RefreshCw } from 'lucide-react';
 import { useLauncher } from '../../contexts/LauncherContext';
@@ -32,6 +32,9 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
   const [selectedModpackDetails, setSelectedModpackDetails] = useState<Modpack | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  // The list unmounts while a modpack is open: remember where the user was so Back lands there
+  const listScrollRef = useRef<HTMLDivElement>(null);
+  const savedListScroll = useRef(0);
 
   const [isRefreshAnimating, setIsRefreshAnimating] = useState(false);
   const [showingDetails, setShowingDetails] = useState(false);
@@ -63,7 +66,14 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
     modpack.name.toLowerCase().includes(searchTerm.toLowerCase())
   ) || [];
 
+  useLayoutEffect(() => {
+    if (!selectedModpack && listScrollRef.current) {
+      listScrollRef.current.scrollTop = savedListScroll.current;
+    }
+  }, [selectedModpack]);
+
   const handleModpackSelect = (modpack: Modpack, skipAnimation = false) => {
+    if (listScrollRef.current) savedListScroll.current = listScrollRef.current.scrollTop;
     // Notify parent to sync state (important for consistent "Back" behavior)
     if (onNavigate) {
       onNavigate('explore', modpack.id);
@@ -237,7 +247,7 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-auto">
+      <div ref={listScrollRef} className="flex-1 overflow-auto">
         {showLoadingOverlay ? (
           /* Skeleton loading state - inline, not blocking */
           <div className="p-6 space-y-8">
