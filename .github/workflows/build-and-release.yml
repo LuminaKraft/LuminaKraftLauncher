@@ -41,7 +41,7 @@ jobs:
           echo "$DESCRIPTION" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
       - name: Delete existing tag if pushed signed
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const version = process.env.PACKAGE_VERSION;
@@ -58,7 +58,7 @@ jobs:
             }
       - name: Create release
         id: create-release
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const version = process.env.PACKAGE_VERSION;
@@ -260,7 +260,7 @@ jobs:
         run: echo "IS_PRERELEASE=$(node -pe "require('./package.json').isPrerelease || false")" >> $GITHUB_ENV
       - name: Publish release
         id: publish-release
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           release_id: ${{ needs.create-release.outputs.release_id }}
           is_prerelease: ${{ env.IS_PRERELEASE }}
