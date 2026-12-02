@@ -3,10 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Download, FolderOpen, Loader } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
-import { appDataDir, join } from '@tauri-apps/api/path';
-import { mkdir, remove, readFile, writeFile } from '@tauri-apps/plugin-fs';
+import { remove } from '@tauri-apps/plugin-fs';
 import { open } from '@tauri-apps/plugin-dialog';
-import JSZip from 'jszip';
 import ModpackValidationService, { ModFileInfo } from '../../services/modpackValidationService';
 import ModpackValidationDialog from './ModpackValidationDialog';
 import ModpackCard from './ModpackCard';
@@ -21,7 +19,8 @@ import { matchImportError, type KnownError } from '../../utils/knownErrors';
 import LauncherService from '../../services/launcherService';
 import { useStableCallback } from '../../hooks/useStableCallback';
 import type { Modpack } from '../../types/launcher';
-import { fileNameOf, tempZipName } from '../../utils/tempZip';
+import { fileNameOf } from '../../utils/tempZip';
+import { createZipWithOverrides } from '../../utils/modpackOverridesZip';
 
 // Shared by instances without a state yet: a new object per render would defeat ModpackCard's memo
 const INSTALLED_STATE = {
@@ -671,46 +670,11 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   };
 
   /**
-   * Prepare ZIP with uploaded mods/resourcepacks in correct folders
-   * Saves the updated ZIP to a temp directory and returns the path. Fails rather than
+   * A temp copy of the ZIP with the uploaded mods/resourcepacks added. Fails rather than
    * fall back to the original, which would import without the files the player added
    */
-  const prepareZipWithOverrides = async (filePath: string, uploadedFiles: Map<string, File>): Promise<string> => {
-    // Read original ZIP from path
-    const originalZipBuffer = await readFile(filePath);
-    const originalZip = new JSZip();
-    await originalZip.loadAsync(originalZipBuffer);
-
-    // Add uploaded files to appropriate overrides folder based on file type
-    for (const file of uploadedFiles.values()) {
-      const fileBuffer = await file.arrayBuffer();
-
-      // Determine target folder based on file extension
-      let targetPath: string;
-      if (file.name.endsWith('.jar')) {
-        targetPath = `overrides/mods/${file.name}`;
-      } else if (file.name.endsWith('.zip')) {
-        targetPath = `overrides/resourcepacks/${file.name}`;
-      } else {
-        console.warn(`[ZIP] Unknown file extension, skipping: ${file.name}`);
-        continue;
-      }
-
-      originalZip.file(targetPath, fileBuffer);
-    }
-
-    // Generate new ZIP blob
-    const updatedZipBlob = await originalZip.generateAsync({ type: 'blob' });
-    const updatedZipBuffer = await updatedZipBlob.arrayBuffer();
-
-    // Save inside the app data folder, the one the app is allowed to write to
-    const tempDirPath = await join(await appDataDir(), 'temp');
-    await mkdir(tempDirPath, { recursive: true });
-    const outputPath = await join(tempDirPath, tempZipName(filePath));
-    await writeFile(outputPath, new Uint8Array(updatedZipBuffer));
-
-    return outputPath;
-  };
+  const prepareZipWithOverrides = (filePath: string, uploadedFiles: Map<string, File>) =>
+    createZipWithOverrides({ original: filePath, addedFiles: uploadedFiles.values() });
 
   /**
    * Handle download dialog confirmation

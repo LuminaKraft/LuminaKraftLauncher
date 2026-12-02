@@ -415,66 +415,82 @@ pub(crate) async fn install_modpack_from_local_zip(
         .map_err(|e| format!("Failed to install modpack from local ZIP: {}", e))
 }
 
+#[derive(Clone, serde::Serialize)]
+struct ZipProgress {
+    current: usize,
+    total: usize,
+    stage: String,
+    message: String,
+}
+
+/// Merge files added by hand into a modpack ZIP. The UI first copies those files into the
+/// app's own temp folder; nothing outside it can be added, so the page cannot pack
+/// arbitrary files of the player into a ZIP.
 #[tauri::command]
 pub(crate) async fn create_modpack_with_overrides(
-    original_zip_bytes: Vec<u8>,
-    original_zip_name: String,
-    uploaded_files: Vec<(String, Vec<u8>)>, // (filename, bytes)
+    app_handle: tauri::AppHandle,
+    original_zip_path: String,
+    added_file_paths: Vec<String>,
     output_zip_path: String,
-    app_handle: tauri::AppHandle
 ) -> Result<(), String> {
-    use std::path::PathBuf;
-    use std::fs;
-    use std::io::Write;
+    let staging = app_handle
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("temp");
 
-    // Run in a blocking task to avoid blocking the main thread
     tokio::task::spawn_blocking(move || {
-        // Use a runtime handle for the async operation
-        tokio::runtime::Handle::current().block_on(async {
-            use anyhow::anyhow;
-
-            // Write files to temp directory
-            let temp_dir = dirs::cache_dir()
-                .ok_or_else(|| anyhow!("Could not get cache directory"))?
-                .join("LKLauncher")
-                .join("temp")
-                .join("modpack_merge");
-
-            fs::create_dir_all(&temp_dir)?;
-
-            // Write original ZIP
-            let original_zip_path = temp_dir.join(&original_zip_name);
-            let mut original_file = fs::File::create(&original_zip_path)?;
-            original_file.write_all(&original_zip_bytes)?;
-
-            // Write uploaded files
-            let mut uploaded_paths = Vec::new();
-            for (filename, bytes) in uploaded_files {
-                let file_path = temp_dir.join(&filename);
-                let mut file = fs::File::create(&file_path)?;
-                file.write_all(&bytes)?;
-                uploaded_paths.push(file_path);
-            }
-
-            let output_path = PathBuf::from(output_zip_path);
-
-            // Create the modpack with overrides
-            let result = filesystem::create_modpack_with_overrides(
-                original_zip_path,
-                uploaded_paths,
-                output_path,
-                Some(app_handle)
-            ).await;
-
-            // Clean up temp directory after creating the modpack
-            utils::cleanup::cleanup_temp_dir(&temp_dir);
-
-            result
-        })
+        let added = files_inside(&staging, &added_file_paths)?;
+        filesystem::create_modpack_with_overrides(
+            original_zip_path.as_ref(),
+            &added,
+            output_zip_path.as_ref(),
+            |stage, message, current, total| {
+                let _ = app_handle.emit("zip-progress", ZipProgress {
+                    current,
+                    total,
+                    stage: stage.to_string(),
+                    message: message.to_string(),
+                });
+            },
+        )
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
     .map_err(|e| format!("Failed to create modpack with overrides: {}", e))
+}
+
+/// The real location of each path, refusing any that is not inside `folder`
+fn files_inside(folder: &std::path::Path, paths: &[String]) -> anyhow::Result<Vec<std::path::PathBuf>> {
+    let folder = folder.canonicalize()?;
+    paths
+        .iter()
+        .map(|path| {
+            let real = std::path::Path::new(path).canonicalize()?;
+            anyhow::ensure!(real.starts_with(&folder), "File outside the temp folder: {}", path);
+            Ok(real)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod staged_files_tests {
+    use super::files_inside;
+
+    #[test]
+    fn only_files_inside_the_folder_are_accepted() {
+        let root = std::env::temp_dir().join(format!("lk-staged-{}", std::process::id()));
+        let staging = root.join("temp");
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("a.jar"), "a").unwrap();
+        std::fs::write(root.join("secret.jar"), "s").unwrap();
+
+        let path = |p: std::path::PathBuf| p.to_string_lossy().into_owned();
+        assert!(files_inside(&staging, &[path(staging.join("a.jar"))]).is_ok());
+        assert!(files_inside(&staging, &[path(root.join("secret.jar"))]).is_err());
+        assert!(files_inside(&staging, &[path(staging.join("..").join("secret.jar"))]).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 #[cfg(test)]
