@@ -121,6 +121,14 @@ pub fn is_safe_relative_path(raw: &str) -> bool {
         && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
+/// A single file name that stays in the folder it is joined to: no separators, drive or `..`
+pub(crate) fn is_plain_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', ':', '\0'])
+}
+
 /// Put the files of a modpack's `overrides/` folder into the instance (in parallel).
 ///
 /// They are MOVED, not copied: `src` is a temporary folder inside the instance (the same

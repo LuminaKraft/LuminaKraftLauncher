@@ -6,6 +6,7 @@ use reqwest::Client;
 use lyceris::util::hash::calculate_sha1;
 use crate::utils::downloader::{download_file_budgeted, mirrors_for, retry_failed_downloads, Activity, RetryJob, HASH_RETRY_WAIT, NETWORK_WAIT, IDLE_BUDGET_MESSAGE};
 use super::types::{CurseForgeManifest, ModFileInfo, ApiResponse, GetModFilesRequest, EdgeFunctionRequest, FileHash};
+use crate::modpack::is_plain_file_name;
 
 
 
@@ -454,6 +455,21 @@ where
             let _permit = download_semaphore.acquire().await.ok()?;
             
             let file_name = file_info.file_name.as_deref().unwrap_or("unknown_file");
+            // The name comes from the proxy and is joined onto the instance folders below
+            if !file_info.file_name.as_deref().is_some_and(is_plain_file_name) {
+                println!("❌ Refusing unsafe file name from CurseForge: {:?}", file_info.file_name);
+                let project_id = file_id_to_project.get(&file_info.id).copied().unwrap_or(file_info.mod_id.unwrap_or(-1));
+                failed_mods.lock().await.push(serde_json::json!({
+                    "projectId": project_id,
+                    "fileId": file_info.id,
+                    "fileName": file_name,
+                    "error": "UNSAFE_FILE_NAME"
+                }));
+                let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
+                let mod_progress = start_percentage + (completed as f32 / total_mods as f32) * progress_range;
+                emit(format!("progress.downloadingModsProgress|{}|{}", completed, total_mods), mod_progress, "mod_download_error".to_string());
+                return Some(());
+            }
             let is_resourcepack = file_name.to_lowercase().ends_with(".zip");
             let target_dir = if is_resourcepack {
                 let rp_dir = instance_dir.join("resourcepacks");
@@ -677,6 +693,16 @@ where
     Ok(result)
 }
 
+/// File names the install should leave in place. Unsafe ones are never downloaded, so they
+/// must not reach the cleanup either, which joins these names onto the instance folders
+fn expected_file_names(infos: &[ModFileInfo]) -> std::collections::HashSet<String> {
+    infos
+        .iter()
+        .filter_map(|info| info.file_name.clone())
+        .filter(|name| is_plain_file_name(name))
+        .collect()
+}
+
 /// Download mods with progress tracking and return expected filenames for cleanup
 /// This wraps download_mods_with_failed_tracking and also returns the set of expected filenames
 /// override_filenames: Set of filenames present in the modpack's overrides folder
@@ -740,11 +766,8 @@ where
     };
     
     // Collect expected filenames for cleanup
-    let expected_filenames: std::collections::HashSet<String> = all_file_infos
-        .iter()
-        .filter_map(|info| info.file_name.clone())
-        .collect();
-    
+    let expected_filenames = expected_file_names(&all_file_infos);
+
     println!("📋 Expected {} mod files from manifest", expected_filenames.len());
     
     // Now do the actual download using the existing function
@@ -889,6 +912,35 @@ mod final_pass_tests {
         assert_eq!(std::fs::read(instance.join("mods").join("flaky.jar")).unwrap(), content);
         assert!(!instance.join("mods").join("flaky.jar.part").exists());
         let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn a_file_name_that_leaves_the_instance_is_refused_without_downloading() {
+        let content = b"mod-bytes-1234567890".to_vec();
+        let server = spawn({
+            let content = content.clone();
+            move |_| Response::Ok(content.clone())
+        })
+        .await;
+        let root = std::env::temp_dir().join(format!("lk-cf-unsafe-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let instance = root.join("instance");
+        std::fs::create_dir_all(&instance).unwrap();
+        let infos = vec![info(9, "../../escaped.jar", &server.url("/x.jar"), &content)];
+        assert!(expected_file_names(&infos).is_empty());
+
+        let failed = download_mods_with_failed_tracking(
+            &manifest(&[9]), &instance, |_, _, _| {}, 0.0, 100.0, None, "key",
+            &std::collections::HashSet::new(), Some(infos), Some(2),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(failed.len(), 1, "{:?}", failed);
+        assert_eq!(failed[0]["error"], "UNSAFE_FILE_NAME");
+        assert_eq!(server.requests(), 0, "nothing should have been downloaded");
+        assert!(!root.join("escaped.jar").exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
