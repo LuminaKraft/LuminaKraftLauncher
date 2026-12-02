@@ -1,8 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { X, LogIn, Link } from 'lucide-react';
-import { invoke } from '@tauri-apps/api/core';
 import { Modal } from './Common/Modal';
 import { Button } from './Common/Button';
+import { openExternal, DISCORD_INVITE_URL } from '../utils/openExternal';
 
 interface RateLimitDialogProps {
   isOpen: boolean;
@@ -14,7 +14,6 @@ interface RateLimitDialogProps {
   onJoinDiscord?: () => void;
 }
 
-const DISCORD_INVITE_URL = 'https://discord.gg/5wwpdpu83K'; // same invite as the rest of the launcher
 
 export default function RateLimitDialog({
   isOpen,
@@ -28,7 +27,7 @@ export default function RateLimitDialog({
   const { t } = useTranslation();
 
   const openDiscordInvite = () => {
-    invoke('open_url', { url: DISCORD_INVITE_URL }).catch(console.error);
+    openExternal(DISCORD_INVITE_URL).catch(console.error);
     onJoinDiscord?.();
   };
 

@@ -10,6 +10,7 @@ import { Button } from '../Common/Button';
 import type { DiscordAccount } from '../../types/launcher';
 import toast from 'react-hot-toast';
 import { supabase } from '../../services/supabaseClient';
+import { openExternal, DISCORD_INVITE_URL } from '../../utils/openExternal';
 
 const AccountPage: React.FC = () => {
   const { t } = useTranslation();
@@ -478,10 +479,9 @@ const AccountPage: React.FC = () => {
                       <button
                         onClick={async () => {
                           try {
-                            await invoke('open_url', { url: 'https://discord.gg/5wwpdpu83K' });
+                            await openExternal(DISCORD_INVITE_URL);
                           } catch (error) {
-                            console.warn('Tauri command not available, using fallback:', error);
-                            window.open('https://discord.gg/5wwpdpu83K', '_blank', 'noopener,noreferrer');
+                            console.error('Failed to open URL:', error);
                           }
                         }}
                         className="w-full p-3 bg-[#5865F2] hover:bg-[#4752C4] rounded-lg transition-colors flex items-center justify-center gap-2 group"

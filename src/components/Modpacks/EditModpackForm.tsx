@@ -19,6 +19,7 @@ import { useModpackValidation } from '../../hooks/useModpackValidation';
 import { ModpackValidationDialog } from './ModpackValidationDialog';
 import JSZip from 'jszip';
 import { classifyProtectedPath, normalizeProtectedPath } from '../../utils/protectedPaths';
+import { openExternal } from '../../utils/openExternal';
 
 interface Feature {
   id?: string;
@@ -1167,7 +1168,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                             <button
                               onClick={async () => {
                                 try {
-                                  await invoke('open_url', { url: v.file_url });
+                                  await openExternal(v.file_url);
                                 } catch (error) {
                                   console.error('Failed to open URL:', error);
                                   toast.error(t('toast.openLinkFailed'));

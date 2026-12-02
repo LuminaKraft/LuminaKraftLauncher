@@ -1,11 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Wrench, FolderOpen, ExternalLink, RotateCcw } from 'lucide-react';
-import { invoke } from '@tauri-apps/api/core';
 import type { KnownError } from '../utils/knownErrors';
 import LauncherService from '../services/launcherService';
 import { ShareLogButton } from './Common/ShareLogButton';
 import { Modal } from './Common/Modal';
 import { Button } from './Common/Button';
+import { openExternal, DISCORD_INVITE_URL } from '../utils/openExternal';
 
 interface KnownErrorModalProps {
     isOpen: boolean;
@@ -118,7 +118,7 @@ export function KnownErrorModal({
                     <span>{t('knownErrors.needHelp')}</span>
                     <button
                         type="button"
-                        onClick={() => invoke('open_url', { url: 'https://discord.gg/5wwpdpu83K' }).catch(console.error)}
+                        onClick={() => openExternal(DISCORD_INVITE_URL).catch(console.error)}
                         className="inline-flex items-center gap-1 text-accent hover:underline"
                     >
                         {t('knownErrors.openTicket')}

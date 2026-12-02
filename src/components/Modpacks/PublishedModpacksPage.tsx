@@ -2,13 +2,13 @@ import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { Plus, Edit, Trash2, Eye, EyeOff, Download, Cloud, Lock, RefreshCw } from 'lucide-react';
-import { invoke } from '@tauri-apps/api/core';
 import ModpackManagementService from '../../services/modpackManagementService';
 import AuthService from '../../services/authService';
 import { ConfirmDialog } from '../Common/ConfirmDialog';
 import { LoadingModal } from '../Common/LoadingModal';
 import { SkeletonGrid } from '../Common/SkeletonCard';
 import { supabase } from '../../services/supabaseClient';
+import { openExternal, DISCORD_INVITE_URL } from '../../utils/openExternal';
 
 interface Modpack {
   id: string;
@@ -53,10 +53,9 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
 
   const handleOpenUrl = async (url: string) => {
     try {
-      await invoke('open_url', { url });
+      await openExternal(url);
     } catch (error) {
-      console.warn('Tauri command not available, using fallback:', error);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      console.error('Failed to open URL:', error);
     }
   };
 
@@ -350,7 +349,7 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
             {/* Action Buttons */}
             <div className="flex flex-col sm:flex-row gap-4 justify-center mb-6">
               <button
-                onClick={() => handleOpenUrl('https://discord.gg/5wwpdpu83K')}
+                onClick={() => handleOpenUrl(DISCORD_INVITE_URL)}
                 className="inline-flex items-center justify-center gap-3 px-8 py-4 bg-indigo-600 text-fg rounded-lg hover:bg-indigo-700 font-medium transition-colors text-lg shadow-lg hover:shadow-xl"
               >
                 <svg className="w-6 h-6" viewBox="0 0 71 55" fill="currentColor">

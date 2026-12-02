@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, AlertTriangle, CheckCircle, ExternalLink, FileArchive, Package, Upload } from 'lucide-react';
-import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
 import { ModFileInfo } from '../../services/modpackValidationService';
 import { Modal } from '../Common/Modal';
 import { Button } from '../Common/Button';
+import { openExternal } from '../../utils/openExternal';
 
 interface ModpackValidationDialogProps {
   isOpen: boolean;
@@ -36,12 +36,9 @@ export const ModpackValidationDialog: React.FC<ModpackValidationDialogProps> = (
 
   const handleOpenUrl = async (url: string) => {
     try {
-      // Try using Tauri API to open external URLs
-      await invoke('open_url', { url });
+      await openExternal(url);
     } catch (error) {
-      // Fallback to regular window.open for web environment
-      console.warn('Tauri command not available, using fallback:', error);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      console.error('Failed to open URL:', error);
     }
   };
 

@@ -10,6 +10,7 @@ import { appDataDir, join } from '@tauri-apps/api/path';
 import { writeFile, mkdir, exists } from '@tauri-apps/plugin-fs';
 import { Modal } from './Common/Modal';
 import { Button } from './Common/Button';
+import { openExternal } from '../utils/openExternal';
 
 
 interface FailedMod {
@@ -87,12 +88,9 @@ export const FailedModsDialog: React.FC<FailedModsDialogProps> = ({
   const handleModClick = async (mod: ModInfo, fileId: number) => {
     const url = `${mod.links.websiteUrl}/files/${fileId}`;
     try {
-      // Try using Tauri API to open external URLs
-      await invoke('open_url', { url });
+      await openExternal(url);
     } catch (error) {
-      // Fallback to regular window.open for web environment
-      console.warn('Tauri command not available, using fallback:', error);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      console.error('Failed to open URL:', error);
     }
   };
 

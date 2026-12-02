@@ -4,6 +4,7 @@ import { Download, ExternalLink, Heart, Globe, RefreshCw, CheckCircle, AlertCirc
 import { invoke } from '@tauri-apps/api/core';
 import { updateService, UpdateInfo } from '../../services/updateService';
 import { version as packageVersion } from '../../../package.json';
+import { openExternal, DISCORD_INVITE_URL } from '../../utils/openExternal';
 
 const AboutPage: React.FC = () => {
   const { t } = useTranslation();
@@ -72,12 +73,9 @@ const AboutPage: React.FC = () => {
 
   const handleOpenUrl = async (url: string) => {
     try {
-      // Try using Tauri API to open external URLs
-      await invoke('open_url', { url });
+      await openExternal(url);
     } catch (error) {
-      // Fallback to regular window.open for web environment
-      console.warn('Tauri command not available, using fallback:', error);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      console.error('Failed to open URL:', error);
     }
   };
 
@@ -325,7 +323,7 @@ const AboutPage: React.FC = () => {
               </button>
 
               <button
-                onClick={() => handleOpenUrl('https://discord.gg/5wwpdpu83K')}
+                onClick={() => handleOpenUrl(DISCORD_INVITE_URL)}
                 className="flex items-center space-x-3 p-3 bg-surface-raised rounded-lg hover:bg-surface-hover transition-colors group w-full text-left"
               >
                 <div className="w-5 h-5 bg-indigo-500 rounded flex items-center justify-center">

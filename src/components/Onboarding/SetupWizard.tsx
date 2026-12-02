@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User, Check, ArrowRight, ChevronRight, Gamepad2, Monitor, ExternalLink, ChevronLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { invoke } from '@tauri-apps/api/core';
 import { useLauncher } from '../../contexts/LauncherContext';
 import AuthService from '../../services/authService';
 import { ModpackManagementService } from '../../services/modpackManagementService';
@@ -10,6 +9,7 @@ import toast from 'react-hot-toast';
 import { classifyMicrosoftAuthError } from '../../utils/microsoftAuthError';
 import { Button } from '../Common/Button';
 import { IconButton } from '../Common/IconButton';
+import { openExternal, DISCORD_INVITE_URL } from '../../utils/openExternal';
 
 interface SetupWizardProps {
     onComplete: () => void;
@@ -124,10 +124,9 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
 
     const handleOpenDiscord = async () => {
         try {
-            await invoke('open_url', { url: "https://discord.gg/5wwpdpu83K" });
+            await openExternal(DISCORD_INVITE_URL);
         } catch (error) {
-            console.warn('Tauri command not available, using fallback:', error);
-            window.open("https://discord.gg/5wwpdpu83K", '_blank', 'noopener,noreferrer');
+            console.error('Failed to open URL:', error);
         }
     };
 

@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Check, ExternalLink, Loader2, Share2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { formatHiddenList, type RedactionCounts } from '../../utils/redactionSummary';
+import { openExternal } from '../../utils/openExternal';
 
 interface ShareLogButtonProps {
   /** Shares this instance's latest.log */
@@ -88,7 +89,7 @@ export function ShareLogButton({ modpackId, launcherLog, className = '' }: Share
         <span className="text-dark-300">{t('shareLog.linkReady')}</span>
         <button
           type="button"
-          onClick={() => invoke('open_url', { url }).catch(console.error)}
+          onClick={() => openExternal(url).catch(console.error)}
           className="inline-flex items-center gap-1 text-lumina-400 hover:text-lumina-300 truncate"
         >
           {url.replace(/^https:\/\//, '')}

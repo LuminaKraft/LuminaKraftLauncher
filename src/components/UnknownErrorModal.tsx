@@ -1,9 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, FolderOpen, ExternalLink } from 'lucide-react';
-import { invoke } from '@tauri-apps/api/core';
 import LauncherService from '../services/launcherService';
 import { Modal } from './Common/Modal';
 import { Button } from './Common/Button';
+import { openExternal, DISCORD_INVITE_URL } from '../utils/openExternal';
 
 interface UnknownErrorModalProps {
     isOpen: boolean;
@@ -63,7 +63,7 @@ export function UnknownErrorModal({
                     <span>{t('knownErrors.needHelp')}</span>
                     <button
                         type="button"
-                        onClick={() => invoke('open_url', { url: 'https://discord.gg/5wwpdpu83K' }).catch(console.error)}
+                        onClick={() => openExternal(DISCORD_INVITE_URL).catch(console.error)}
                         className="inline-flex items-center gap-1 text-accent hover:underline"
                     >
                         {t('knownErrors.openTicket')}
