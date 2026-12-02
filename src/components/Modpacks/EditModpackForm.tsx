@@ -244,7 +244,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     if (!formData) return;
     setIsUpdating(true);
     try {
-      await authService.syncDiscordRoles();
+      await authService.ensureRolesFresh();
       const { success } = await service.updateModpack(modpackId, {
         name: formData.name,
         shortDescription: formData.shortDescription,
@@ -496,7 +496,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     setIsUpdating(true);
     const toastId = toast.loading(t('toast.uploadingVersion'));
     try {
-      await authService.syncDiscordRoles();
+      await authService.ensureRolesFresh();
 
       // 1. Update modpack version FIRST (so edge function uses correct version)
       const updatePayload: any = { version: newVersion };

@@ -292,7 +292,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
 
       if (needsSync) {
         try {
-          await authService.syncDiscordRoles();
+          await authService.ensureRolesFresh();
           const updatedAccount = await authService.getDiscordAccount();
           setDiscordAccount(updatedAccount);
         } catch (error) {
@@ -630,7 +630,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
     if (!validateForm()) return;
 
     try {
-      await authService.syncDiscordRoles();
+      await authService.ensureRolesFresh();
       const freshAccount = await checkDiscordAccess();
       if (!freshAccount || !freshAccount.isMember) {
         toast.error(t('publishModpack.validation.discordMemberRequired'));

@@ -164,7 +164,7 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
       const toastId = toast.loading(t('toast.verifyingPermissions'));
 
       try {
-        await authService.syncDiscordRoles();
+        await authService.ensureRolesFresh();
       } catch (syncError) {
         console.error('Failed to sync roles:', syncError);
         toast.error(t('errors.failedVerifyPermissions'), { id: toastId });
@@ -202,7 +202,7 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
       const toastId = toast.loading(t('toast.verifyingPermissions'));
 
       try {
-        await authService.syncDiscordRoles();
+        await authService.ensureRolesFresh();
       } catch (syncError) {
         console.error('Failed to sync roles:', syncError);
         toast.error(t('errors.failedVerifyPermissions'), { id: toastId });
