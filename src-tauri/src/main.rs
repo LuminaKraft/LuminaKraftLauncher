@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 mod launcher;
 mod meta;
 mod filesystem;
+mod image_cache;
 mod minecraft;
 mod modpack;
 mod utils;
@@ -303,6 +304,7 @@ fn main() {
             update_modpack_cache_json,
             save_modpack_metadata_json,
             get_file_as_data_url,
+            image_cache::get_cached_image,
             update_instance_ram_settings,
             update_instance_jvm_settings,
             update_instance_java_settings,

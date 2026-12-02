@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { RemoteImage } from '../../Common/RemoteImage';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useAnimation } from '../../../contexts/AnimationContext';
@@ -47,6 +48,12 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
   }, []);
 
   const totalPages = Math.ceil(images.length / imagesPerPage);
+
+  // Screenshots can be removed while the page is open: stay within what is left
+  useEffect(() => {
+    if (currentCarouselIndex >= totalPages) setCurrentCarouselIndex(0);
+    if (selectedImageIndex !== null && selectedImageIndex >= images.length) closeImageModal();
+  }, [images.length, totalPages]);
 
   const nextCarouselPage = () => {
     setCurrentCarouselIndex((prev) => (prev + 1) % totalPages);
@@ -195,13 +202,11 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
                   style={getAnimationStyle({})}
                   onClick={() => openImageModal(actualIndex)}
                 >
-                  <img
+                  <RemoteImage
                     src={image}
                     alt={`${modpackName} screenshot ${actualIndex + 1}`}
                     className={`w-full h-full object-cover transition-transform duration-200`}
-                    loading="lazy"
                     decoding="async"
-                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                   />
 
                   {/* Hover overlay */}
@@ -256,7 +261,7 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
               />
             )}
 
-            <img
+            <RemoteImage
               key={selectedImageIndex}
               src={images[selectedImageIndex]}
               alt={`${modpackName} screenshot ${selectedImageIndex + 1}`}

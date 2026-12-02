@@ -160,12 +160,33 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
     }, 50);
   };
 
+  // The catalog changed while a modpack is open: show its new data, or leave if it is gone
+  const shownCatalog = useRef(modpacksData);
+  React.useEffect(() => {
+    if (shownCatalog.current === modpacksData) return;
+    shownCatalog.current = modpacksData;
+    if (!selectedModpack || !modpacksData?.modpacks.length) return;
+    const fresh = modpacksData.modpacks.find(m => m.id === selectedModpack.id);
+    if (!fresh) {
+      handleBackToList();
+      return;
+    }
+    setSelectedModpack(fresh);
+    const id = fresh.id;
+    latestDetailsRequest.current = id;
+    LauncherService.getInstance().fetchModpackDetails(id)
+      .then(details => {
+        if (details && latestDetailsRequest.current === id) setSelectedModpackDetails(details);
+      })
+      .catch(() => { /* keep what is on screen */ })
+      .finally(() => {
+        if (latestDetailsRequest.current === id) setDetailsLoading(false);
+      });
+  }, [modpacksData]);
+
   const handleRefresh = async () => {
     setIsRefreshAnimating(true);
     try {
-      // Limpia caché completa antes de refrescar
-      const launcherService = LauncherService.getInstance();
-      launcherService.clearCache();
       await refreshData();
     } finally {
       withDelay(() => {

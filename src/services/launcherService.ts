@@ -17,6 +17,7 @@ import type {
 
 import { open } from '@tauri-apps/plugin-dialog';
 import { IntegrityError } from './IntegrityError';
+import { CATALOG_UPDATED_EVENT } from './catalogEvents';
 import toast from 'react-hot-toast';
 import { automaticRamMb, ramExceedsSystem } from '../utils/ram';
 import { concurrencySetting, MAX_CONCURRENT_DOWNLOADS, MAX_CONCURRENT_WRITES } from '../utils/concurrency';
@@ -335,6 +336,33 @@ class LauncherService {
     return this.modpacksData ?? null;
   }
 
+  /** Bumped by invalidateCatalog, so an answer asked for before the change is not kept */
+  private catalogGeneration = 0;
+
+  /**
+   * The server has something newer. Everything cached becomes expired but stays
+   * saved, so an offline launcher still has a catalog (clearCache would drop it).
+   */
+  invalidateCatalog(): void {
+    this.catalogGeneration++;
+    for (const entry of this.cache.values()) entry.timestamp = 0;
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith('LK_CACHE:')) keys.push(key);
+    }
+    for (const key of keys) {
+      const entry = this.readPersistentCache(key.slice('LK_CACHE:'.length));
+      if (!entry) continue;
+      try {
+        localStorage.setItem(key, JSON.stringify({ ...entry, timestamp: 0, expiresAt: 0 }));
+      } catch {
+        // Storage full: the entry simply expires on its own TTL
+      }
+    }
+  }
+
   private revalidatingModpacks = false;
   /** Set when fetchModpacksData got a fresh catalog (not a fallback to the saved one) */
   private catalogFetchedFromNetwork = false;
@@ -347,7 +375,7 @@ class LauncherService {
       .then(() => {
         // Offline, the call falls back to the saved copy: nothing new to show
         if (this.catalogFetchedFromNetwork) {
-          window.dispatchEvent(new CustomEvent('luminakraft:catalog-updated'));
+          window.dispatchEvent(new CustomEvent(CATALOG_UPDATED_EVENT));
         }
       })
       .catch(() => {})
@@ -380,6 +408,8 @@ class LauncherService {
         this.revalidateModpacksInBackground();
         return persisted.data;
       }
+
+      const generation = this.catalogGeneration;
 
       // Fetch partners first to map names
       const partners = await this.fetchPartners();
@@ -505,6 +535,9 @@ class LauncherService {
         recommendedRam: modpack.recommended_ram,
       })) || [];
 
+      // Invalidated while this was loading: a newer load is on its way, do not keep this one
+      if (generation !== this.catalogGeneration) return { modpacks };
+
       this.modpacksData = { modpacks };
       const now = Date.now();
       this.cache.set(cacheKey, {
@@ -560,6 +593,8 @@ class LauncherService {
       this.cache.set(cacheKey, { data: persisted.data, timestamp: persisted.timestamp, expiresAt: persisted.timestamp + CACHE_TTL.MODPACK_DETAILS });
       return persisted.data;
     }
+
+    const generation = this.catalogGeneration;
 
     try {
       // Fetch modpack basic info with latest version
@@ -672,7 +707,7 @@ class LauncherService {
         rating: statsResult.data?.average_rating || null,
       };
 
-      const detailsNow = Date.now();
+      const detailsNow = generation === this.catalogGeneration ? Date.now() : 0;
       this.cache.set(cacheKey, { data: details, timestamp: detailsNow, expiresAt: detailsNow + CACHE_TTL.MODPACK_DETAILS });
       this.writePersistentCache(cacheKey, details);
       return details;

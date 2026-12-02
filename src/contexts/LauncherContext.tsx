@@ -39,6 +39,9 @@ interface UserPermissions {
   isDiscordMember: boolean;
   lastFetched: number;
 }
+import { CATALOG_CHANGED_EVENT, CATALOG_UPDATED_EVENT } from '../services/catalogEvents';
+import { watchCatalog } from '../services/catalogSync';
+import { createCoalescer } from '../utils/coalesce';
 import LauncherService from '../services/launcherService';
 import { FailedModsDialog } from '../components/FailedModsDialog';
 import AuthService from '../services/authService';
@@ -255,7 +258,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         // The catalog does not depend on the credential store or the language setup, so it
         // starts now and overlaps with them. Its language comes from the settings already
         // read from localStorage. It never rejects: refreshData handles its own errors.
-        const catalogLoad = refreshData();
+        const catalogLoad = refreshData(0, true);
         // Microsoft tokens live in the OS credential store: load them before anything uses them
         await launcherService.loadSecureSettings();
         // First start: size the default RAM to this PC before the settings are shown
@@ -602,8 +605,33 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_MODPACKS_DATA', payload: snapshot });
       }
     };
-    window.addEventListener('luminakraft:catalog-updated', handleCatalogUpdated);
-    return () => window.removeEventListener('luminakraft:catalog-updated', handleCatalogUpdated);
+    window.addEventListener(CATALOG_UPDATED_EVENT, handleCatalogUpdated);
+    return () => window.removeEventListener(CATALOG_UPDATED_EVENT, handleCatalogUpdated);
+  }, []);
+
+  // The catalog changed (a write from here, a Realtime broadcast or the probe): reload it
+  useEffect(() => {
+    const canRun = () => shouldRunPeriodicRefresh(playingCountRef.current, document.visibilityState);
+    // A save is several writes, and the broadcast topic is public: group and space the reloads
+    const reload = createCoalescer(() => {
+      if (!canRun()) {
+        periodicRefreshSkippedRef.current = true;
+        return;
+      }
+      refreshDataRef.current?.();
+    }, 800, 5000);
+    const handleCatalogChanged = () => {
+      launcherService.invalidateCatalog();
+      ModpackManagementService.getInstance().invalidateUserModpacks();
+      reload.signal();
+    };
+    window.addEventListener(CATALOG_CHANGED_EVENT, handleCatalogChanged);
+    const stopWatching = watchCatalog(canRun);
+    return () => {
+      window.removeEventListener(CATALOG_CHANGED_EVENT, handleCatalogChanged);
+      stopWatching();
+      reload.cancel();
+    };
   }, []);
 
   // Revalidate when the user comes back to the launcher (at most every 30 s)
@@ -611,7 +639,9 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     let last = Date.now();
     const revalidate = () => {
       if (!shouldRunPeriodicRefresh(playingCountRef.current, document.visibilityState)) return;
-      if (Date.now() - last < 30_000) return;
+      // A change that arrived while hidden does not wait for the throttle
+      if (!periodicRefreshSkippedRef.current && Date.now() - last < 30_000) return;
+      periodicRefreshSkippedRef.current = false;
       last = Date.now();
       refreshDataRef.current?.();
     };
@@ -644,7 +674,13 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const refreshData = async (retryCount = 0) => {
+  // Only the newest load may reach the screen: an older, slower answer would undo it
+  const catalogLoadRef = useRef(0);
+
+  /** `initial` shows the saved catalog at once; every later call asks the server again */
+  const refreshData = async (retryCount = 0, initial = false) => {
+    const load = ++catalogLoadRef.current;
+    if (!initial) launcherService.invalidateCatalog();
     // With a saved catalog the screen already has something to show: no spinner
     if (!launcherService.hasCachedModpacks()) {
       dispatch({
@@ -659,11 +695,14 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
     try {
       // Load modpacks data
-      const modpacksData = await launcherService.fetchModpacksData({ allowStale: true });
+      const modpacksData = await launcherService.fetchModpacksData({ allowStale: initial });
+      if (load !== catalogLoadRef.current) return;
       dispatch({
         type: 'SET_MODPACKS_DATA',
         payload: modpacksData
       });
+      // Pages that read the database themselves reload on this
+      if (!initial) window.dispatchEvent(new CustomEvent(CATALOG_UPDATED_EVENT));
       dispatch({
         type: 'SET_LOADING',
         payload: false
@@ -673,7 +712,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       // Retry logic for startup (max 2 retries)
       if (retryCount < 2) {
         setTimeout(() => {
-          refreshData(retryCount + 1);
+          refreshData(retryCount + 1, initial);
         }, 2000); // Wait 2 seconds before retry
         return;
       }

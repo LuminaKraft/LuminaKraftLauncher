@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useRemoteImage } from '../../hooks/useRemoteImage';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Download, Clock, Users, Terminal, Info, Image, History, Loader2 } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
@@ -46,8 +47,8 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
   // Logs state
   const { logs, push: pushLog, clear: clearLogs } = useBatchedLogs(500, 250);
   const [activeTab, setActiveTab] = useState<'content' | 'logs' | 'screenshots' | 'versions'>('content');
-  // Logo URL that failed to load: show the letter fallback instead (reset when the logo changes)
-  const [failedLogo, setFailedLogo] = useState<string | null>(null);
+  const logoSrc = useRemoteImage(modpack.logo);
+  const bannerSrc = useRemoteImage(modpack.backgroundImage);
 
   // Stats state
   const [stats, setStats] = useState({
@@ -284,7 +285,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
             <div
               className="absolute inset-0 bg-center bg-cover"
               style={{
-                backgroundImage: `url(${modpack.backgroundImage || modpack.images?.[0] || modpack.logo})`,
+                backgroundImage: bannerSrc && `url("${bannerSrc}")`,
                 opacity: 0.12
               }}
             />
@@ -297,7 +298,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
             {/* Logo */}
             <div className="flex-shrink-0">
               <div
-                className={`w-40 h-40 rounded-lg overflow-hidden flex items-center justify-center ${!modpack.logo || modpack.logo.length === 1 || failedLogo === modpack.logo
+                className={`w-40 h-40 rounded-lg overflow-hidden flex items-center justify-center ${!logoSrc || modpack.logo?.length === 1
                   ? 'bg-gradient-to-br from-lumina-700 to-lumina-900'
                   : ''
                   }`}
@@ -310,13 +311,12 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
                   <div className="text-7xl font-bold text-white opacity-30">
                     {modpack.logo}
                   </div>
-                ) : modpack.logo && failedLogo !== modpack.logo ? (
+                ) : logoSrc ? (
                   // Show logo image
                   <img
-                    src={modpack.logo}
+                    src={logoSrc}
                     alt={displayName}
                     className="w-full h-full object-contain object-top"
-                    onError={() => setFailedLogo(modpack.logo ?? null)}
                   />
                 ) : (
                   // Show first letter when no logo

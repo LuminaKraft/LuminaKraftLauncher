@@ -1,10 +1,9 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, Clock, Play } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import ModpackCard from '../Modpacks/ModpackCard';
 import { Modpack } from '../../types/launcher';
-import LauncherService from '../../services/launcherService';
 import { useLauncher } from '../../contexts/LauncherContext';
 import { useStableCallback } from '../../hooks/useStableCallback';
 
@@ -22,12 +21,30 @@ interface HomePageProps {
 
 export function HomePage({ onNavigate }: HomePageProps) {
   const { t } = useTranslation();
-  const { modpackStates, userSettings } = useLauncher();
-  const [comingSoonModpacks, setComingSoonModpacks] = useState<Modpack[]>([]);
-  const [featuredModpacks, setFeaturedModpacks] = useState<Modpack[]>([]);
-  const [discoverModpacks, setDiscoverModpacks] = useState<Modpack[]>([]);
+  const { modpacksData, modpackStates, userSettings } = useLauncher();
+  // Derived from the shared catalog, so a change on the server shows up here too
+  const catalog = modpacksData?.modpacks;
+  const { comingSoonModpacks, featuredModpacks, availableForDiscover } = useMemo(() => {
+    const active = (catalog ?? []).filter(modpack => modpack.isActive);
+    const comingSoon = active.filter(modpack => modpack.isComingSoon);
+    // Official, partner or new, most downloaded first
+    const featured = active
+      .filter(modpack => !modpack.isComingSoon &&
+        (modpack.category === 'official' || modpack.category === 'partner' || modpack.isNew))
+      .sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
+    const rest = active.filter(modpack => !modpack.isComingSoon && !featured.includes(modpack));
+    return { comingSoonModpacks: comingSoon, featuredModpacks: featured, availableForDiscover: rest };
+  }, [catalog]);
+  // A random order per modpack, kept while the page is open: a reload must not reshuffle the cards
+  const discoverOrder = useRef(new Map<string, number>());
+  const discoverModpacks = useMemo(() => {
+    const order = discoverOrder.current;
+    for (const { id } of availableForDiscover) {
+      if (!order.has(id)) order.set(id, Math.random());
+    }
+    return [...availableForDiscover].sort((a, b) => order.get(a.id)! - order.get(b.id)!).slice(0, 4);
+  }, [availableForDiscover]);
   const [localModpacksMap, setLocalModpacksMap] = useState<Map<string, Modpack>>(new Map());
-  const [_loading, setLoading] = useState(true);
 
   const openInMyModpacks = useStableCallback((modpackId: string) => onNavigate?.('my-modpacks', modpackId));
   const openInExplore = useStableCallback((modpackId: string) => onNavigate?.('explore', modpackId));
@@ -50,10 +67,6 @@ export function HomePage({ onNavigate }: HomePageProps) {
     return userSettings.username || 'Player';
   }, [userSettings]);
 
-  useEffect(() => {
-    loadHomePageData();
-  }, []);
-
   // Load local modpack metadata when installed modpacks change
   useEffect(() => {
     const loadLocalModpacks = async () => {
@@ -65,7 +78,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
       for (const id of installedIds) {
         // Skip if already in server modpacks
-        if ([...featuredModpacks, ...comingSoonModpacks, ...discoverModpacks].some(m => m.id === id)) {
+        if (catalog?.some(m => m.id === id)) {
           continue;
         }
 
@@ -124,55 +137,14 @@ export function HomePage({ onNavigate }: HomePageProps) {
     };
 
     loadLocalModpacks();
-  }, [modpackStates, featuredModpacks, comingSoonModpacks, discoverModpacks]);
-
-  const loadHomePageData = async () => {
-    setLoading(true);
-    try {
-      const service = LauncherService.getInstance();
-      const data = await service.fetchModpacksData();
-      const allModpacks = data.modpacks;
-
-      if (allModpacks && allModpacks.length > 0) {
-        // Filter Coming Soon modpacks (active + coming soon)
-        const comingSoon = allModpacks.filter(
-          modpack => modpack.isActive && modpack.isComingSoon
-        );
-        setComingSoonModpacks(comingSoon);
-
-        // Filter Featured modpacks (active + NOT coming soon + (official OR partner OR new))
-        const featured = allModpacks
-          .filter(
-            modpack => modpack.isActive && !modpack.isComingSoon &&
-              (modpack.category === 'official' || modpack.category === 'partner' || modpack.isNew)
-          )
-          .sort((a, b) => (b.downloads || 0) - (a.downloads || 0)); // Sort by downloads descending
-
-        setFeaturedModpacks(featured);
-
-        // Get random modpacks for discover section (active + NOT coming soon + NOT in featured)
-        const availableForDiscover = allModpacks.filter(
-          modpack => modpack.isActive && !modpack.isComingSoon &&
-            !featured.some(f => f.id === modpack.id)
-        );
-
-        // Shuffle and take 4
-        const shuffled = [...availableForDiscover].sort(() => Math.random() - 0.5);
-        setDiscoverModpacks(shuffled.slice(0, 4));
-      }
-    } catch (error) {
-      console.error('Error loading homepage data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [modpackStates, catalog]);
 
   // Build a map of all available modpacks (server + local)
   const allModpacksMap = useMemo(() => {
     const map = new Map<string, Modpack>();
 
     // Add server modpacks
-    [...featuredModpacks, ...comingSoonModpacks, ...discoverModpacks].forEach(m => {
+    (catalog ?? []).forEach(m => {
       map.set(m.id, m);
     });
 
@@ -184,7 +156,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
     });
 
     return map;
-  }, [featuredModpacks, comingSoonModpacks, discoverModpacks, localModpacksMap]);
+  }, [catalog, localModpacksMap]);
 
   // Get recently played instances
   const recentInstances = useMemo(() => {

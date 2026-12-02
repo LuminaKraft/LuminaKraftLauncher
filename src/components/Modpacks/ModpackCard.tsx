@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo, memo } from 'react';
+import { RemoteImage } from '../Common/RemoteImage';
+import { useRemoteImage } from '../../hooks/useRemoteImage';
 import { useTranslation } from 'react-i18next';
 import { Download, Play, RefreshCw, Wrench, AlertTriangle, Loader2, Globe, Trash2, FolderOpen, StopCircle, Clock, Settings, Info } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
@@ -437,6 +439,8 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
       : ''
     }`;
 
+  const bannerSrc = useRemoteImage(modpack.backgroundImage);
+
   const cardStyle = useMemo(() => ({
     '--i': index,
     ...getAnimationStyle({})
@@ -470,7 +474,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
                 style={{
                   backgroundImage: modpack.backgroundImage.startsWith('linear-gradient')
                     ? modpack.backgroundImage
-                    : `url(${modpack.backgroundImage})`,
+                    : bannerSrc && `url("${bannerSrc}")`,
                   opacity: 0.35
                 }}
               />
@@ -485,24 +489,19 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
               <div className="text-5xl font-bold text-white opacity-20 relative z-10">
                 {modpack.logo}
               </div>
-            ) : modpack.logo ? (
-              // Show logo image for server modpacks
-              <img
+            ) : (
+              // Logo of server modpacks; the name's first letter until it loads or when there is none
+              <RemoteImage
                 src={modpack.logo}
                 alt={displayName}
-                loading="lazy"
                 decoding="async"
                 className={`relative z-10 max-w-full max-h-full object-contain transition-transform duration-75`}
-                onError={(e) => {
-                  const target = e.target as HTMLImageElement;
-                  target.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHZpZXdCb3g9IjAgMCA2NCA2NCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjMzc0MTUxIi8+CjxwYXRoIGQ9Ik0yNCAyNEg0MFY0MEgyNFYyNFoiIGZpbGw9IiM2Mzc1ODMiLz4KPC9zdmc+';
-                }}
+                fallback={
+                  <div className="text-5xl font-bold text-white opacity-20 relative z-10">
+                    {displayName.charAt(0).toUpperCase()}
+                  </div>
+                }
               />
-            ) : (
-              // Show first letter of modpack name when no logo
-              <div className="text-5xl font-bold text-white opacity-20 relative z-10">
-                {displayName.charAt(0).toUpperCase()}
-              </div>
             )}
           </div>
 

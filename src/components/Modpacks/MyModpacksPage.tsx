@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { RemoteImage } from '../Common/RemoteImage';
 import { useTranslation } from 'react-i18next';
 import { Download, FolderOpen, Loader } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
@@ -16,6 +17,7 @@ import { Modal } from '../Common/Modal';
 import { Button } from '../Common/Button';
 import { KnownErrorModal } from '../KnownErrorModal';
 import { matchImportError, type KnownError } from '../../utils/knownErrors';
+import { overlayCatalog } from '../../utils/catalogOverlay';
 import LauncherService from '../../services/launcherService';
 import { useStableCallback } from '../../hooks/useStableCallback';
 import type { Modpack } from '../../types/launcher';
@@ -49,7 +51,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   const { t } = useTranslation();
   const validationService = ModpackValidationService.getInstance();
   const launcherService = LauncherService.getInstance();
-  const { installModpackFromZip, modpackStates, refreshData } = useLauncher();
+  const { installModpackFromZip, modpackStates, modpacksData, refreshData } = useLauncher();
   const lastProcessedStateRef = useRef<string>('');
   const lastStatusesRef = useRef<Record<string, string>>({});
   const launcherDataDirRef = useRef<string | null>(null);
@@ -703,10 +705,16 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   // Note: No loading state shown for MyModpacksPage since local data loads instantly
   // Showing skeleton would cause an unpleasant flash
 
+  /** What is saved on disk for a modpack, brought up to date with the live catalog */
+  const catalogData = (id: string): Modpack | undefined => {
+    const local = modpackDataMap.get(id);
+    return local && overlayCatalog(local, modpacksData?.modpacks.find(m => m.id === id));
+  };
+
   // Modpack and state to show for an id: an installed instance, one being installed, or a placeholder
   const getDetailData = (detailId: string) => {
     let state = modpackStates[detailId];
-    const cachedData = modpackDataMap.get(detailId);
+    const cachedData = catalogData(detailId);
     const instance = instances.find(i => i.id === detailId);
 
     // Merge cached UI data (name, logo, backgroundImage) with instance technical data
@@ -860,7 +868,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
                     >
                       <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-raised font-bold text-fg-muted">
                         {rowModpack.logo && rowModpack.logo.length > 1
-                          ? <img src={rowModpack.logo} alt="" className="h-full w-full object-contain" />
+                          ? <RemoteImage src={rowModpack.logo} className="h-full w-full object-contain" fallback={rowModpack.name.charAt(0).toUpperCase()} />
                           : (rowModpack.name || '?').charAt(0).toUpperCase()}
                       </span>
                       <span className="min-w-0 flex-1">
@@ -1001,7 +1009,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
 
             {/* Installed modpacks */}
             {instances.map((instance, index) => {
-              const cachedData = modpackDataMap.get(instance.id);
+              const cachedData = catalogData(instance.id);
               const state = modpackStates[instance.id] || INSTALLED_STATE;
 
               let modpack: Modpack;
