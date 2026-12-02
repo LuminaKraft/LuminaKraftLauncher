@@ -10,8 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### ✨ **New Features**
 - Modpack changes (publishing, editing, new versions, images, "coming soon", deletions) now show up without restarting the launcher: your own right away, other people's within a few minutes while the launcher is visible.
 - Modpack images are kept on disk, so the ones you have already seen still show when the image server cannot be reached.
-- The launcher can fall back to a backup address when the modpack server cannot be reached. The backup server is not set up yet.
-
 ### 🔒 **Security**
 - A modpack id can no longer point outside the instances folder.
 - Unsafe file names coming from CurseForge are rejected.
