@@ -17,6 +17,10 @@ interface SettingsPageProps {
 
 const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
   const { t } = useTranslation();
+  const languageSelectId = React.useId();
+  const usernameInputId = React.useId();
+  const ramInputId = React.useId();
+  const downloadsSliderId = React.useId();
   const { userSettings, updateUserSettings, currentLanguage, changeLanguage, hasActiveOperations } = useLauncher();
 
   const [formData, setFormData] = useState(userSettings);
@@ -313,11 +317,12 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
 
             <div className="space-y-4">
               <div>
-                <label className="block text-fg-secondary text-sm font-medium mb-2">
+                <label htmlFor={languageSelectId} className="block text-fg-secondary text-sm font-medium mb-2">
                   {t('settings.selectLanguage')}
                 </label>
                 <div className="relative">
                   <select
+                    id={languageSelectId}
                     value={currentLanguage}
                     onChange={(e) => handleLanguageChange(e.target.value)}
                     disabled={hasActiveOperations}
@@ -400,10 +405,11 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
 
             <div className="space-y-4">
               <div>
-                <label className="block text-fg-secondary text-sm font-medium mb-2">
+                <label htmlFor={usernameInputId} className="block text-fg-secondary text-sm font-medium mb-2">
                   {t('settings.username')}
                 </label>
                 <input
+                  id={usernameInputId}
                   type="text"
                   value={formData.username}
                   onChange={(e) => handleInputChange('username', e.target.value)}
@@ -436,6 +442,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input
                       type="checkbox"
+                      aria-label={t('settings.tray.hideOnLaunch')}
                       checked={formData.hideToTrayOnLaunch === true}
                       onChange={(e) => handleInputChange('hideToTrayOnLaunch', e.target.checked)}
                       className="sr-only peer"
@@ -458,6 +465,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input
                       type="checkbox"
+                      aria-label={t('settings.discordPresence.title')}
                       checked={formData.discordRichPresence !== false}
                       onChange={(e) => handleInputChange('discordRichPresence', e.target.checked)}
                       className="sr-only peer"
@@ -501,7 +509,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
 
             <div className="space-y-6">
               <div>
-                <label className="block text-fg-secondary text-sm font-medium mb-2">
+                <label htmlFor={ramInputId} className="block text-fg-secondary text-sm font-medium mb-2">
                   {t('settings.ramAllocationLabel')}
                 </label>
 
@@ -509,6 +517,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center space-x-3">
                     <input
+                      id={ramInputId}
                       type="number"
                       min={MIN_RAM}
                       max={MAX_RAM}
@@ -546,6 +555,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                   </div>
                   <input
                     type="range"
+                    aria-label={t('settings.ramAllocationLabel')}
                     min={MIN_RAM}
                     max={MAX_RAM}
                     step={RAM_STEP}
@@ -606,7 +616,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
               <div>
                 <div className="flex justify-between items-start mb-2">
                   <div className="flex-1 pr-4">
-                    <label className="block text-fg-secondary text-sm font-medium">
+                    <label htmlFor={downloadsSliderId} className="block text-fg-secondary text-sm font-medium">
                       {t('settings.maxConcurrentDownloads')}
                     </label>
                     <p className="text-fg-secondary text-xs mt-1">
@@ -618,6 +628,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                   </div>
                 </div>
                 <input
+                  id={downloadsSliderId}
                   type="range"
                   min="1"
                   max="10"
@@ -658,6 +669,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input
                       type="checkbox"
+                      aria-label={t('settings.enableAnimations')}
                       checked={formData.enableAnimations !== false}
                       onChange={(e) => handleInputChange('enableAnimations', e.target.checked)}
                       className="sr-only peer"
@@ -680,6 +692,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input
                       type="checkbox"
+                      aria-label={t('settings.lowPowerMode')}
                       checked={formData.lowPowerMode === true}
                       onChange={(e) => handleInputChange('lowPowerMode', e.target.checked)}
                       className="sr-only peer"
