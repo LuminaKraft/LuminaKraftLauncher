@@ -20,14 +20,14 @@ export default defineConfig(async () => ({
         // (the object form throws "manualChunks is not a function").
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
-          if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom)[\\/]/.test(id)) {
+          if (/[\\/]node_modules[\\/](react|react-dom)[\\/]/.test(id)) {
             return "react-vendor";
           }
           if (id.includes("@supabase")) return "supabase";
           if (id.includes("@tauri-apps")) return "tauri";
           if (/i18next|react-i18next/.test(id)) return "i18n";
           if (id.includes("jszip")) return "jszip";
-          if (/lucide-react|react-icons/.test(id)) return "icons";
+          if (id.includes("lucide-react")) return "icons";
           return undefined;
         },
       },

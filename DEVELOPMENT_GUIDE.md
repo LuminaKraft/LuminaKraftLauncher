@@ -25,8 +25,7 @@ luminakraft-launcher/
 │   │   ├── supabaseClient.ts    # ⭐ Supabase client
 │   │   ├── authService.ts       # ⭐ Hybrid auth
 │   │   ├── launcherService.ts   # ⭐ Modpack management (read)
-│   │   ├── modpackManagementService.ts # ⭐ Management (write)
-│   │   └── curseforgeService.ts # ⭐ CurseForge proxy
+│   │   └── modpackManagementService.ts # ⭐ Management (write)
 │   ├── contexts/                # React contexts
 │   ├── types/                   # TypeScript types
 │   │   ├── launcher.ts          # Launcher types
