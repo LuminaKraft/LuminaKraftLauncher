@@ -213,6 +213,10 @@ pub struct InstanceMetadata {
     /// Java distribution for this instance: "global", "mojang" or "temurin" (missing = global)
     #[serde(rename = "javaDistribution", default, skip_serializing_if = "Option::is_none")]
     pub java_distribution: Option<String>,
+    /// Installed tier ("gama": "low" | "medium" | "high") of a modpack that ships a
+    /// `luminakraft-tiers.json`; missing = the modpack has no tiers. Not the JVM profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<String>,
 }
 
 #[tauri::command]
@@ -2030,6 +2034,19 @@ mod tests {
         assert_eq!(metadata.jvm_profile, None);
         let saved = serde_json::to_string(&metadata).unwrap();
         assert!(!saved.contains("jvmProfile"), "{}", saved);
+        // A modpack without tiers must keep producing the same instance.json
+        assert_eq!(metadata.tier, None);
+        assert!(!saved.contains("tier"), "{}", saved);
+    }
+
+    #[test]
+    fn instance_tier_round_trips() {
+        let mut metadata: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        metadata.tier = Some("low".into());
+        let saved = serde_json::to_value(&metadata).unwrap();
+        assert_eq!(saved["tier"], "low");
+        let back: super::InstanceMetadata = serde_json::from_value(saved).unwrap();
+        assert_eq!(back.tier.as_deref(), Some("low"));
     }
 
     #[test]

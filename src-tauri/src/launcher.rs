@@ -736,6 +736,7 @@ where
         custom_protected_paths: modpack.custom_protected_paths.clone(),
         jvm_profile: None,
         java_distribution: None,
+        tier: None,
     };
     if let Some(previous) = &previous_metadata {
         filesystem::carry_over_user_fields(previous, &mut metadata);

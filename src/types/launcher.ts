@@ -100,7 +100,10 @@ export interface InstanceMetadata {
   category?: string;
   jvmProfile?: JvmProfile;
   javaDistribution?: 'mojang' | 'temurin';
+  tier?: Tier; // Installed gama of a modpack that ships tiers (not the JVM profile)
 }
+
+export type Tier = 'low' | 'medium' | 'high';
 
 export interface MicrosoftAccount {
   xuid: string;
