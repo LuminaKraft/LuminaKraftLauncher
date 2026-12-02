@@ -77,9 +77,10 @@ export default function DroppedFilesPanel({ files, onFilesChange, scans, onScans
   }, [files, protectedMode, hasKey, scan]);
 
   const toggle = (node: TreeNode) => {
-    const leaves = leafIndexes(node);
-    const turnOn = checkState(node, files) !== 'all';
-    onFilesChange(files.map((f, i) => (leaves.includes(i) && !(turnOn && scans[f.path]?.status === 'blocked') ? { ...f, selected: turnOn } : f)));
+    // Blocked files can never be included, so they do not count when deciding the direction
+    const leaves = leafIndexes(node).filter((i) => scans[files[i].path]?.status !== 'blocked');
+    const turnOn = !leaves.every((i) => files[i].selected);
+    onFilesChange(files.map((f, i) => (leaves.includes(i) ? { ...f, selected: turnOn } : f)));
   };
 
   const saveKey = async () => {
