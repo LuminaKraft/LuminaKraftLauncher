@@ -421,7 +421,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                   </div>
                 )}
                 <div className="absolute inset-0 bg-black/50 opacity-0 hover:opacity-100 transition-opacity flex items-center justify-center">
-                  <span className="text-white text-xs font-medium">Cambiar</span>
+                  <span className="text-white text-xs font-medium">{t('common.change')}</span>
                 </div>
               </div>
 
@@ -438,7 +438,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                   <div className="w-full h-full bg-gradient-to-r from-purple-500 to-pink-600"></div>
                 )}
                 <div className="absolute inset-0 bg-black/50 opacity-0 hover:opacity-100 transition-opacity flex items-center justify-center">
-                  <span className="text-white text-xs font-medium">Cambiar</span>
+                  <span className="text-white text-xs font-medium">{t('common.change')}</span>
                 </div>
               </div>
 
@@ -523,7 +523,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                 <span className="flex items-center gap-2">
                   <Shield className="w-4 h-4" />
                   {t('profileOptions.stability.advancedMode')}
-                  {isCustomMode && <span className="text-lumina-400 text-[10px] uppercase font-bold px-1.5 py-0.5 bg-lumina-500/10 rounded ml-2">Custom</span>}
+                  {isCustomMode && <span className="text-lumina-400 text-[10px] uppercase font-bold px-1.5 py-0.5 bg-lumina-500/10 rounded ml-2">{t('common.custom')}</span>}
                 </span>
                 {showAdvancedProtection ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               </button>
@@ -562,7 +562,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                       </tr>
                       {metadata?.custom_protected_paths && metadata.custom_protected_paths.length > 0 && (
                         <tr>
-                          <td className="py-2.5 text-white">Custom Paths</td>
+                          <td className="py-2.5 text-white">{t('common.customPaths')}</td>
                           <td className="py-2.5 text-right">
                             <div className="flex flex-wrap gap-1 justify-end">
                               {metadata.custom_protected_paths.map((p, i) => (

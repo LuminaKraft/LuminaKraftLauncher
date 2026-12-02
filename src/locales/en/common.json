@@ -739,6 +739,12 @@
     "loadFailed": "Could not read storage usage"
   },
   "common": {
+    "change": "Change",
+    "custom": "Custom",
+    "customPaths": "Custom paths",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "pageNumber": "Page {{page}}",
     "retry": "Retry",
     "showDetails": "Show details",
     "hideDetails": "Hide details",
@@ -1316,6 +1322,14 @@
     }
   },
   "toast": {
+    "loadModpackFailed": "Failed to load modpack data",
+    "visibilityFailed": "Failed to update visibility",
+    "comingSoonFailed": "Failed to update Coming Soon status",
+    "deleteModpackFailed": "Failed to delete modpack",
+    "openLinkFailed": "Failed to open download link",
+    "zipOverridesFailed": "Could not create updated ZIP with overrides, using original file",
+    "modpackNameExists": "A modpack with this name already exists. Please choose a different name.",
+    "modpackNameTaken": "This modpack name is already taken.",
     "login": "Logged in with Microsoft",
     "offlineMode": "Switched to Offline Mode",
     "usernameUpdated": "Username updated",

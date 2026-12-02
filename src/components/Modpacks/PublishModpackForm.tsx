@@ -540,7 +540,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
       return updatedFile;
     } catch (error) {
       console.error('[ZIP] Failed to create updated ZIP, using original:', error);
-      toast.error('Could not create updated ZIP with overrides, using original file');
+      toast.error(t('toast.zipOverridesFailed'));
       return zipFile!;
     }
   };
@@ -799,9 +799,9 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
       // Handle specific error types
       if (error instanceof Error) {
         if (error.message.includes('modpacks_slug_key')) {
-          toast.error('A modpack with this name already exists. Please choose a different name.');
+          toast.error(t('toast.modpackNameExists'));
         } else if (error.message.includes('duplicate key')) {
-          toast.error('This modpack name is already taken.');
+          toast.error(t('toast.modpackNameTaken'));
         } else {
           toast.error(t('publishModpack.messages.createError', { error: error.message }));
         }
@@ -1364,7 +1364,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                           </tr>
 
                           <tr>
-                            <td className="py-2.5 font-medium text-gray-700 dark:text-gray-300">Custom Paths</td>
+                            <td className="py-2.5 font-medium text-gray-700 dark:text-gray-300">{t('common.customPaths')}</td>
                             <td className="py-2.5 text-right">
                               <div className="flex flex-col items-end gap-1.5">
                                 {(formData.customProtectedPaths?.length ?? 0) > 0 && (

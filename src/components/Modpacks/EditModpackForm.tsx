@@ -241,7 +241,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
 
     } catch (error) {
       console.error('Error loading modpack:', error);
-      toast.error('Failed to load modpack data');
+      toast.error(t('toast.loadModpackFailed'));
       onNavigate?.('my-modpacks');
     } finally {
       setLoading(false);
@@ -655,7 +655,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
       await service.updateModpack(modpackId, { isActive: newStatus });
       setFormData(prev => prev ? ({ ...prev, isActive: newStatus }) : null);
     } catch {
-      toast.error('Failed to update visibility');
+      toast.error(t('toast.visibilityFailed'));
     } finally {
       setIsUpdating(false);
     }
@@ -669,7 +669,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
       await service.updateModpack(modpackId, { isComingSoon: newStatus });
       setFormData(prev => prev ? ({ ...prev, isComingSoon: newStatus }) : null);
     } catch {
-      toast.error('Failed to update Coming Soon status');
+      toast.error(t('toast.comingSoonFailed'));
     } finally {
       setIsUpdating(false);
     }
@@ -687,7 +687,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
         throw new Error(result.error);
       }
     } catch {
-      toast.error('Failed to delete modpack', { id: toastId });
+      toast.error(t('toast.deleteModpackFailed'), { id: toastId });
       setIsUpdating(false);
     }
   };
@@ -1168,7 +1168,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                                   await invoke('open_url', { url: v.file_url });
                                 } catch (error) {
                                   console.error('Failed to open URL:', error);
-                                  toast.error('Failed to open download link');
+                                  toast.error(t('toast.openLinkFailed'));
                                 }
                               }}
                               className="text-blue-600 hover:text-blue-700 text-sm font-medium hover:underline"
@@ -1498,7 +1498,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                                 </td>
                               </tr>
                               <tr>
-                                <td className="py-2.5 font-medium text-gray-700 dark:text-gray-300">Custom Paths</td>
+                                <td className="py-2.5 font-medium text-gray-700 dark:text-gray-300">{t('common.customPaths')}</td>
                                 <td className="py-2.5 text-right">
                                   <div className="flex flex-col items-end gap-1.5">
                                     {(formData.customProtectedPaths?.length ?? 0) > 0 && (

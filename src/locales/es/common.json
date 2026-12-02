@@ -740,6 +740,12 @@
     "launchSuccess": "Lanzamiento exitoso"
   },
   "common": {
+    "change": "Cambiar",
+    "custom": "Personalizado",
+    "customPaths": "Rutas personalizadas",
+    "previousPage": "Página anterior",
+    "nextPage": "Página siguiente",
+    "pageNumber": "Página {{page}}",
     "retry": "Reintentar",
     "showDetails": "Ver detalles",
     "hideDetails": "Ocultar detalles",
@@ -1327,6 +1333,14 @@
     }
   },
   "toast": {
+    "loadModpackFailed": "No se pudieron cargar los datos del modpack",
+    "visibilityFailed": "No se pudo cambiar la visibilidad",
+    "comingSoonFailed": "No se pudo cambiar el estado Próximamente",
+    "deleteModpackFailed": "No se pudo eliminar el modpack",
+    "openLinkFailed": "No se pudo abrir el enlace de descarga",
+    "zipOverridesFailed": "No se pudo crear el ZIP actualizado con los overrides, se usará el archivo original",
+    "modpackNameExists": "Ya existe un modpack con este nombre. Elige otro nombre.",
+    "modpackNameTaken": "Este nombre de modpack ya está en uso.",
     "login": "Sesión iniciada con Microsoft",
     "offlineMode": "Cambió a modo sin conexión",
     "usernameUpdated": "Nombre de usuario actualizado",

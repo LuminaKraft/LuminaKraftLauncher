@@ -136,7 +136,7 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
                 disabled={currentCarouselIndex === 0}
                 className={`w-10 h-10 bg-dark-700 hover:bg-lumina-600 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg flex items-center justify-center transition-colors duration-150 ${getAnimationClass('', 'hover:scale-105')}`}
                 style={getAnimationStyle({})}
-                title="Página anterior"
+                title={t('common.previousPage')}
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
@@ -152,7 +152,7 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
                         : 'bg-dark-600 hover:bg-dark-500 hover:scale-110'
                       } ${getAnimationClass('', '')}`}
                     style={getAnimationStyle({})}
-                    title={`Página ${i + 1}`}
+                    title={t('common.pageNumber', { page: i + 1 })}
                   />
                 ))}
               </div>
@@ -162,7 +162,7 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
                 disabled={currentCarouselIndex === totalPages - 1}
                 className={`w-10 h-10 bg-dark-700 hover:bg-lumina-600 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg flex items-center justify-center transition-colors duration-150 ${getAnimationClass('', 'hover:scale-105')}`}
                 style={getAnimationStyle({})}
-                title="Página siguiente"
+                title={t('common.nextPage')}
               >
                 <ChevronRight className="w-5 h-5" />
               </button>
