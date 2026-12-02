@@ -97,6 +97,9 @@ export interface InstanceMetadata {
   allowCustomMods?: boolean;
   allowCustomResourcepacks?: boolean;
   customProtectedPaths?: string[];
+  category?: string;
+  jvmProfile?: JvmProfile;
+  javaDistribution?: 'mojang' | 'temurin';
 }
 
 export interface MicrosoftAccount {

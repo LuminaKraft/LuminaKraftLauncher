@@ -48,3 +48,24 @@ function splitVersion(version: string): [number[], string] {
   const pre = dash === -1 ? '' : clean.slice(dash + 1);
   return [base.split('.').map(n => Number(n) || 0), pre];
 }
+
+/**
+ * Picks the newest row by version number, not by upload time: an older release
+ * published later (a hotfix branch, a re-upload) must not become "the latest".
+ * Ties and rows with an unreadable version fall back to `created_at`.
+ */
+export function pickLatestVersionRow<T extends { version?: string | null; created_at?: string | null }>(
+  rows: readonly T[] | null | undefined,
+): T | null {
+  if (!rows || rows.length === 0) return null;
+  const byDate = (a: T, b: T) => (b.created_at || '').localeCompare(a.created_at || '');
+  return [...rows].sort((a, b) => {
+    const hasA = !!a.version && /\d/.test(a.version);
+    const hasB = !!b.version && /\d/.test(b.version);
+    if (hasA && hasB) {
+      const diff = compareVersions(b.version as string, a.version as string);
+      if (diff !== 0) return diff;
+    }
+    return byDate(a, b);
+  })[0];
+}

@@ -21,6 +21,7 @@ import toast from 'react-hot-toast';
 import { automaticRamMb, ramExceedsSystem } from '../utils/ram';
 import { concurrencySetting, MAX_CONCURRENT_DOWNLOADS, MAX_CONCURRENT_WRITES } from '../utils/concurrency';
 import { importedModpackId, importedModpackName, readModpackManifest } from '../utils/importedModpack';
+import { pickLatestVersionRow } from '../utils/version';
 
 /**
  * Cache TTL constants in milliseconds
@@ -536,7 +537,7 @@ class LauncherService {
         `)
         .eq('id', modpackId)
         .order('created_at', { foreignTable: 'modpack_versions', ascending: false })
-        .limit(1, { foreignTable: 'modpack_versions' })
+        .limit(12, { foreignTable: 'modpack_versions' })
         .single() as { data: any; error: any };
 
       if (modpackError || !modpackData) {
@@ -546,7 +547,8 @@ class LauncherService {
       }
 
       // Extract latest version info
-      const latestVersion = modpackData.modpack_versions?.[0] || null;
+      // Newest by version number, not by upload time (see pickLatestVersionRow)
+      const latestVersion = pickLatestVersionRow<any>(modpackData.modpack_versions);
 
       // Fetch related data in parallel
       const [featuresResult, imagesResult, collaboratorsResult, statsResult] = await Promise.all([

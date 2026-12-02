@@ -20,6 +20,7 @@ import { ModpackValidationDialog } from './ModpackValidationDialog';
 import JSZip from 'jszip';
 import { classifyProtectedPath, normalizeProtectedPath } from '../../utils/protectedPaths';
 import { openExternal } from '../../utils/openExternal';
+import { compareVersions } from '../../utils/version';
 
 interface Feature {
   id?: string;
@@ -59,32 +60,6 @@ interface EditModpackFormProps {
   modpackId: string;
   onNavigate?: (_section: string) => void;
 }
-
-// Helper for semantic version comparison
-// Returns: 1 if v1 > v2, -1 if v1 < v2, 0 if equal
-const compareVersions = (v1: string, v2: string): number => {
-  const cleanV1 = v1.replace(/^[vV]/, '').split('-')[0]; // Remove 'v' prefix and prerelease tags for basic comparison
-  const cleanV2 = v2.replace(/^[vV]/, '').split('-')[0];
-
-  const parts1 = cleanV1.split('.').map(Number);
-  const parts2 = cleanV2.split('.').map(Number);
-
-  const maxLength = Math.max(parts1.length, parts2.length);
-
-  for (let i = 0; i < maxLength; i++) {
-    const p1 = parts1[i] || 0;
-    const p2 = parts2[i] || 0;
-
-    if (p1 > p2) return 1;
-    if (p1 < p2) return -1;
-  }
-
-  // If base versions are equal, compare original strings to handle prerelease tags simply
-  // detailed prerelease semver is hard without a library, but this catches basic "1.0.0" vs "1.0.0"
-  if (v1 === v2) return 0;
-
-  return v1.localeCompare(v2);
-};
 
 export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps) {
   const { t } = useTranslation();
