@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.11-beta.7] - 2026-12-02
 
+### ✨ **New Features**
+- Modpack changes (publishing, editing, new versions, images, "coming soon", deletions) now show up without restarting the launcher: your own right away, other people's within a few minutes while the launcher is visible.
+- Modpack images are kept on disk, so the ones you have already seen still show when the image server cannot be reached.
+- The launcher can fall back to a backup address when the modpack server cannot be reached. The backup server is not set up yet.
+
 ### 🔒 **Security**
 - A modpack id can no longer point outside the instances folder.
 - Unsafe file names coming from CurseForge are rejected.
@@ -25,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Importing a modpack with manually added mods works on Windows instead of silently importing it without them.
 - The ZIP progress listener is released when creating the ZIP fails or is cancelled.
 - A deleted modpack now disappears from My Modpacks right away.
+- An image that fails to load is tried again and shows the modpack's initial meanwhile, instead of a broken grey box.
+- Home, an open modpack, My Modpacks and your published modpacks no longer keep showing old data.
+- Installed modpacks follow the images and texts their author changed.
+- Going offline right after a refresh no longer empties the catalog.
 - Importing a modpack that does not say which modloader it needs now shows a clear message instead of failing with a download error.
 
 ### ⚡ **Performance**
