@@ -82,6 +82,14 @@
     "viewAll": "View All"
   },
   "modpacks": {
+    "filters": {
+      "title": "Filters",
+      "category": "Category",
+      "loader": "Loader",
+      "minecraft": "Minecraft",
+      "allVersions": "All versions",
+      "clear": "Clear filters"
+    },
     "installSuccess": "{{name}} installed",
     "updateSuccess": "{{name}} updated",
     "title": "Modpacks",

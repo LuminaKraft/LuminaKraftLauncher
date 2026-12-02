@@ -4,6 +4,7 @@ import { Search, RefreshCw } from 'lucide-react';
 import { useLauncher } from '../../contexts/LauncherContext';
 import { useAnimation } from '../../contexts/AnimationContext';
 import ModpackCard from './ModpackCard';
+import { ExploreFilters, EMPTY_EXPLORE_FILTERS, modpackMatchesFilters, type ExploreFilterState } from './ExploreFilters';
 import { Button } from '../Common/Button';
 import { IconButton } from '../Common/IconButton';
 import { ErrorMessage } from '../Common/ErrorMessage';
@@ -51,6 +52,7 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
   const [selectedModpackDetails, setSelectedModpackDetails] = useState<Modpack | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [filters, setFilters] = useState<ExploreFilterState>(EMPTY_EXPLORE_FILTERS);
   // The list unmounts while a modpack is open: remember where the user was so Back lands there
   const listScrollRef = useRef<HTMLDivElement>(null);
   const savedListScroll = useRef(0);
@@ -82,7 +84,7 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
   );
 
   const filteredModpacks = modpacksData?.modpacks.filter(modpack =>
-    modpack.name.toLowerCase().includes(searchTerm.toLowerCase())
+    modpack.name.toLowerCase().includes(searchTerm.toLowerCase()) && modpackMatchesFilters(modpack, filters)
   ) || [];
 
   useLayoutEffect(() => {
@@ -299,8 +301,12 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
               </div>
             ))}
           </div>
-        ) : filteredModpacks.length === 0 ? (
-          <div className="h-full flex items-center justify-center">
+        ) : (
+          <div className="p-6 xl:flex xl:items-start xl:gap-8">
+            <ExploreFilters modpacks={modpacksData?.modpacks ?? []} filters={filters} onChange={setFilters} />
+            <div className="min-w-0 flex-1">
+        {filteredModpacks.length === 0 ? (
+          <div className="flex items-center justify-center py-16">
             <div className="empty-state">
               <div className="w-16 h-16 bg-surface-raised rounded-lg flex items-center justify-center mx-auto mb-4">
                 <Search className="w-8 h-8 text-fg-muted" aria-hidden="true" />
@@ -314,15 +320,15 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
                   : t('modpacks.checkConnection')
                 }
               </p>
-              {searchTerm && (
-                <Button type="button" className="mt-4" onClick={() => setSearchTerm('')}>
+              {(searchTerm || filters !== EMPTY_EXPLORE_FILTERS) && (
+                <Button type="button" className="mt-4" onClick={() => { setSearchTerm(''); setFilters(EMPTY_EXPLORE_FILTERS); }}>
                   {t('modpacks.clearSearch')}
                 </Button>
               )}
             </div>
           </div>
         ) : (
-          <div className="p-6 space-y-8">
+          <div className="space-y-8">
             {/* Helper function to render a category section */}
             {(['official', 'partner', 'community'] as const).map((category) => {
               const categoryModpacks = filteredModpacks.filter(m => {
@@ -371,6 +377,9 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
                 </div>
               );
             })}
+          </div>
+        )}
+            </div>
           </div>
         )}
       </div>
