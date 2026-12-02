@@ -445,12 +445,13 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
 
     setIsDownloadingZip(true);
     setDownloadProgress(0);
+    let unlisten: (() => void) | undefined;
 
     try {
       const originalZipBuffer = await zipFile.arrayBuffer();
       const originalZipBytes = Array.from(new Uint8Array(originalZipBuffer));
 
-      const unlisten = await listen<{ current: number, total: number, stage: string, message: string }>('zip-progress', (event) => {
+      unlisten = await listen<{ current: number, total: number, stage: string, message: string }>('zip-progress', (event) => {
         const { current, total } = event.payload;
         const percentage = Math.round((current / total) * 100);
         setDownloadProgress(percentage);
@@ -489,12 +490,12 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
         outputZipPath: outputZipPath
       });
 
-      unlisten();
       setDownloadProgress(100);
     } catch (error) {
       console.error('Error creating modpack with overrides:', error);
       toast.error(t('publishModpack.messages.uploadError', { error: String(error) }));
     } finally {
+      unlisten?.();
       setIsDownloadingZip(false);
       setTimeout(() => setDownloadProgress(0), 500);
     }
