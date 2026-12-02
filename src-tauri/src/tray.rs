@@ -55,12 +55,12 @@ pub async fn hide_to_tray_for_game(app: AppHandle, modpack_id: String, show_labe
     tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
     tray.set_visible(true).map_err(|e| e.to_string())?;
 
-    HIDDEN_FOR.lock().unwrap().get_or_insert_with(HashSet::new).insert(modpack_id.clone());
+    crate::utils::lock_or_recover(&HIDDEN_FOR).get_or_insert_with(HashSet::new).insert(modpack_id.clone());
     // The game may already have exited (Java rejected its arguments in a fraction of a
     // second) before this command arrived: then on_game_exited has run and nothing would
     // bring the window back. Checked after registering, so an exit from now on is seen.
     if !crate::minecraft::is_game_running(&modpack_id) {
-        if let Some(set) = HIDDEN_FOR.lock().unwrap().as_mut() {
+        if let Some(set) = crate::utils::lock_or_recover(&HIDDEN_FOR).as_mut() {
             set.remove(&modpack_id);
         }
         return Ok(());
@@ -76,7 +76,7 @@ pub async fn hide_to_tray_for_game(app: AppHandle, modpack_id: String, show_labe
 /// (so a crash dialog is seen) once no hidden-for game is still running.
 pub fn on_game_exited<R: Runtime>(app: &AppHandle<R>, modpack_id: &str) {
     let now_empty = {
-        let mut guard = HIDDEN_FOR.lock().unwrap();
+        let mut guard = crate::utils::lock_or_recover(&HIDDEN_FOR);
         let Some(set) = guard.as_mut() else { return };
         if !set.remove(modpack_id) {
             return;

@@ -6,6 +6,13 @@ pub mod test_server;
 
 pub use cleanup::{cleanup_temp_file};
 
+/// Locks a mutex even when an earlier panic poisoned it. For small state that stays valid
+/// after a panic (a set of ids, a channel sender) a poisoned lock must not turn into a second
+/// panic that takes down whatever needed the state, like bringing the window back.
+pub fn lock_or_recover<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Runs blocking work (reading or hashing files) on tokio's blocking pool, so a big file
 /// doesn't stall the async tasks that share the runtime thread. `None` if the task panicked.
 pub async fn blocking<T, F>(work: F) -> Option<T>
@@ -37,4 +44,24 @@ pub async fn ticks_during<F: std::future::Future>(work: F) -> (F::Output, u32) {
     let out = work.await;
     ticker.abort();
     (out, ticks.load(Ordering::Relaxed))
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::lock_or_recover;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn lock_or_recover_survives_a_poisoned_mutex() {
+        let m = Arc::new(Mutex::new(vec![1]));
+        let m2 = m.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = m2.lock().unwrap();
+            panic!("poison the lock");
+        })
+        .join();
+        assert!(m.lock().is_err(), "the mutex should be poisoned");
+        lock_or_recover(&m).push(2);
+        assert_eq!(*lock_or_recover(&m), vec![1, 2]);
+    }
 }

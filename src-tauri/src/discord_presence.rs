@@ -116,7 +116,7 @@ fn build_activity(p: &Presence) -> Activity<'_> {
 
 fn send(msg: Msg) {
     if let Some(tx) = sender() {
-        let _ = tx.lock().unwrap().send(msg);
+        let _ = crate::utils::lock_or_recover(tx).send(msg);
     }
 }
 
