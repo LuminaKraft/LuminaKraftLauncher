@@ -43,6 +43,8 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
   const { t } = useTranslation();
   const { userSettings, repairModpack, reinstallModpack } = useLauncher();
   const logoInputRef = useRef<HTMLInputElement>(null);
+  const nameInputId = React.useId();
+  const imagesLabelId = React.useId();
   const bannerInputRef = useRef<HTMLInputElement>(null);
   const appDataDirRef = useRef<string | null>(null);
 
@@ -381,12 +383,13 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
         {/* Name Section - Only for local modpacks */}
         {isLocalModpack && (
           <div className="mb-6">
-            <label className="block text-dark-300 text-sm font-medium mb-2">
+            <label htmlFor={nameInputId} className="block text-dark-300 text-sm font-medium mb-2">
               {t('profileOptions.name')} {!editingName && <span className="text-xs text-lumina-400">(Click para editar)</span>}
             </label>
             {editingName ? (
               <div className="flex gap-2">
                 <input
+                  id={nameInputId}
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
@@ -414,14 +417,18 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
         {/* Image Settings for Local Modpacks */}
         {isLocalModpack && (
           <div className="mb-6">
-            <label className="block text-dark-300 text-sm font-medium mb-3">
+            <span id={imagesLabelId} className="block text-dark-300 text-sm font-medium mb-3">
               {t('profileOptions.images')}
-            </label>
-            <div className="flex items-center gap-4">
+            </span>
+            <div role="group" aria-labelledby={imagesLabelId} className="flex items-center gap-4">
               {/* Logo */}
               <div
                 className="relative w-16 h-16 rounded-lg bg-dark-700 flex-shrink-0 cursor-pointer overflow-hidden hover-group"
+                role="button"
+                tabIndex={0}
+                aria-label={t('common.altLogo')}
                 onClick={() => logoInputRef.current?.click()}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); logoInputRef.current?.click(); } }}
               >
                 {logoPreviewUrl ? (
                   <img src={logoPreviewUrl} alt={t('common.altLogoPreview')} className="w-full h-full object-cover" />
@@ -440,7 +447,11 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
               {/* Banner */}
               <div
                 className="relative flex-1 h-16 rounded-lg bg-dark-700 cursor-pointer overflow-hidden hover-group"
+                role="button"
+                tabIndex={0}
+                aria-label={t('common.altBanner')}
                 onClick={() => bannerInputRef.current?.click()}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); bannerInputRef.current?.click(); } }}
               >
                 {bannerPreviewUrl ? (
                   <img src={bannerPreviewUrl} alt={t('common.altBannerPreview')} className="w-full h-full object-cover" />
@@ -693,6 +704,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                       <div className="flex items-center space-x-2">
                         <input
                           type="number"
+                          aria-label={t('profileOptions.memory')}
                           min={MIN_RAM}
                           max={maxAllocatableRam}
                           value={customRamValue}
@@ -729,6 +741,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
 
                     <input
                       type="range"
+                      aria-label={t('profileOptions.memory')}
                       min={MIN_RAM}
                       max={maxAllocatableRam}
                       step="64"
