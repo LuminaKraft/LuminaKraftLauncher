@@ -26,6 +26,9 @@ export class ModpackManagementService {
   private _microsoftAccount: MicrosoftAccount | null = null;
   // In-memory cache for permission and modpack data
   private cache: Map<string, MgmtCacheEntry<unknown>> = new Map();
+  // Bumped whenever the cached list is dropped, so a fetch that was already in
+  // flight does not write its (now old) answer back into the cache
+  private listGeneration = 0;
 
   private constructor() {
     // Globally listen to auth state changes to ensure caches don't persist across sessions
@@ -79,6 +82,7 @@ export class ModpackManagementService {
    * Clear all modpack management caches (call after mutations)
    */
   public clearCache(): void {
+    this.listGeneration++;
     this.cache.clear();
   }
 
@@ -88,6 +92,7 @@ export class ModpackManagementService {
    * old state right after saving. Permissions are untouched on purpose.
    */
   public invalidateUserModpacks(): void {
+    this.listGeneration++;
     this.cache.delete('user_modpacks');
   }
 
@@ -898,6 +903,11 @@ export class ModpackManagementService {
       return cached;
     }
 
+    const generation = this.listGeneration;
+    const cacheIfCurrent = (rows: any[]) => {
+      if (generation === this.listGeneration) this.setCache(cacheKey, rows, MODPACK_MGMT_CACHE_TTL.USER_MODPACKS);
+    };
+
     try {
       const { data: { user } } = await supabase.auth.getUser();
 
@@ -926,7 +936,7 @@ export class ModpackManagementService {
         }
 
         const result = data || [];
-        this.setCache(cacheKey, result, MODPACK_MGMT_CACHE_TTL.USER_MODPACKS);
+        cacheIfCurrent(result);
         return result;
       }
 
@@ -954,7 +964,7 @@ export class ModpackManagementService {
       }
 
       const result = data || [];
-      this.setCache(cacheKey, result, MODPACK_MGMT_CACHE_TTL.USER_MODPACKS);
+      cacheIfCurrent(result);
       return result;
     } catch (error) {
       console.error('Error getting user modpacks:', error);

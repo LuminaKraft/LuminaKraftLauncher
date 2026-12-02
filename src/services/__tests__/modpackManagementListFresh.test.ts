@@ -119,4 +119,20 @@ describe('the "my modpacks" list is not left stale after a change', () => {
 
     expect(await service.getUserModpacks()).toEqual(OLD); // still cached, no refetch
   });
+
+  it('does not cache an answer that was already in flight when the list was invalidated', async () => {
+    let release!: (_v: unknown) => void;
+    const slowList = new Promise((r) => { release = r; });
+    answer('users', { data: { role: 'user', partner_id: null }, error: null });
+    answer('modpacks', slowList);
+    const inFlight = service.getUserModpacks(); // starts fetching the old state
+    await vi.waitFor(() => expect(fromMock.mock.calls.filter(([t]) => t === 'modpacks')).toHaveLength(1));
+
+    service.invalidateUserModpacks(); // an edit lands meanwhile
+    release({ data: OLD, error: null });
+    expect(await inFlight).toEqual(OLD); // its own caller still gets what it asked for
+
+    listAnswer(NEW);
+    expect(await service.getUserModpacks()).toEqual(NEW); // but the stale answer was not kept
+  });
 });
