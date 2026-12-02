@@ -197,7 +197,6 @@ Si las actualizaciones automáticas funcionan en macOS/Linux pero fallan en Wind
 
 ## 📚 Documentación Relacionada
 
-- [Configuración de Actualizaciones Automáticas](AUTO_UPDATE_SETUP.md)
 - [Guía de Contribución](../CONTRIBUTING.md)
 - [Changelog](../CHANGELOG.md)
 

@@ -181,6 +181,8 @@ dist/
 # Notas internas de trabajo: no se publican (seguridad, planes, revisiones, SQL de produccion).
 # Siguen en el disco de cada persona, pero git las ignora.
 docs/seguridad-ataques.md
+docs/AUTO_UPDATE_SETUP.md
+docs/SIGNPATH.md
 docs/sql/
 docs/revision-*.md
 docs/fallos-*.md

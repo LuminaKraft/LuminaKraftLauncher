@@ -5,9 +5,6 @@
 *   **Implementa:** un agente (Claude) o una persona del equipo.
 *   **Estado:** Aprobado (versión 1, tras la revisión 1)
 *   **Fecha:** 2026-12-01
-*   **Punto de partida:** [revisión previa](./revision-visual-fase1.md) (lo que
-    se vio al recorrer la app) y el [encargo original](../prompt-diseno-visual.md).
-*   **Revisión:** [informes de la revisión 1](./revision-1/goldfish_review_report.md).
 
 --------------------------------------------------------------------------------
 
