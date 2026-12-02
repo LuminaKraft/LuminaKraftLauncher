@@ -78,6 +78,8 @@
     "viewAll": "Ver todo"
   },
   "modpacks": {
+    "installSuccess": "{{name}} instalado",
+    "updateSuccess": "{{name}} actualizado",
     "title": "Modpacks",
     "searchPlaceholder": "Buscar modpacks...",
     "noResults": "No se encontraron modpacks",

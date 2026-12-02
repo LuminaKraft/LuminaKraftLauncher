@@ -1074,6 +1074,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
                 setFailedMods(failedModsResult);
                 setFailedModsModpackId(modpackId);
                 setShowFailedModsDialog(true);
+              } else {
+                toast.success(t('modpacks.installSuccess', { name: modpack?.name || modpackId }));
               }
               // Update state after completion
               const newStatus = await launcherService.getModpackStatus(modpackId);
@@ -1147,6 +1149,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
               setFailedMods(updateFailedModsResult);
               setFailedModsModpackId(modpackId);
                 setShowFailedModsDialog(true);
+            } else {
+              toast.success(t('modpacks.updateSuccess', { name: modpack?.name || modpackId }));
             }
           } catch (error: any) {
             console.error('Update failed:', error);
