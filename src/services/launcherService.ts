@@ -20,7 +20,7 @@ import { IntegrityError } from './IntegrityError';
 import toast from 'react-hot-toast';
 import { automaticRamMb, ramExceedsSystem } from '../utils/ram';
 import { concurrencySetting, MAX_CONCURRENT_DOWNLOADS, MAX_CONCURRENT_WRITES } from '../utils/concurrency';
-import { importedModpackId, importedModpackName, readModpackManifest } from '../utils/importedModpack';
+import { importedModloader, importedModpackId, importedModpackName, readModpackManifest } from '../utils/importedModpack';
 import { pickLatestVersionRow } from '../utils/version';
 
 /**
@@ -1794,37 +1794,12 @@ class LauncherService {
         throw new Error(`IMPORT_FILE_MISMATCH: the file is "${modpackName}", not ${options.expectedId}`);
       }
 
-      // Parse modloader info based on manifest type
-      let minecraftVersion = '1.20.1';
-      let modloader = 'forge';
-      let modloaderVersion = '47.0.0';
-
-      if (isModrinth) {
-        // Modrinth stores modloader in dependencies map
-        const deps = manifest.dependencies || {};
-        minecraftVersion = deps['minecraft'] || '1.20.1';
-
-        if (deps['forge']) {
-          modloader = 'forge';
-          modloaderVersion = deps['forge'];
-        } else if (deps['neoforge']) {
-          modloader = 'neoforge';
-          modloaderVersion = deps['neoforge'];
-        } else if (deps['fabric-loader']) {
-          modloader = 'fabric';
-          modloaderVersion = deps['fabric-loader'];
-        } else if (deps['quilt-loader']) {
-          modloader = 'quilt';
-          modloaderVersion = deps['quilt-loader'];
-        }
-      } else {
-        // CurseForge format
-        minecraftVersion = manifest.minecraft?.version || '1.20.1';
-        const modLoaderEntry = manifest.minecraft?.modLoaders?.[0]?.id || 'forge-47.0.0';
-        const parts = modLoaderEntry.split('-');
-        modloader = parts[0] || 'forge';
-        modloaderVersion = parts.slice(1).join('-') || '47.0.0';
+      const modloaderInfo = importedModloader(manifest, isModrinth);
+      if (!modloaderInfo) {
+        throw new Error(`IMPORT_NO_MODLOADER: "${modpackName}" does not say which modloader it needs`);
       }
+      const { loader: modloader, version: modloaderVersion } = modloaderInfo;
+      const minecraftVersion = (isModrinth ? manifest.dependencies?.minecraft : manifest.minecraft?.version) || '1.20.1';
 
       const tempModpack = {
         id: safeName,

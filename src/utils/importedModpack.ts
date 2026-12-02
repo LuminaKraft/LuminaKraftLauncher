@@ -18,6 +18,25 @@ export function importedModpackName(manifestName: unknown, filePath: string): st
 }
 
 /**
+ * Modloader a manifest asks for, or null when it names none (or no version of it).
+ * Never guess one: a made-up version only fails later, as a download error.
+ */
+export function importedModloader(manifest: any, isModrinth: boolean): { loader: string; version: string } | null {
+  if (isModrinth) {
+    const dependencies = manifest.dependencies || {};
+    const known = [['forge', 'forge'], ['neoforge', 'neoforge'], ['fabric-loader', 'fabric'], ['quilt-loader', 'quilt']];
+    const found = known.find(([key]) => dependencies[key]);
+    return found ? { loader: found[1], version: dependencies[found[0]] } : null;
+  }
+
+  const loaders: Array<{ id?: string; primary?: boolean }> = manifest.minecraft?.modLoaders || [];
+  // CurseForge ids look like "forge-47.4.2"
+  const [loader, ...rest] = ((loaders.find((entry) => entry.primary) ?? loaders[0])?.id || '').split('-');
+  const version = rest.join('-');
+  return loader && version ? { loader, version } : null;
+}
+
+/**
  * Actions that only need the instance on disk, not the catalog entry. A modpack
  * imported from a file is never in the catalog, so only these work for it.
  * Repair reads Minecraft/loader versions from the instance metadata; Reinstall asks
