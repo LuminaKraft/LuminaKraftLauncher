@@ -39,22 +39,44 @@ export async function hasVirusTotalKey(): Promise<boolean> {
 export const saveVirusTotalKey = (key: string) => invoke('secure_store_set', { key: VT_KEY_NAME, value: key.trim() });
 export const clearVirusTotalKey = () => invoke('secure_store_delete', { key: VT_KEY_NAME });
 
-export async function scanFile(file: File, onScanning?: () => void): Promise<ScanOutcome> {
+// The free key allows 4 requests per minute: when VirusTotal says "too many", wait for the
+// window to reset and try again instead of failing the file (the user would have to retry by hand)
+const RATE_LIMIT_WAIT_MS = 65_000;
+const RATE_LIMIT_RETRIES = 3;
+
+async function withRateLimitRetry<T>(call: () => Promise<T>, cancelled?: () => boolean): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call();
+    } catch (e) {
+      if (toErrorCode(e) !== 'VT_RATE_LIMIT' || attempt >= RATE_LIMIT_RETRIES || cancelled?.()) throw e;
+      await sleep(RATE_LIMIT_WAIT_MS);
+    }
+  }
+}
+
+/** `isCancelled` lets the caller stop a scan whose file was removed: no more requests, no upload. */
+export async function scanFile(file: File, onScanning?: () => void, isCancelled?: () => boolean): Promise<ScanOutcome> {
   try {
     const hash = await sha256Hex(file);
-    let result = await invoke<VtResult>('vt_lookup', { sha256: hash });
+    let result = await withRateLimitRetry(() => invoke<VtResult>('vt_lookup', { sha256: hash }), isCancelled);
     if (result.status === 'notFound') {
       if (file.size > MAX_UPLOAD) return { status: 'error', error: 'VT_TOO_LARGE' };
+      if (isCancelled?.()) return { status: 'pending' };
       onScanning?.();
-      result = await invoke<VtResult>('vt_upload', new Uint8Array(await file.arrayBuffer()));
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      result = await withRateLimitRetry(() => invoke<VtResult>('vt_upload', bytes), isCancelled);
     } else if (result.status === 'pending') {
       onScanning?.();
     }
     for (let i = 0; result.status === 'pending' && i < POLL_TRIES; i++) {
       await sleep(POLL_EVERY_MS);
-      result = result.analysisId
-        ? await invoke<VtResult>('vt_poll', { analysisId: result.analysisId })
-        : await invoke<VtResult>('vt_lookup', { sha256: hash });
+      if (isCancelled?.()) return { status: 'pending' };
+      const id = result.analysisId;
+      result = await withRateLimitRetry(
+        () => (id ? invoke<VtResult>('vt_poll', { analysisId: id }) : invoke<VtResult>('vt_lookup', { sha256: hash })),
+        isCancelled,
+      );
     }
     if (result.status === 'pending' || result.status === 'notFound') return { status: 'error', error: 'VT_ERROR' };
     return fromResult(result);

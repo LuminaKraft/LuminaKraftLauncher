@@ -55,8 +55,11 @@ export default function DroppedFilesPanel({ files, onFilesChange, scans, onScans
   const scan = useCallback((targets: DroppedFile[]) => {
     for (const f of targets) {
       setScan(f.path, { status: 'pending' });
+      const removed = () => !filesRef.current.some((x) => x.path === f.path);
       queue.current = queue.current.then(async () => {
-        const outcome = await scanFile(f.file, () => setScan(f.path, { status: 'scanning' }));
+        if (removed()) return; // dropped from the list while waiting its turn: spend no quota on it
+        const outcome = await scanFile(f.file, () => setScan(f.path, { status: 'scanning' }), removed);
+        if (removed()) return;
         setScan(f.path, { status: outcome.status, error: outcome.error });
         // A blocked file can never be included
         if (outcome.status === 'blocked') onFilesChange(filesRef.current.map((x) => (x.path === f.path ? { ...x, selected: false } : x)));
@@ -71,6 +74,9 @@ export default function DroppedFilesPanel({ files, onFilesChange, scans, onScans
   useEffect(() => {
     if (!protectedMode || hasKey === false) return;
     if (hasKey === null) return;
+    // Forget removed files, so dropping the same file again is scanned again
+    const present = new Set(files.map((f) => f.path));
+    started.current.forEach((p) => { if (!present.has(p)) started.current.delete(p); });
     const fresh = files.filter((f) => !started.current.has(f.path));
     fresh.forEach((f) => started.current.add(f.path));
     if (fresh.length) scan(fresh);
