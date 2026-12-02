@@ -165,14 +165,8 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
     setModpacks(prev => prev.map(m => (m.id === modpackId ? { ...m, is_active: !currentState } : m)));
 
     try {
-      try {
-        await authService.ensureRolesFresh();
-      } catch (syncError) {
-        console.error('Failed to sync roles:', syncError);
-        rollback();
-        toast.error(t('errors.failedVerifyPermissions'));
-        return;
-      }
+      // syncDiscordRoles reports failure by returning false, never by throwing
+      await authService.ensureRolesFresh();
 
       const { success, error } = await service.updateModpack(modpackId, {
         isActive: !currentState
@@ -205,14 +199,7 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
     setModpacks(prev => prev.filter(m => m.id !== targetId));
 
     try {
-      try {
-        await authService.ensureRolesFresh();
-      } catch (syncError) {
-        console.error('Failed to sync roles:', syncError);
-        putBack();
-        toast.error(t('errors.failedVerifyPermissions'));
-        return;
-      }
+      await authService.ensureRolesFresh();
 
       const { success, error } = await service.deleteModpack(targetId);
 
