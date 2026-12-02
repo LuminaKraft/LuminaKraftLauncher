@@ -181,6 +181,11 @@ export default function DroppedFilesPanel({ files, onFilesChange, scans, onScans
 
       <div className="mt-3 border-t border-line pt-3">
         <label className="text-xs font-medium text-fg-secondary">{t('publishModpack.droppedFiles.key.label')}</label>
+        {/* Always shown, so it is read before any file can be sent to VirusTotal */}
+        <p role="note" className="flex items-start gap-2 text-xs rounded-lg p-2 mt-1 bg-yellow-900/20 text-yellow-300">
+          <ShieldAlert className="w-4 h-4 flex-shrink-0" />
+          <span>{t('publishModpack.droppedFiles.key.privacy')}</span>
+        </p>
         {hasKey ? (
           <div className="flex items-center gap-3 mt-1 text-xs text-green-400">
             {t('publishModpack.droppedFiles.key.saved')}
