@@ -113,6 +113,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Test suite grown to 173 frontend and 142 Rust tests, plus end-to-end install tests.
 - The build uses the project's own Tauri CLI, with the Tauri npm packages pinned to the Rust versions.
 - `cargo clippy --all-targets` and ESLint run with no warnings.
+- **Downloads no longer give up while they are still making progress**
+  - A big mod that was cut several times but kept receiving data was counted as failed after four cuts; now every attempt that adds data starts the count again. In tests with a connection that drops every 45 seconds, installs went from failing every time to finishing on their own.
+  - The "waiting for network" message now also appears while mods are downloading.
+  - The time-remaining estimate is calculated per phase and jumps around less.
+
+### ⚡ **Performance**
+- **Smoother installs**: checking and moving downloaded mods and shader packs no longer blocks the launcher while it works.
 
 ## [0.1.10] - 2026-05-18
 

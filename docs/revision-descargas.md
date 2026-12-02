@@ -276,14 +276,10 @@ tasa de éxito global del criterio de la sección 0. Hacerla requiere repetir in
 
 ### 8.3 Pendiente (no hecho a propósito)
 
-- **M1 (hash en streaming)**: toca la firma de la descarga, los dos bucles de mods y el hash del ZIP; el beneficio es
-  pequeño porque el archivo recién escrito está en la caché del sistema al releerlo. Mejor medirlo antes de decidir.
-- **Q2** (`verify_file_hash` y `is_shader_pack` síncronos dentro de las tareas de CurseForge/Modrinth),
-  **Q10** (ETA por fase y reducer sin mutación) y **M11** (`If-Range` al reanudar el ZIP): no se hicieron.
-- **Primer error de red tras M3a**: el aviso "esperando red" sigue sin mostrarse durante la descarga de mods
-  (U4); la pasada final emite `progress.waitingForNetwork`, pero el resto de esperas dentro de cada mod no.
-- **Decisión abierta**: el valor por defecto de concurrencia (10) no se tocó; con red muy mala convendría bajarlo
-  (la propuesta de la sección 3.5) pero necesita medición.
+- **M1 (hash en streaming)**: descartado tras medirlo (ver 9.3).
+- **M11** (`If-Range` al reanudar el ZIP): sigue pendiente.
+- **Decisión de concurrencia**: resuelta en 9.3 (se queda en 10).
+- **Hecho en la ronda de remate (sección 9)**: Q2, Q10 y U4 (el aviso "esperando red" ya sale también durante la descarga de mods).
 - **Smoke test**: ver 8.4.
 
 ### 8.4 Smoke test
@@ -300,3 +296,60 @@ tasa de éxito global del criterio de la sección 0. Hacerla requiere repetir in
   está disponible en esta máquina. Lo cubren los tests con el servidor local (`final_pass_tests`, `batch_tests`) pero no un pack real.
 - **UI de escritorio (`npm run tauri:dev-stable`)**: no se manejó la ventana de Tauri desde aquí, así que el progreso del ZIP
   (72-78 % con MB y velocidad) y el control de escrituras oculto en Ajustes no se han visto en pantalla. Conviene mirarlos a mano.
+
+## 9. Remate: medición con red mala y decisiones
+
+Rama `perf/descargas-remate`. Hecho aquí: **Q2** (hash, detección y movimiento de shaders de CurseForge/Modrinth en
+`spawn_blocking`), **Q10** (ETA por fase, `src/utils/progressEta.ts`, y reducer sin mutar, con test Vitest), **U4**
+("esperando red" también durante la descarga de mods), herramientas de medición y un fallo real encontrado midiendo.
+
+### 9.1 Cómo se midió
+
+- Pack: Modrinth "Vanilla Perfected 1.0.0+1.20.1" (83 mods, 118 MB). **No** es el pack de ~150 mods de la sección 6.
+- Build debug en Windows, test `e2e_measure_modrinth_install` (`--features real-timings`, ignorado por defecto).
+- Red mala: `scripts/flaky-proxy.mjs`, proxy CONNECT local con 200 ms de latencia, 2 % de pérdida y un corte de 10 s cada
+  45 s. Modo `reset`: el corte cierra los túneles abiertos y rechaza los nuevos (los bytes se pierden). Modo `stall`:
+  el corte retiene los bytes (más parecido a Clumsy). **Es una aproximación por encima de TCP, no Clumsy ni `tc netem`.**
+- Las configuraciones corrieron **en paralelo en la misma máquina** (cada una con su proxy e instancia), así que los
+  tiempos absolutos son comparables entre filas medidas igual, no son números de producción.
+
+### 9.2 Resultados
+
+Red buena (`real-timings`, 3 ejecuciones): 2,3-2,5 s, 0 fallidos, 0 esperas.
+
+| Perfil | Concurrencia | Ejecuciones | Instaladas sin intervención | Mods fallidos | Tiempo |
+|--------|--------------|-------------|-----------------------------|---------------|--------|
+| reset, **antes** del fix | 10 | 5 | 0/5 | 5-8 | 350-405 s |
+| reset, antes | 6 | 5 | 0/5 | 4-6 | 439-450 s |
+| reset, antes | 4 | 5 | 0/5 | 3-4 | 484-539 s |
+| stall, antes | 10 | 5 | 5/5 | 0 | 370-529 s |
+| reset, **después** del fix | 10 (3 instancias) | 6 | **6/6** | 0 | 581-644 s |
+| reset, después | 6 | 2 | **2/2** | 0 | 562-568 s |
+| stall, después | 10 | 2 | 2/2 | 0 | 362-427 s |
+
+El fallo: el tope de 4 intentos por descarga era acumulativo y no se reiniciaba aunque cada intento trajera bytes
+nuevos, de modo que un mod grande cortado 4 veces se daba por fallido (y con él la instalación). Ahora un intento
+reanudado que añade datos al `.part` reinicia el contador, y `write_stream_to` vacía el buffer al fallar la lectura.
+Test: `a_download_that_keeps_progressing_is_not_given_up_after_four_cuts` (falla sin el fix).
+
+Con el fix la tasa de éxito con cortes pasa de 0/15 a 8/8 en `reset`. **El tiempo sube** (de ~350-400 s a ~580-640 s con
+concurrencia 10) porque ya no abandona mods que sí avanzan: espera a la red y los termina. Es el comportamiento buscado.
+
+### 9.3 Decisiones
+
+- **Concurrencia por defecto: se queda en 10.** Antes del fix, bajarla (6 o 4) no evitaba los fallos (4-6 y 3-4) y solo
+  alargaba la instalación. Después del fix la diferencia entre 10 (581-644 s) y 6 (562-568 s) es pequeña, con 2 ejecuciones
+  de c6 y en paralelo con otras instancias; no justifica cambiar el valor. Tampoco se añade una regla de "reducir tras
+  timeouts": los datos no la piden.
+- **M1 descartado.** Rehashear tras descargar cuesta ~2,45 s de CPU repartidos en hilos para 118 MB en debug, frente a 2,6 s de
+  instalación entera en red buena (en release será bastante menos) y es despreciable con red mala (~400-600 s).
+- Q2, Q10 y U4: hechos (arriba).
+
+### 9.4 Lo que NO se pudo hacer ni ver
+
+- **CurseForge no se midió**: no hay `CURSEFORGE_API_KEY` en esta máquina (ver `CLAUDE.md`) y no se pidió.
+- **Ventana nativa de Tauri no revisada**: en la UI web de Ajustes solo hay un control de concurrencia (1-10) y ya no aparece el de
+  escrituras, pero el progreso del ZIP con MB y velocidad no se vio en pantalla. Conviene mirarlo a mano.
+- El pack no es de ~150 mods y el proxy no es Clumsy; el perfil `reset` es más agresivo que una pérdida real de WiFi.
+- Build debug: los tiempos de CPU en release serán menores.
+- **M11 sigue pendiente.**
