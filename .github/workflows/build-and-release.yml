@@ -133,7 +133,7 @@ jobs:
           fi
 
       - name: Install frontend dependencies
-        run: npm install --no-audit
+        run: npm ci --no-audit
 
       - uses: tauri-apps/tauri-action@v0.5.20
         env:
@@ -145,7 +145,8 @@ jobs:
           VITE_R2_PUBLIC_URL: ${{ secrets.VITE_R2_PUBLIC_URL }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
-          args: ${{ matrix.args }}
+          # Everything after `--` goes to cargo: build exactly what Cargo.lock says
+          args: ${{ matrix.args }} -- --locked
 
   # Windows code signing through SignPath Foundation (free for open source).
   # Inert until the repository variable SIGNPATH_ORGANIZATION_ID exists (set it once
@@ -210,7 +211,7 @@ jobs:
           [ -n "$SIGNED" ] || { echo "❌ SignPath returned no .exe"; exit 1; }
           cp "$SIGNED" "$INSTALLER_NAME"
 
-          npm install --no-audit
+          npm ci --no-audit
           npx tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "$INSTALLER_NAME"
           [ -s "$INSTALLER_NAME.sig" ] || { echo "❌ updater signature not generated"; exit 1; }
 
