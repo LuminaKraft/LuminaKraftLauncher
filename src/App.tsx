@@ -97,11 +97,9 @@ function AppContent() {
     const checkForUpdatesOnStartup = async () => {
       if (launcherService.isTauriAvailable()) {
         try {
-          console.log('Checking for updates on startup...');
           const update = await updateService.checkForUpdates();
 
           if (update.hasUpdate) {
-            console.log('Update available:', update);
             setUpdateInfo(update);
 
             // Check if auto-update is enabled (default: true)
@@ -109,7 +107,6 @@ function AppContent() {
 
             // Auto-install stable releases if enabled, always show dialog for prereleases
             if (!update.isPrerelease && autoUpdateEnabled) {
-              console.log('Auto-installing stable update...');
               try {
                 await updateService.downloadAndInstallUpdate((progress, total) => {
                   setUpdateProgress({ current: progress, total });
@@ -120,11 +117,8 @@ function AppContent() {
               }
             } else {
               // Show dialog for prereleases or if auto-update is disabled
-              console.log(update.isPrerelease ? 'Prerelease detected, showing dialog for manual approval' : 'Auto-update disabled, showing dialog');
               setShowUpdateDialog(true);
             }
-          } else {
-            console.log('No updates available');
           }
         } catch (error) {
           console.error('Failed to check for updates on startup:', error);

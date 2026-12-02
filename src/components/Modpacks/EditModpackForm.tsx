@@ -474,14 +474,12 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
         }
 
         originalZip.file(filePath, fileBuffer);
-        console.log(`[ZIP] Added to ZIP: ${filePath}`);
       }
 
       // Generate new ZIP
       const updatedZipBlob = await originalZip.generateAsync({ type: 'blob' });
       const updatedFile = new File([updatedZipBlob], zipFile.name, { type: 'application/zip' });
 
-      console.log(`[ZIP] Created updated ZIP with ${pendingUploadedFiles.size} file(s)`);
       return updatedFile;
     } catch (error) {
       console.error('[ZIP] Failed to create updated ZIP, using original:', error);

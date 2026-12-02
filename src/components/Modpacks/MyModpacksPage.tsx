@@ -88,7 +88,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       const fullPath = `${launcherDataDirRef.current}/${resolved.logo}`;
       try {
         resolved.logo = await invoke<string>('get_file_as_data_url', { filePath: fullPath });
-        console.log('🖼️ Logo converted to data URL');
       } catch (error) {
         console.error('Failed to load logo:', error);
         // Set to empty string so placeholder is shown
@@ -101,7 +100,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       const fullPath = `${launcherDataDirRef.current}/${resolved.backgroundImage}`;
       try {
         resolved.backgroundImage = await invoke<string>('get_file_as_data_url', { filePath: fullPath });
-        console.log('🖼️ Background converted to data URL');
       } catch (error) {
         console.error('Failed to load background:', error);
         // Set to empty string so placeholder is shown
@@ -130,7 +128,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
     try {
       // Future enhancement: implement cleanup of files older than 1 hour
       // For now, we rely on cleanup in performImport which is more efficient
-      console.log('[Cleanup] Ready to clean up old temp files on demand');
     } catch (error) {
       console.warn('[Cleanup] Failed to clean old temp files:', error);
     }
@@ -231,13 +228,11 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
               description: modpack.description || '',
               urlModpackZip: modpack.urlModpackZip || '' // Needed for update functionality
             };
-            console.log(`📝 Saving essential metadata for ${id}:`, essentialMetadata);
             // Call Tauri to save the metadata file
             await invoke('save_modpack_metadata_json', {
               modpackId: id,
               modpackJson: JSON.stringify(essentialMetadata)
             });
-            console.log(`✅ Saved metadata for ${id}`);
             // Clean up localStorage
             localStorage.removeItem(`installing_modpack_${id}`);
           }
@@ -284,13 +279,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
             if (cachedData) {
               // Cache hit - use cached data
               let modpack = JSON.parse(cachedData) as Modpack;
-              console.log(`📦 Loaded from cache ${id}:`, {
-                backgroundImage: modpack.backgroundImage,
-                logo: modpack.logo,
-                name: modpack.name,
-                shortDescription: modpack.shortDescription,
-                description: modpack.description
-              });
 
               // Required fields that should be in cache
               const requiredFields = ['name', 'logo', 'backgroundImage', 'shortDescription', 'description', 'urlModpackZip'];
@@ -306,11 +294,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
               // For local modpacks with incomplete cache, also try to fetch
               if (isServerModpack || isCacheIncomplete) {
                 // Try to enrich from server
-                if (isCacheIncomplete) {
-                  console.log(`🔄 Cache incomplete for ${id} (missing: ${missingFields.join(', ')}), fetching from server...`);
-                } else {
-                  console.log(`🔒 Fetching protection flags from server for ${id}...`);
-                }
                 try {
                   const serverData = await launcherService.fetchModpackDetails(id);
                   if (serverData) {
@@ -343,12 +326,11 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
                           urlModpackZip: enrichedModpack.urlModpackZip
                         })
                       });
-                      console.log(`✅ Cache updated for ${id}`);
                     }
                     modpack = enrichedModpack;
                   }
-                } catch (enrichError) {
-                  console.log(`Could not enrich/fetch protection flags for ${id}:`, enrichError);
+                } catch {
+                  // Offline or server error: keep the local data we already have
                 }
               }
 
@@ -363,7 +345,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
               const modpack = await launcherService.fetchModpackDetails(id);
               if (modpack) {
                 // Save to cache for future use
-                console.log(`🔄 Cache miss for ${id}, saving server data to cache...`);
                 try {
                   await invoke('save_modpack_metadata_json', {
                     modpackId: id,
@@ -376,19 +357,16 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
                       urlModpackZip: modpack.urlModpackZip || ''
                     })
                   });
-                  console.log(`✅ Cache created for ${id}`);
-                } catch (saveError) {
-                  console.log(`Could not save cache for ${id}:`, saveError);
+                } catch {
+                  // Cache write is best-effort: the modpack still shows from server data
                 }
                 dataMap.set(id, modpack);
               }
             } catch {
               // Supabase also failed - check if it's a local community modpack
-              console.log(`Could not fetch details for ${id} from cache or Supabase`);
 
               const localInstance = parsedInstances.find(i => i.id === id);
               if (localInstance) {
-                console.log(`ℹ️ Using local instance info for ${id}`);
                 const modpack: Modpack = {
                   id: localInstance.id,
                   name: localInstance.name,
@@ -524,7 +502,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
 
       if (!filePath) return; // User cancelled
 
-      console.log('[Import] Selected file:', filePath);
 
       // Process the selected file
       await handleFileSelected(filePath as string);
@@ -595,7 +572,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
    */
   const performImport = async (filePath: string) => {
     try {
-      console.log('[Import] Starting import from path:', filePath);
       await installModpackFromZip(filePath);
 
       // Reload instances
@@ -607,7 +583,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes('INSTALL_CANCELLED')) {
         // Cancelled by the player: nothing went wrong, no error toast
-        console.log('[Import] Import cancelled by the player');
         return;
       }
       console.error('[Import] Error installing modpack from ZIP:', error);
@@ -620,7 +595,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
         try {
           // const { remove } = await import('@tauri-apps/plugin-fs');
           await remove(tempZipPath);
-          console.log(`[Cleanup] Deleted temp ZIP: ${tempZipPath}`);
         } catch (cleanupError) {
           console.warn(`[Cleanup] Failed to delete temp ZIP ${tempZipPath}:`, cleanupError);
           // Don't throw - cleanup failure shouldn't block the import success
@@ -655,7 +629,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
         // If there are pending uploaded files, prepare the ZIP with overrides
         let zipToImport = validationData.filePath;
         if (pendingUploadedFiles && pendingUploadedFiles.size > 0) {
-          console.log(`[Import] Preparing ZIP with ${pendingUploadedFiles.size} uploaded file(s)...`);
           zipToImport = await prepareZipWithOverrides(validationData.filePath, pendingUploadedFiles);
         }
 
@@ -699,7 +672,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
         }
 
         originalZip.file(targetPath, fileBuffer);
-        console.log(`[ZIP] Added to ZIP: ${targetPath}`);
       }
 
       // Generate new ZIP blob
@@ -715,7 +687,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       // Write the updated ZIP to temp directory
       await writeFile(outputPath, new Uint8Array(updatedZipBuffer));
 
-      console.log(`[ZIP] Created updated ZIP with ${uploadedFiles.size} file(s) at: ${outputPath}`);
 
       // Track temp ZIP for cleanup
       setTempZipPath(outputPath);

@@ -397,7 +397,6 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
   const handleRemoveModpack = async () => {
     try {
       setIsRemoving(true);
-      console.log('🗑️ Removing instance:', modpack.id);
       await removeModpack(modpack.id);
       setShowRemoveDialog(false);
     } catch (error) {
@@ -409,7 +408,6 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
 
   const handleOpenInstanceFolder = async () => {
     try {
-      console.log('📂 Opening instance folder for:', modpack.id);
       await LauncherService.getInstance().openInstanceFolder(modpack.id);
     } catch (error) {
       console.error('❌ Error opening instance folder:', error);
@@ -656,7 +654,6 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                console.log('🔴 Remove button clicked for instance:', modpack.id);
                 setShowRemoveDialog(true);
               }}
               disabled={isLoading}

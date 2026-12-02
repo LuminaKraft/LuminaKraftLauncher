@@ -97,12 +97,6 @@ export default function DiscordAuth({
       const providerToken = params.get('provider_token');
       const providerRefreshToken = params.get('provider_refresh_token');
 
-      console.log('Tokens extracted from manual URL:', {
-        hasAccessToken: !!accessToken,
-        hasRefreshToken: !!refreshToken,
-        hasProviderToken: !!providerToken,
-        hasProviderRefreshToken: !!providerRefreshToken
-      });
 
       if (!accessToken || !refreshToken) {
         toast.error(t('errors.invalidUrlMissingTokens'));

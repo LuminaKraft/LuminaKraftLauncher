@@ -255,7 +255,6 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         authService.shouldSyncDiscordRoles()
           .then(shouldSync => {
             if (!shouldSync) return;
-            console.log('🔄 Syncing Discord roles on app launch...');
             return authService.syncDiscordRoles();
           })
           .catch(err => console.warn('Discord role sync failed:', err));
@@ -318,7 +317,6 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
         // Update state
         dispatch({ type: 'SET_USER_SETTINGS', payload: newSettings });
-        console.log('✅ User settings updated with latest profile data (clientToken preserved)');
       }
     } catch (error) {
       console.error('Error refreshing user profile:', error);
@@ -348,7 +346,6 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       };
 
       dispatch({ type: 'SET_USER_PERMISSIONS', payload: permissions });
-      console.log('✅ User permissions refreshed:', permissions.role);
     } catch (error) {
       console.error('Error refreshing permissions:', error);
       // Set null permissions on error (will show as not authenticated)
@@ -359,7 +356,6 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   // Listen for profile updates (e.g. after Discord sync)
   useEffect(() => {
     const handleProfileUpdate = () => {
-      console.log('🔄 Profile updated event received, refreshing settings and permissions...');
       setIsAuthenticating(false);
       refreshUserProfile();
       refreshPermissions(); // Also refresh permissions when profile updates
@@ -426,7 +422,6 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         return;
       }
       periodicRefreshSkippedRef.current = false;
-      console.log('🔄 Periodic data refresh (cache TTL handles staleness)...');
       refreshData().catch(error => {
         console.error('Error in periodic data refresh:', error);
       });
@@ -511,7 +506,6 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     const setupTokenRefreshListener = async () => {
       try {
         const unlisten = await listen<MicrosoftAccount>('microsoft-token-refreshed', (event) => {
-          console.log('🔄 Received refreshed Microsoft token from backend');
           const refreshedAccount = event.payload;
 
           // Update user settings with the new token
@@ -521,7 +515,6 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
             username: refreshedAccount.username,
           });
 
-          console.log('✅ Microsoft token updated in frontend');
         });
 
         // Return cleanup function
@@ -547,7 +540,6 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   // Listen for cache clear events from anywhere in the app
   useEffect(() => {
     const handleCacheCleared = () => {
-      console.log('🧹 Cache cleared event received in LauncherProvider, refreshing data...');
       if (refreshDataRef.current) {
         refreshDataRef.current();
       }
@@ -568,7 +560,6 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       }
     } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') {
-        console.log('👋 User signed out, clearing account data');
         updateUserSettings({
           discordAccount: undefined,
         });
@@ -605,7 +596,6 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       console.error('Error loading modpacks data:', error);
       // Retry logic for startup (max 2 retries)
       if (retryCount < 2) {
-        console.log(`Retrying data load... (attempt ${retryCount + 1}/2)`);
         setTimeout(() => {
           refreshData(retryCount + 1);
         }, 2000); // Wait 2 seconds before retry
@@ -1287,7 +1277,6 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
                 const endTime = Date.now();
                 const hoursPlayed = (endTime - startTime) / (1000 * 60 * 60); // Convert ms to hours
                 launcherService.addPlaytime(modpackId, hoursPlayed);
-                console.log(`Session ended. Playtime: ${hoursPlayed.toFixed(2)} hours`);
               }
 
               // Update state
@@ -1674,7 +1663,6 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     // Seen by the auto-updater: it must not restart the launcher halfway through a delete
     busyModpacksRef.current.add(id);
     try {
-      console.log('🗑️ Removing instance:', id);
 
       dispatch({
         type: 'SET_MODPACK_STATE',
@@ -1688,10 +1676,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         },
       });
 
-      console.log('📡 Calling removeModpack service...');
       await launcherService.removeModpack(id);
 
-      console.log('✅ Instance removed successfully, updating state');
       // After successful removal, change state to not_installed
       dispatch({
         type: 'SET_MODPACK_STATE',
@@ -2051,7 +2037,6 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           // Actually, linking discord usually happens in settings.
           // We can emit an event or use a global navigation if available.
           // For now, let's just log.
-          console.log('Link Discord requested');
         }}
       />
       <IntegrityErrorModal
