@@ -34,7 +34,6 @@ class UpdateService {
 
   private async waitUntilIdle(): Promise<void> {
     if (!this.busyChecker()) return;
-    console.log('⏳ Launcher update downloaded; waiting for running installs to finish before restarting...');
     this.emit('update-waiting-for-idle', {});
     while (this.busyChecker()) {
       await new Promise(resolve => setTimeout(resolve, 2000));
@@ -86,13 +85,11 @@ class UpdateService {
 
   private async runUpdateCheck(): Promise<UpdateInfo> {
     try {
-      console.log('🔍 Checking for updates...');
       const [currentVersion, platform, enablePrereleases] = await Promise.all([
         invoke<string>('get_launcher_version'),
         invoke<string>('get_platform'),
         this.getPrereleaseSettings()
       ]);
-      console.log(`Current version: ${currentVersion}, Platform: ${platform}, Prereleases: ${enablePrereleases}`);
 
       if (enablePrereleases) {
         // Check for both stable and prereleases via GitHub API
@@ -111,13 +108,11 @@ class UpdateService {
    * Check for stable releases only using Tauri updater
    */
   private async checkForStableRelease(currentVersion: string, platform: string): Promise<UpdateInfo> {
-    console.log('🔍 Checking for stable updates only...');
 
     const update = await check();
 
     if (update && !this.isPrerelease(update.version)) {
       this.currentUpdate = update;
-      console.log(`✅ Stable update available: ${currentVersion} -> ${update.version}`);
 
       const updateInfo: UpdateInfo = {
         hasUpdate: true,
@@ -131,7 +126,6 @@ class UpdateService {
       this.storeUpdateInfo(updateInfo);
       return updateInfo;
     } else {
-      console.log('✅ No stable updates available');
       const updateInfo: UpdateInfo = {
         hasUpdate: false,
         currentVersion,
@@ -148,7 +142,6 @@ class UpdateService {
    * Check for any release (stable or prerelease) using GitHub API
    */
   private async checkForAnyRelease(currentVersion: string, platform: string): Promise<UpdateInfo> {
-    console.log('🔍 Checking for any updates (including prereleases)...');
 
     try {
       const response = await fetch('https://api.github.com/repos/LuminaKraft/LuminakraftLauncher/releases');
@@ -171,8 +164,6 @@ class UpdateService {
       const isPrerelease = latestRelease.prerelease || this.isPrerelease(latestVersion);
 
       if (this.isNewerVersion(currentVersion, latestVersion)) {
-        console.log(`✅ Update available: ${currentVersion} -> ${latestVersion} (${isPrerelease ? 'prerelease' : 'stable'})`);
-
         if (isPrerelease) {
           // For prereleases, we need to trigger Tauri updater with custom endpoint
           return this.checkPrereleaseWithTauri(latestRelease, currentVersion, platform);
@@ -181,7 +172,6 @@ class UpdateService {
           return this.checkForStableRelease(currentVersion, platform);
         }
       } else {
-        console.log('✅ No newer updates available');
         const updateInfo: UpdateInfo = {
           hasUpdate: false,
           currentVersion,
@@ -227,20 +217,11 @@ class UpdateService {
    */
   private async checkPrereleaseWithTauri(release: any, currentVersion: string, platform: string): Promise<UpdateInfo> {
     try {
-      console.log(`🔍 Checking prerelease ${release.tag_name} via Tauri updater...`);
-
       // Force Tauri updater to use our latest.json (which now points to the prerelease)
       const update = await check();
 
-      console.log(`Tauri updater response:`, update ? {
-        version: update.version,
-        date: update.date,
-        hasUpdate: !!update
-      } : 'No update found');
-
       if (update && update.version === release.tag_name.replace(/^v/, '')) {
         this.currentUpdate = update;
-        console.log(`✅ Prerelease update available via Tauri: ${currentVersion} -> ${update.version}`);
 
         const updateInfo: UpdateInfo = {
           hasUpdate: true,
@@ -256,7 +237,7 @@ class UpdateService {
       }
 
       // Fallback to manual download if Tauri couldn't detect the update
-      console.log(`⚠️ Prerelease ${release.tag_name} requires manual download (Tauri version mismatch or no update detected)`);
+      console.warn(`Prerelease ${release.tag_name} requires manual download (Tauri updater found ${update ? update.version : 'no update'})`);
       const updateInfo: UpdateInfo = {
         hasUpdate: true,
         currentVersion,
@@ -397,47 +378,29 @@ class UpdateService {
     }
 
     try {
-      // Get platform info for logging
-      const platform = await invoke<string>('get_platform');
-
-      console.log('📥 Starting automatic update download and installation...');
-      console.log(`Platform: ${platform}`);
-      console.log(`Update version: ${this.currentUpdate.version}`);
-      console.log(`Current update object:`, {
-        version: this.currentUpdate.version,
-        date: this.currentUpdate.date,
-        // Don't log the full body as it can be very long
-      });
-
       // Download first, install (which exits the app) only once nothing is running
       await this.currentUpdate.download((_event: any) => {
         const data = _event.data || {};
         switch (_event.event) {
           case 'Started':
-            console.log('🔄 Update download started');
             _onProgress?.(0, data.contentLength ?? 0);
             break;
           case 'Progress':
             if (typeof data.chunkLength === 'number' && typeof data.contentLength === 'number') {
-              console.log(`📦 Update download progress: ${data.chunkLength}/${data.contentLength}`);
               _onProgress?.(data.chunkLength, data.contentLength);
             }
             break;
           case 'Finished':
-            console.log('✅ Update download finished, installing...');
             if (typeof data.contentLength === 'number') {
               _onProgress?.(data.contentLength, data.contentLength);
             }
             break;
-          default:
-            console.log('Update event:', _event);
         }
       });
 
       await this.waitUntilIdle();
       await this.currentUpdate.install();
 
-      console.log('🎉 Update installed successfully! Restarting application...');
 
       setTimeout(async () => {
         try {
@@ -446,17 +409,14 @@ class UpdateService {
           // On Windows, we must exit completely to allow the installer (NSIS) to overwrite files.
           // The installer typically handles restarting the app.
           if (platform === 'windows') {
-            console.log('🏁 Exiting application for Windows update...');
             await exit(0);
           } else if (platform === 'darwin') {
             // On macOS, relaunch() is unreliable for signed apps
             // Instead, we'll exit and let the user restart manually
             // But first try relaunch with a timeout fallback
-            console.log('🔄 Attempting macOS relaunch...');
 
             // Set a timeout - if relaunch doesn't work in 2 seconds, show modal
             const relaunchTimeout = setTimeout(() => {
-              console.log('⚠️ macOS relaunch seems to have failed, showing restart modal...');
               this.emit('restart-failed', {});
             }, 2000);
 
