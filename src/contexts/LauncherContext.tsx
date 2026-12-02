@@ -567,6 +567,35 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     };
   }, []); // Empty dependency array - only register once at mount
 
+  // The catalog was refreshed behind a stale copy: show the new one (no network)
+  useEffect(() => {
+    const handleCatalogUpdated = () => {
+      const snapshot = launcherService.getModpacksSnapshot();
+      if (snapshot) {
+        dispatch({ type: 'SET_MODPACKS_DATA', payload: snapshot });
+      }
+    };
+    window.addEventListener('luminakraft:catalog-updated', handleCatalogUpdated);
+    return () => window.removeEventListener('luminakraft:catalog-updated', handleCatalogUpdated);
+  }, []);
+
+  // Revalidate when the user comes back to the launcher (at most every 30 s)
+  useEffect(() => {
+    let last = Date.now();
+    const revalidate = () => {
+      if (!shouldRunPeriodicRefresh(playingCountRef.current, document.visibilityState)) return;
+      if (Date.now() - last < 30_000) return;
+      last = Date.now();
+      refreshDataRef.current?.();
+    };
+    window.addEventListener('focus', revalidate);
+    document.addEventListener('visibilitychange', revalidate);
+    return () => {
+      window.removeEventListener('focus', revalidate);
+      document.removeEventListener('visibilitychange', revalidate);
+    };
+  }, []);
+
   // Listen for Supabase auth changes (Sign Out)
   useEffect(() => {
     const {
@@ -587,10 +616,13 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshData = async (retryCount = 0) => {
-    dispatch({
-      type: 'SET_LOADING',
-      payload: true
-    });
+    // With a saved catalog the screen already has something to show: no spinner
+    if (!launcherService.hasCachedModpacks()) {
+      dispatch({
+        type: 'SET_LOADING',
+        payload: true
+      });
+    }
     dispatch({
       type: 'SET_ERROR',
       payload: null
@@ -598,7 +630,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
     try {
       // Load modpacks data
-      const modpacksData = await launcherService.fetchModpacksData();
+      const modpacksData = await launcherService.fetchModpacksData({ allowStale: true });
       dispatch({
         type: 'SET_MODPACKS_DATA',
         payload: modpacksData

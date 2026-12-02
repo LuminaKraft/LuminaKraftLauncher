@@ -323,7 +323,34 @@ class LauncherService {
    * Uses the modpacks_i18n() function for automatic translation
    * Caches under 'modpacks_data' for clarity.
    */
-  async fetchModpacksData(): Promise<ModpacksData> {
+  /** True when a catalog is already available (memory or disk), even if expired */
+  hasCachedModpacks(): boolean {
+    const lang = this.userSettings.language || 'en';
+    const key = `modpacks_data_${lang}`;
+    return !!this.cache.get(key) || !!this.readPersistentCache<ModpacksData>(key);
+  }
+
+  /** Latest catalog already in memory, without touching the network */
+  getModpacksSnapshot(): ModpacksData | null {
+    return this.modpacksData ?? null;
+  }
+
+  private revalidatingModpacks = false;
+
+  private revalidateModpacksInBackground(): void {
+    if (this.revalidatingModpacks) return;
+    this.revalidatingModpacks = true;
+    this.fetchModpacksData()
+      .then(() => {
+        window.dispatchEvent(new CustomEvent('luminakraft:catalog-updated'));
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.revalidatingModpacks = false;
+      });
+  }
+
+  async fetchModpacksData(options: { allowStale?: boolean } = {}): Promise<ModpacksData> {
     try {
       const lang = this.userSettings.language || 'en';
       const cacheKey = `modpacks_data_${lang}`;
@@ -336,6 +363,15 @@ class LauncherService {
       if (persisted && Date.now() - persisted.timestamp < this.cacheTTL) {
         this.modpacksData = persisted.data;
         this.cache.set(cacheKey, { data: persisted.data, timestamp: persisted.timestamp, expiresAt: persisted.timestamp + CACHE_TTL.MODPACKS });
+        return persisted.data;
+      }
+
+      // Stale-while-revalidate: with an old saved catalog, show it right away and
+      // refresh behind it instead of making the launcher wait for the network
+      if (options.allowStale && persisted) {
+        this.modpacksData = persisted.data;
+        this.cache.set(cacheKey, { data: persisted.data, timestamp: persisted.timestamp, expiresAt: persisted.timestamp + CACHE_TTL.MODPACKS });
+        this.revalidateModpacksInBackground();
         return persisted.data;
       }
 
