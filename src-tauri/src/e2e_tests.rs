@@ -37,7 +37,7 @@ fn test_settings() -> UserSettings {
         "clientToken": null,
         "supabaseAccessToken": null,
         "supabaseAnonKey": null,
-        "maxConcurrentDownloads": null,
+        "maxConcurrentDownloads": std::env::var("LK_E2E_CONCURRENCY").ok().and_then(|v| v.parse::<u32>().ok()),
         "maxConcurrentWrites": null,
     }))
     .expect("valid settings json")
@@ -159,4 +159,42 @@ async fn e2e_cancel_install() {
     if std::env::var("LK_E2E_KEEP").is_err() {
         let _ = std::fs::remove_dir_all(crate::filesystem::get_instance_dir(TEST_ID).unwrap());
     }
+}
+
+/// One install, timed, for measuring downloads on a bad network (see scripts/flaky-proxy.mjs and
+/// docs/revision-descargas.md). Prints one `MEASURE` line: ok=1 when every mod arrived with no
+/// help, `failed` is the number of mods left for the player to retry. LK_E2E_CONCURRENCY sets
+/// the number of parallel downloads. Run it again after a first install so Minecraft is cached.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn e2e_measure_modrinth_install() {
+    let url = std::env::var("LK_E2E_MRPACK_URL").expect("set LK_E2E_MRPACK_URL");
+    let loader = std::env::var("LK_E2E_LOADER_VERSION").expect("set LK_E2E_LOADER_VERSION");
+    // LK_E2E_ID lets several measurements run side by side, each in its own instance folder
+    let id = std::env::var("LK_E2E_ID").unwrap_or_else(|_| TEST_ID.to_string());
+    let mut modpack = test_modpack(&url, &loader);
+    modpack.id = id.clone();
+    let settings = test_settings();
+    let instance_dir = crate::filesystem::get_instance_dir(&id).unwrap();
+    let _ = std::fs::remove_dir_all(&instance_dir);
+
+    let waits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = waits.clone();
+    let progress = move |message: String, _pct: f32, _step: String| {
+        if message == "progress.waitingForNetwork" {
+            counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    };
+    let started = std::time::Instant::now();
+    let result = crate::launcher::install_modpack_with_shared_storage(modpack, settings, progress, true).await;
+    let secs = started.elapsed().as_secs_f32();
+    let (ok, failed, error) = match &result {
+        Ok(failed) => (failed.is_empty(), failed.len(), String::new()),
+        Err(e) => (false, 0, e.to_string().replace('\n', " ")),
+    };
+    println!(
+        "MEASURE ok={} secs={:.1} failed={} network_waits={} error={:?}",
+        ok as u8, secs, failed, waits.load(std::sync::atomic::Ordering::Relaxed), error
+    );
+    let _ = std::fs::remove_dir_all(&instance_dir);
 }

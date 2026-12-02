@@ -9,9 +9,9 @@ use tokio::io::AsyncWriteExt;
 const MAX_RETRIES: u32 = 4;
 
 /// Base wait between attempts; doubles every time (2 s, 4 s, 8 s...) up to MAX_BACKOFF
-#[cfg(not(test))]
+#[cfg(any(not(test), feature = "real-timings"))]
 const BACKOFF_BASE: Duration = Duration::from_secs(2);
-#[cfg(test)]
+#[cfg(all(test, not(feature = "real-timings")))]
 const BACKOFF_BASE: Duration = Duration::from_millis(10);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
@@ -51,32 +51,32 @@ pub(crate) fn jittered_backoff(attempt: u32) -> Duration {
 /// Time a file may go without receiving a single byte (counting retries, mirrors and waits)
 /// before it is given up as failed. Not a cap on total time: a big mod that keeps arriving
 /// never trips it.
-#[cfg(not(test))]
+#[cfg(any(not(test), feature = "real-timings"))]
 pub const IDLE_BUDGET: Duration = Duration::from_secs(90);
-#[cfg(test)]
+#[cfg(all(test, not(feature = "real-timings")))]
 pub const IDLE_BUDGET: Duration = Duration::from_millis(300);
 
-#[cfg(not(test))]
+#[cfg(any(not(test), feature = "real-timings"))]
 const IDLE_POLL: Duration = Duration::from_secs(1);
-#[cfg(test)]
+#[cfg(all(test, not(feature = "real-timings")))]
 const IDLE_POLL: Duration = Duration::from_millis(20);
 
 /// Wait before asking again after the network failed (the connection may be coming back)
-#[cfg(not(test))]
+#[cfg(any(not(test), feature = "real-timings"))]
 pub const NETWORK_WAIT: Duration = Duration::from_secs(5);
-#[cfg(test)]
+#[cfg(all(test, not(feature = "real-timings")))]
 pub const NETWORK_WAIT: Duration = Duration::from_millis(20);
 
 /// Wait before re-downloading a file whose hash did not match
-#[cfg(not(test))]
+#[cfg(any(not(test), feature = "real-timings"))]
 pub const HASH_RETRY_WAIT: Duration = Duration::from_secs(2);
-#[cfg(test)]
+#[cfg(all(test, not(feature = "real-timings")))]
 pub const HASH_RETRY_WAIT: Duration = Duration::from_millis(10);
 
 /// Wait before the final pass over the files that failed for network reasons
-#[cfg(not(test))]
+#[cfg(any(not(test), feature = "real-timings"))]
 pub(crate) const FINAL_PASS_WAIT: Duration = Duration::from_secs(10);
-#[cfg(test)]
+#[cfg(all(test, not(feature = "real-timings")))]
 pub(crate) const FINAL_PASS_WAIT: Duration = Duration::from_millis(20);
 
 /// Start of the error text when the budget runs out. Deliberately not one of the words that
@@ -149,7 +149,7 @@ fn build_client() -> Result<Client> {
 /// The client every file download shares, so connections are reused instead of opening a
 /// new one (DNS + TCP + TLS) for each mod. Tests build their own: each `#[tokio::test]` has
 /// its own runtime and a pooled connection must not outlive it.
-#[cfg(not(test))]
+#[cfg(any(not(test), feature = "real-timings"))]
 fn client() -> Result<Client> {
     static CLIENT: std::sync::OnceLock<Client> = std::sync::OnceLock::new();
     if let Some(client) = CLIENT.get() {
@@ -159,7 +159,7 @@ fn client() -> Result<Client> {
     Ok(CLIENT.get_or_init(|| built).clone())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "real-timings")))]
 fn client() -> Result<Client> {
     build_client()
 }
@@ -187,7 +187,14 @@ async fn write_stream_to(response: reqwest::Response, path: &Path, append: bool,
     let mut stream = response.bytes_stream();
     let mut written = 0u64;
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| anyhow!("Failed to read chunk: {}", super::net::error_chain(&e)))?;
+        let chunk = match chunk {
+            Ok(chunk) => chunk,
+            Err(e) => {
+                // Keep what already arrived: the next attempt resumes from the .part's size
+                let _ = file.flush().await;
+                return Err(anyhow!("Failed to read chunk: {}", super::net::error_chain(&e)));
+            }
+        };
         file.write_all(&chunk).await?;
         written += chunk.len() as u64;
         if let Some(activity) = hooks.activity {
@@ -321,6 +328,13 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, h
             }
         };
 
+        // A resumed attempt that brought new bytes before failing was not a wasted try: the file
+        // is closer to done. Only attempts that bring nothing count towards giving up, so a big
+        // download over a connection that keeps dropping still finishes.
+        let grew = existing > 0 && tokio::fs::metadata(part).await.map(|m| m.len() > existing).unwrap_or(false);
+        if grew {
+            attempt = 0;
+        }
         attempt += 1;
         if attempt >= MAX_RETRIES {
             return Err(failure.after_attempts(attempt));
@@ -490,6 +504,7 @@ pub fn format_transfer(done: u64, total: Option<u64>, bytes_per_s: u64) -> Strin
 }
 
 /// A file to try one more time at the end
+#[derive(Clone)]
 pub struct RetryJob {
     /// Whatever the caller uses to recognise the file again
     pub key: String,
@@ -500,27 +515,35 @@ pub struct RetryJob {
 /// A last attempt, after everything else is done, for files that failed because of the
 /// network. By then a Wi-Fi hiccup has usually passed, so most of them succeed and the player
 /// doesn't have to retry by hand. `verify` checks each downloaded file (a failed check deletes
-/// it). Returns the keys of the files that made it.
+/// it). `verify` reads the file, so it runs on the blocking pool. Returns the keys of the
+/// files that made it.
 pub async fn retry_failed_downloads<V>(jobs: Vec<RetryJob>, concurrency: usize, verify: V) -> std::collections::HashSet<String>
 where
-    V: Fn(&RetryJob) -> bool + Send + Sync,
+    V: Fn(&RetryJob) -> bool + Send + Sync + 'static,
 {
     use futures::StreamExt;
     if jobs.is_empty() {
         return Default::default();
     }
     tokio::time::sleep(FINAL_PASS_WAIT).await;
-    let verify = &verify;
+    let verify = std::sync::Arc::new(verify);
     futures::stream::iter(jobs)
-        .map(|job| async move {
-            let activity = Activity::new();
-            match download_file_budgeted(&job.urls, &job.dest, &activity).await {
-                Ok(()) if verify(&job) => Some(job.key),
-                Ok(()) => {
-                    let _ = tokio::fs::remove_file(&job.dest).await;
-                    None
+        .map(|job| {
+            let verify = verify.clone();
+            async move {
+                let activity = Activity::new();
+                match download_file_budgeted(&job.urls, &job.dest, &activity).await {
+                    Ok(()) => {
+                        let for_check = job.clone();
+                        if crate::utils::blocking(move || verify(&for_check)).await.unwrap_or(false) {
+                            Some(job.key)
+                        } else {
+                            let _ = tokio::fs::remove_file(&job.dest).await;
+                            None
+                        }
+                    }
+                    Err(_) => None,
                 }
-                Err(_) => None,
             }
         })
         .buffer_unordered(concurrency.max(1))
@@ -638,6 +661,30 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), body);
         let ranges = ranges.lock().unwrap().clone();
         assert_eq!(ranges, vec![None, Some("bytes=80-".to_string())], "second request must only ask for the missing part");
+        cleanup(&target);
+    }
+
+    // A connection that keeps dropping but keeps delivering must not run out of attempts: only
+    // attempts that bring nothing new count towards giving up
+    #[tokio::test]
+    async fn a_download_that_keeps_progressing_is_not_given_up_after_four_cuts() {
+        let body: Vec<u8> = (0..100u8).collect();
+        // Every request brings 20 more bytes and is cut: 5 requests, more than MAX_RETRIES
+        let server = spawn({
+            let body = body.clone();
+            move |req| match req.range_start() {
+                Some(start) if start + 20 >= body.len() => Response::Partial { body: body.clone(), start },
+                Some(start) => Response::PartialCut { body: body.clone(), start, len: 20 },
+                None => Response::Cut { declared: body.len(), sent: body[..20].to_vec() },
+            }
+        })
+        .await;
+        let target = temp_target("progress-resets-retries");
+
+        download_file(&server.url("/pack.jar"), &target).await.unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        assert_eq!(server.stats.requests.load(Ordering::SeqCst), 5);
         cleanup(&target);
     }
 
@@ -770,11 +817,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_slow_download_that_keeps_arriving_is_not_cut_off() {
-        // 200 bytes at 10 bytes / 50 ms = 1 s in total, well over the 300 ms budget
+        // 200 bytes at 10 bytes / 20 ms = 400 ms in total, over the 300 ms budget, with gaps
+        // far below it even on a loaded machine
         let body: Vec<u8> = (0..200u8).collect();
         let server = spawn({
             let body = body.clone();
-            move |_| Response::Slow { body: body.clone(), chunk: 10, delay: Duration::from_millis(50) }
+            move |_| Response::Slow { body: body.clone(), chunk: 10, delay: Duration::from_millis(20) }
         })
         .await;
         let target = temp_target("slow");

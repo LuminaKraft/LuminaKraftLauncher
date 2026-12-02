@@ -190,6 +190,8 @@ export interface ModpackState {
   progress: ProgressInfo;
   progressHistory?: ProgressHistoryEntry[];
   lastEtaSeconds?: number;
+  /** Phase the progress history belongs to (the ETA is estimated per phase) */
+  phase?: string;
   translations?: {
     name?: string;
     description?: string;

@@ -96,7 +96,7 @@ where
             }
             
             // Check if file already exists with correct hash
-            if verify_file_hash(&dest_path, &file.hashes.sha1) {
+            if verify_file_hash_async(&dest_path, &file.hashes.sha1).await {
                 let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
                 let mod_progress = start_percentage + (completed as f32 / total_files as f32) * progress_range;
                 emit(format!("progress.downloadingModsProgress|{}|{}", completed, total_files), mod_progress, "file_already_exists".to_string());
@@ -143,7 +143,7 @@ where
                 if urls.is_empty() { urls.push(download_url.clone()); }
                 match crate::utils::downloader::download_file_budgeted(&urls, &dest_path, &activity).await {
                     Ok(()) => {
-                        if verify_file_hash(&dest_path, &file.hashes.sha1) {
+                        if verify_file_hash_async(&dest_path, &file.hashes.sha1).await {
                             let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
                             let mod_progress = start_percentage + (completed as f32 / total_files as f32) * progress_range;
                             emit(
@@ -178,6 +178,12 @@ where
                             network_waits += 1;
                             if network_waits < MAX_NETWORK_WAITS {
                                 println!("⚠️ [Modrinth] Network error for {} (wait {}/{}), retrying...", filename, network_waits, MAX_NETWORK_WAITS);
+                                let done = completed_count.load(Ordering::Relaxed);
+                                emit(
+                                    "progress.waitingForNetwork".to_string(),
+                                    start_percentage + (done as f32 / total_files as f32) * progress_range,
+                                    "waiting_for_network".to_string(),
+                                );
                                 tokio::time::sleep(crate::utils::downloader::NETWORK_WAIT).await;
                                 continue;
                             }
@@ -228,7 +234,7 @@ where
             .collect();
         let sha1_of: std::collections::HashMap<String, String> =
             pending.iter().map(|(file, _, _)| (file.path.clone(), file.hashes.sha1.clone())).collect();
-        let recovered = crate::utils::downloader::retry_failed_downloads(jobs, max_concurrent, |job| {
+        let recovered = crate::utils::downloader::retry_failed_downloads(jobs, max_concurrent, move |job| {
             sha1_of.get(&job.key).is_some_and(|sha1| verify_file_hash(&job.dest, sha1))
         })
         .await;
@@ -316,6 +322,12 @@ async fn fetch_version_info_by_hash(sha1: &str) -> Option<ModrinthVersion> {
     }
 }
 
+/// `verify_file_hash` on the blocking pool, for use inside async tasks
+pub async fn verify_file_hash_async(file_path: &std::path::Path, expected_sha1: &str) -> bool {
+    let (path, sha1) = (file_path.to_path_buf(), expected_sha1.to_string());
+    crate::utils::blocking(move || verify_file_hash(&path, &sha1)).await.unwrap_or(false)
+}
+
 /// Verify if a file exists and has the correct SHA1 hash
 pub fn verify_file_hash(file_path: &PathBuf, expected_sha1: &str) -> bool {
     if !file_path.exists() {
@@ -374,6 +386,86 @@ mod final_pass_tests {
 
         assert!(failed.is_empty(), "the final pass should have recovered it: {:?}", failed);
         assert_eq!(std::fs::read(instance.join("mods").join("a.jar")).unwrap(), content);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+}
+
+#[cfg(test)]
+mod blocking_tests {
+    use super::*;
+    use crate::utils::ticks_during;
+    use sha1::{Digest, Sha1};
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn hashing_a_big_file_does_not_freeze_the_runtime() {
+        let dir = std::env::temp_dir().join(format!("lk_blocking_mr_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("big.jar");
+        let bytes = vec![7u8; 64 * 1024 * 1024];
+        std::fs::write(&path, &bytes).unwrap();
+        let sha1 = format!("{:x}", Sha1::digest(&bytes));
+
+        let (ok, ticks) = ticks_during(verify_file_hash_async(&path, &sha1)).await;
+        assert!(ok, "the hash should still match");
+        assert!(ticks >= 3, "the runtime was blocked while hashing (only {} ticks)", ticks);
+        assert!(!verify_file_hash_async(&path, &"00".repeat(20)).await);
+        assert!(!verify_file_hash_async(&dir.join("missing.jar"), &sha1).await);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod waiting_message_tests {
+    use super::*;
+    use crate::utils::test_server::{spawn, Response};
+    use sha1::{Digest, Sha1};
+    use std::sync::{Arc, Mutex as StdMutex};
+
+    #[tokio::test]
+    async fn the_player_sees_waiting_for_network_while_files_download() {
+        let content = b"mrpack-mod-bytes".to_vec();
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        // The first round of 4 attempts is cut; the connection is back for the second round
+        let server = spawn({
+            let (content, hits) = (content.clone(), hits.clone());
+            move |_| {
+                if hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 4 {
+                    Response::Cut { declared: content.len(), sent: content[..4].to_vec() }
+                } else {
+                    Response::Ok(content.clone())
+                }
+            }
+        })
+        .await;
+        let manifest: ModrinthManifest = serde_json::from_value(serde_json::json!({
+            "formatVersion": 1, "game": "minecraft", "versionId": "1.0", "name": "Test",
+            "files": [{
+                "path": "mods/a.jar",
+                "hashes": { "sha1": format!("{:x}", Sha1::digest(&content)), "sha512": "unused" },
+                "downloads": [server.url("/a.jar")],
+                "fileSize": content.len()
+            }],
+            "dependencies": { "minecraft": "1.20.1" }
+        }))
+        .unwrap();
+        let instance = std::env::temp_dir().join(format!("lk-mr-waiting-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&instance);
+        let events: Arc<StdMutex<Vec<(String, f32, String)>>> = Arc::default();
+        let sink = events.clone();
+
+        let (failed, _) = download_files_with_failed_tracking(
+            &manifest, &instance, move |m, p, s| sink.lock().unwrap().push((m, p, s)), 10.0, 90.0,
+            &std::collections::HashSet::new(), Some(2),
+        )
+        .await
+        .unwrap();
+
+        assert!(failed.is_empty(), "{:?}", failed);
+        let events = events.lock().unwrap();
+        // The file recovered by itself, so the end-of-install pass (which reports at 90 %) never ran
+        let waiting: Vec<_> = events.iter().filter(|(m, _, _)| m == "progress.waitingForNetwork").collect();
+        assert!(!waiting.is_empty(), "no waiting-for-network message during the file download");
+        assert!(waiting.iter().all(|(_, p, s)| *p < 90.0 && s == "waiting_for_network"), "{:?}", waiting);
         let _ = std::fs::remove_dir_all(&instance);
     }
 }

@@ -37,6 +37,9 @@ pub enum Response {
     Partial { body: Vec<u8>, start: usize },
     /// 200 that promises `declared` bytes, sends `sent` and drops the connection
     Cut { declared: usize, sent: Vec<u8> },
+    /// 206 from `start` that promises the rest of `body` but sends only `len` bytes, then drops
+    /// the connection (a resumed download cut again)
+    PartialCut { body: Vec<u8>, start: usize, len: usize },
     /// An error status with no body (and an optional Retry-After, in seconds)
     Status { code: u16, retry_after: Option<u64> },
     /// 200 with the whole body written in `chunk`-byte pieces, `delay` apart
@@ -210,6 +213,17 @@ async fn write_response(stream: &mut TcpStream, response: Response) -> bool {
                 stream.write_all(head.as_bytes()).await?;
                 stream.write_all(rest).await?;
                 Ok(true)
+            }
+            Response::PartialCut { body, start, len } => {
+                let start = start.min(body.len());
+                let head = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\n\r\n",
+                    body.len() - start, start, body.len().saturating_sub(1), body.len()
+                );
+                stream.write_all(head.as_bytes()).await?;
+                stream.write_all(&body[start..(start + len).min(body.len())]).await?;
+                stream.flush().await?;
+                Ok(false)
             }
             Response::Cut { declared, sent } => {
                 let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", declared);

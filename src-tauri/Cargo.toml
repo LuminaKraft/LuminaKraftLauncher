@@ -58,6 +58,8 @@ tar = "0.4"
 # No features here, they're now in the tauri dependency
 default = []
 macos-no-sign = []
+# Test builds use production timings (waits, idle budget, shared HTTP client), to measure real downloads
+real-timings = []
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

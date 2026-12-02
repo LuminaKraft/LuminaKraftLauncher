@@ -306,6 +306,26 @@ pub fn verify_file_hash(file_path: &PathBuf, expected_hashes: &[FileHash]) -> bo
     false
 }
 
+/// `verify_file_hash` on the blocking pool, for use inside async tasks
+pub async fn verify_file_hash_async(file_path: &Path, expected_hashes: &[FileHash]) -> bool {
+    let (path, hashes) = (file_path.to_path_buf(), expected_hashes.to_vec());
+    crate::utils::blocking(move || verify_file_hash(&path, &hashes)).await.unwrap_or(false)
+}
+
+/// `is_shader_pack` on the blocking pool (it opens the zip and reads its directory)
+async fn is_shader_pack_async(path: &Path) -> bool {
+    let path = path.to_path_buf();
+    crate::utils::blocking(move || is_shader_pack(&path)).await.unwrap_or(false)
+}
+
+/// `move_to_shaderpacks` on the blocking pool (it may fall back to copying the file)
+async fn move_to_shaderpacks_async(from: &Path, to: &Path) -> std::io::Result<()> {
+    let (from, to) = (from.to_path_buf(), to.to_path_buf());
+    crate::utils::blocking(move || move_to_shaderpacks(&from, &to))
+        .await
+        .unwrap_or_else(|| Err(std::io::Error::other("shader pack move task panicked")))
+}
+
 /// A mod to try again at the end of the install
 struct RetryCandidate {
     file_id: i64,
@@ -447,7 +467,7 @@ where
             let mod_path = target_dir.join(file_name);
             // Shader packs are .zip too but belong in shaderpacks/ (Iris/Oculus only look there)
             let shader_path = instance_dir.join("shaderpacks").join(file_name);
-            if is_resourcepack && verify_file_hash(&shader_path, &file_info.hashes) {
+            if is_resourcepack && verify_file_hash_async(&shader_path, &file_info.hashes).await {
                 let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
                 let mod_progress = start_percentage + (completed as f32 / total_mods as f32) * progress_range;
                 emit(format!("progress.downloadingModsProgress|{}|{}", completed, total_mods), mod_progress, "mod_already_exists".to_string());
@@ -459,7 +479,7 @@ where
                 Some(url) if !url.is_empty() => url.clone(),
                 _ => {
                     // Check if file exists in mods/ folder
-                    if verify_file_hash(&mod_path, &file_info.hashes) {
+                    if verify_file_hash_async(&mod_path, &file_info.hashes).await {
                         let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
                         let mod_progress = start_percentage + (completed as f32 / total_mods as f32) * progress_range;
                         emit(format!("progress.downloadingModsProgress|{}|{}", completed, total_mods), mod_progress, "mod_already_exists".to_string());
@@ -468,7 +488,7 @@ where
 
                     // Check resourcepacks folder
                     let resourcepack_path = instance_dir.join("resourcepacks").join(file_name);
-                    if verify_file_hash(&resourcepack_path, &file_info.hashes) {
+                    if verify_file_hash_async(&resourcepack_path, &file_info.hashes).await {
                         let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
                         let mod_progress = start_percentage + (completed as f32 / total_mods as f32) * progress_range;
                         emit(format!("progress.downloadingModsProgress|{}|{}", completed, total_mods), mod_progress, "mod_already_exists".to_string());
@@ -503,7 +523,7 @@ where
             };
             
             // Check if file already exists with correct hash
-            if verify_file_hash(&mod_path, &file_info.hashes) {
+            if verify_file_hash_async(&mod_path, &file_info.hashes).await {
                 let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
                 let mod_progress = start_percentage + (completed as f32 / total_mods as f32) * progress_range;
                 emit(format!("progress.downloadingModsProgress|{}|{}", completed, total_mods), mod_progress, "mod_already_exists".to_string());
@@ -523,9 +543,9 @@ where
             loop {
                 match download_file_budgeted(&mirrors_for(&download_url), &mod_path, &activity).await {
                     Ok(()) => {
-                        if verify_file_hash(&mod_path, &file_info.hashes) {
-                            if is_resourcepack && is_shader_pack(&mod_path) {
-                                if let Err(e) = move_to_shaderpacks(&mod_path, &shader_path) {
+                        if verify_file_hash_async(&mod_path, &file_info.hashes).await {
+                            if is_resourcepack && is_shader_pack_async(&mod_path).await {
+                                if let Err(e) = move_to_shaderpacks_async(&mod_path, &shader_path).await {
                                     println!("⚠️ Could not move shader pack {}: {}", file_name, e);
                                 }
                             }
@@ -566,6 +586,12 @@ where
                             network_waits += 1;
                             if network_waits < MAX_NETWORK_WAITS {
                                 println!("⚠️ Network error for {} (wait {}/{}), retrying...", file_name, network_waits, MAX_NETWORK_WAITS);
+                                let done = completed_count.load(Ordering::Relaxed);
+                                emit(
+                                    "progress.waitingForNetwork".to_string(),
+                                    start_percentage + (done as f32 / total_mods as f32) * progress_range,
+                                    "waiting_for_network".to_string(),
+                                );
                                 tokio::time::sleep(NETWORK_WAIT).await;
                                 continue;
                             }
@@ -620,7 +646,7 @@ where
             .map(|c| (c.job.key.clone(), (c.file_id, c.is_resourcepack, c.shader_path.clone(), c.job.dest.clone())))
             .collect();
         let jobs: Vec<RetryJob> = candidates.into_iter().map(|c| c.job).collect();
-        let recovered = retry_failed_downloads(jobs, max_concurrent, |job| {
+        let recovered = retry_failed_downloads(jobs, max_concurrent, move |job| {
             hashes.get(&job.key).is_some_and(|expected| verify_file_hash(&job.dest, expected))
         })
         .await;
@@ -630,8 +656,8 @@ where
             for key in &recovered {
                 if let Some((file_id, is_resourcepack, shader_path, downloaded)) = extras.get(key) {
                     failed.retain(|f| f["fileId"].as_i64() != Some(*file_id));
-                    if *is_resourcepack && is_shader_pack(downloaded) {
-                        if let Err(e) = move_to_shaderpacks(downloaded, shader_path) {
+                    if *is_resourcepack && is_shader_pack_async(downloaded).await {
+                        if let Err(e) = move_to_shaderpacks_async(downloaded, shader_path).await {
                             println!("⚠️ Could not move shader pack {}: {}", downloaded.display(), e);
                         }
                     }
@@ -917,5 +943,100 @@ mod tests {
         assert!(!is_shader_pack(&texture));
         assert!(!is_shader_pack(&dir.join("missing.zip")));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod blocking_tests {
+    use super::*;
+    use crate::utils::ticks_during;
+    use sha1::{Digest, Sha1};
+
+    fn big_file(name: &str) -> (PathBuf, String) {
+        let dir = std::env::temp_dir().join(format!("lk_blocking_{}_{}", name, std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("big.jar");
+        let bytes = vec![7u8; 64 * 1024 * 1024];
+        std::fs::write(&path, &bytes).unwrap();
+        (path, format!("{:x}", Sha1::digest(&bytes)))
+    }
+
+    // On a single-threaded runtime, a hash that runs inline freezes every other task until it
+    // ends (zero ticks); on the blocking pool the timer keeps firing.
+    #[tokio::test(flavor = "current_thread")]
+    async fn hashing_a_big_mod_does_not_freeze_the_runtime() {
+        let (path, sha1) = big_file("cf");
+        let hashes = vec![FileHash { value: Some(sha1), algo: 1 }];
+        let (ok, ticks) = ticks_during(verify_file_hash_async(&path, &hashes)).await;
+        assert!(ok, "the hash should still match");
+        assert!(ticks >= 3, "the runtime was blocked while hashing (only {} ticks)", ticks);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_wrong_or_missing_hash_is_still_false() {
+        let (path, _) = big_file("cf_bad");
+        let wrong = vec![FileHash { value: Some("00".repeat(20)), algo: 1 }];
+        assert!(!verify_file_hash_async(&path, &wrong).await);
+        assert!(!verify_file_hash_async(&path.with_file_name("nope.jar"), &wrong).await);
+        assert!(!verify_file_hash_async(&path, &[]).await);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+}
+
+#[cfg(test)]
+mod waiting_message_tests {
+    use super::*;
+    use crate::utils::test_server::{spawn, Response};
+    use sha1::{Digest, Sha1};
+    use std::sync::{Arc, Mutex as StdMutex};
+
+    #[tokio::test]
+    async fn the_player_sees_waiting_for_network_while_mods_download() {
+        let content = b"mod-bytes-1234567890".to_vec();
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        // The first round of 4 attempts is cut; the connection is back for the second round
+        let server = spawn({
+            let (content, hits) = (content.clone(), hits.clone());
+            move |_| {
+                if hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 4 {
+                    Response::Cut { declared: content.len(), sent: content[..4].to_vec() }
+                } else {
+                    Response::Ok(content.clone())
+                }
+            }
+        })
+        .await;
+        let manifest: CurseForgeManifest = serde_json::from_value(serde_json::json!({
+            "minecraft": { "version": "1.20.1", "modLoaders": [{ "id": "forge-47.0.0", "primary": true }] },
+            "manifestType": "minecraftModpack", "manifestVersion": 1,
+            "name": "Test", "version": "1.0", "overrides": "overrides",
+            "files": [{ "projectID": 1001, "fileID": 1, "required": true }]
+        }))
+        .unwrap();
+        let info: ModFileInfo = serde_json::from_value(serde_json::json!({
+            "id": 1, "fileName": "a.jar", "downloadUrl": server.url("/a.jar"),
+            "hashes": [{ "value": format!("{:x}", Sha1::digest(&content)), "algo": 1 }], "modId": 1001
+        }))
+        .unwrap();
+        let instance = std::env::temp_dir().join(format!("lk-cf-waiting-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&instance);
+        let events: Arc<StdMutex<Vec<(String, f32, String)>>> = Arc::default();
+        let sink = events.clone();
+
+        let failed = download_mods_with_failed_tracking(
+            &manifest, &instance, move |m, p, s| sink.lock().unwrap().push((m, p, s)), 10.0, 90.0, None, "key",
+            &std::collections::HashSet::new(), Some(vec![info]), Some(2),
+        )
+        .await
+        .unwrap();
+
+        assert!(failed.is_empty(), "{:?}", failed);
+        let events = events.lock().unwrap();
+        // The mod recovered by itself, so the end-of-install pass (which reports at 90 %) never ran
+        let waiting: Vec<_> = events.iter().filter(|(m, _, _)| m == "progress.waitingForNetwork").collect();
+        assert!(!waiting.is_empty(), "no waiting-for-network message during the mod download");
+        assert!(waiting.iter().all(|(_, p, s)| *p < 90.0 && s == "waiting_for_network"), "{:?}", waiting);
+        let _ = std::fs::remove_dir_all(&instance);
     }
 }
