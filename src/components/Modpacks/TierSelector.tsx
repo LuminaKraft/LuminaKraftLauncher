@@ -12,13 +12,15 @@ interface TierSelectorProps {
   installed: boolean;
   /** Game running or install in progress: the switch is refused by the backend then */
   disabled?: boolean;
+  /** Changes when an install/update finishes, so the list is read again */
+  reloadKey?: string;
 }
 
 /**
  * Tier ("gama") of an installed modpack that ships a luminakraft-tiers.json. Hidden for
  * modpacks without tiers. Switching only renames mods, so it is instant.
  */
-export function TierSelector({ modpackId, installed, disabled = false }: TierSelectorProps) {
+export function TierSelector({ modpackId, installed, disabled = false, reloadKey }: TierSelectorProps) {
   const { t } = useTranslation();
   const [info, setInfo] = useState<InstanceTiers | null>(null);
   const [suggested, setSuggested] = useState<Tier | null>(null);
@@ -34,7 +36,7 @@ export function TierSelector({ modpackId, installed, disabled = false }: TierSel
     } catch {
       setInfo(null);
     }
-  }, [modpackId, installed]);
+  }, [modpackId, installed, reloadKey]); // reloadKey re-runs the load after an update
 
   useEffect(() => {
     void load();

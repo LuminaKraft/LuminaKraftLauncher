@@ -159,8 +159,9 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
   };
 
   const handleToggleActive = async (modpackId: string, currentState: boolean) => {
-    // Optimistic: flip the card now and roll back if the server refuses
-    const previous = modpacks;
+    // Optimistic: flip the card now and roll back only this card if the server refuses
+    const rollback = () =>
+      setModpacks(prev => prev.map(m => (m.id === modpackId ? { ...m, is_active: currentState } : m)));
     setModpacks(prev => prev.map(m => (m.id === modpackId ? { ...m, is_active: !currentState } : m)));
 
     try {
@@ -168,7 +169,7 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
         await authService.ensureRolesFresh();
       } catch (syncError) {
         console.error('Failed to sync roles:', syncError);
-        setModpacks(previous);
+        rollback();
         toast.error(t('errors.failedVerifyPermissions'));
         return;
       }
@@ -178,12 +179,12 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
       });
 
       if (!success) {
-        setModpacks(previous);
+        rollback();
         toast.error(t('publishedModpacks.toast.updateError', { error }));
       }
     } catch (error) {
       console.error('Error toggling modpack status:', error);
-      setModpacks(previous);
+      rollback();
       toast.error(t('publishedModpacks.toast.updateFailed'));
     }
   };
@@ -196,9 +197,11 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
   const handleDeleteConfirm = async () => {
     if (!selectedModpack) return;
 
-    // Optimistic: remove the card now and put it back if the delete fails
-    const previous = modpacks;
-    const targetId = selectedModpack.id;
+    // Optimistic: remove the card now and put it back (only it) if the delete fails
+    const removed = selectedModpack;
+    const targetId = removed.id;
+    const putBack = () =>
+      setModpacks(prev => (prev.some(m => m.id === targetId) ? prev : [removed, ...prev]));
     setModpacks(prev => prev.filter(m => m.id !== targetId));
 
     try {
@@ -206,7 +209,7 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
         await authService.ensureRolesFresh();
       } catch (syncError) {
         console.error('Failed to sync roles:', syncError);
-        setModpacks(previous);
+        putBack();
         toast.error(t('errors.failedVerifyPermissions'));
         return;
       }
@@ -214,12 +217,12 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
       const { success, error } = await service.deleteModpack(targetId);
 
       if (!success) {
-        setModpacks(previous);
+        putBack();
         toast.error(t('publishedModpacks.toast.deleteError', { error }));
       }
     } catch (error) {
       console.error('Error deleting modpack:', error);
-      setModpacks(previous);
+      putBack();
       toast.error(t('publishedModpacks.toast.deleteFailed'));
     } finally {
       setSelectedModpack(null);

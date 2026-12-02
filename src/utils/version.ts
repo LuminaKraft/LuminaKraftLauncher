@@ -10,7 +10,8 @@ export function compareVersions(a: string, b: string): number {
   const [aBase, aPre] = splitVersion(a);
   const [bBase, bPre] = splitVersion(b);
 
-  for (let i = 0; i < 3; i++) {
+  // Every numeric part counts (1.0.0.1 vs 1.0.0.2), not just major.minor.patch
+  for (let i = 0; i < Math.max(aBase.length, bBase.length); i++) {
     const diff = (aBase[i] || 0) - (bBase[i] || 0);
     if (diff !== 0) return diff;
   }

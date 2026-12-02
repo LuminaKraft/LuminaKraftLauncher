@@ -21,6 +21,13 @@ describe('compareVersions', () => {
   });
 });
 
+describe('compareVersions with more than three parts', () => {
+  it('compares a fourth part', () => {
+    expect(compareVersions('1.2.3.5', '1.2.3.4')).toBeGreaterThan(0);
+    expect(compareVersions('1.2.3', '1.2.3.0')).toBe(0);
+  });
+});
+
 describe('pickLatestVersionRow', () => {
   it('picks the highest version even when an older one was uploaded later', () => {
     const rows = [

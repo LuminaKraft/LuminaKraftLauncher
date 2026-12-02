@@ -62,12 +62,16 @@ class AuthService {
   }
   private isSyncingDiscord: boolean = false; // Lock to prevent concurrent Discord data syncs
   private static readonly ROLE_FRESH_MS = 5 * 60 * 1000;
+  private lastRoleSyncUserId: string | null = null; // Account the last sync was for
   private lastRoleSyncAt: number = 0; // Last successful role sync in this session (ms)
   private isSyncingRoles: boolean = false; // Lock to prevent concurrent Discord role syncs
 
   private constructor() {
     // Globally listen to auth state changes to ensure caches don't persist across sessions
     supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        this.lastRoleSyncAt = 0;
+      }
       if (event === 'SIGNED_OUT' || event === 'SIGNED_IN' || event === 'USER_UPDATED') {
         this.clearPermissionCache();
       }
@@ -895,6 +899,7 @@ class AuthService {
       // nothing to wait for before components refresh their data
       if (data.success) {
         this.lastRoleSyncAt = Date.now();
+        this.lastRoleSyncUserId = session.user.id;
         this.emitProfileUpdate();
       }
 
@@ -915,7 +920,11 @@ class AuthService {
    * permissions through RLS.
    */
   async ensureRolesFresh(maxAgeMs: number = AuthService.ROLE_FRESH_MS): Promise<void> {
-    if (Date.now() - this.lastRoleSyncAt < maxAgeMs) return;
+    if (Date.now() - this.lastRoleSyncAt < maxAgeMs) {
+      // getSession reads the stored session: no network. A different account re-syncs.
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user.id === this.lastRoleSyncUserId) return;
+    }
     await this.syncDiscordRoles();
   }
 

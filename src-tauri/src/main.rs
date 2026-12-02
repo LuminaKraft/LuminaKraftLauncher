@@ -687,12 +687,19 @@ async fn set_instance_tier(modpack_id: String, tier: String) -> Result<(), Strin
 
     let dir = instance_dir.clone();
     let wanted = tier.clone();
+    let previous_tier = previous.clone();
     let desc = descriptor.clone();
     let mut integrity = metadata.integrity.take();
     let integrity = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<modpack::integrity::IntegrityData>> {
         modpack::tiers::apply_tier(&dir, &desc, &wanted)?;
         if let Some(data) = integrity.as_mut() {
-            modpack::integrity::sync_tier_hashes(data, &dir, &desc.paths_off(&wanted), &desc.paths_on(&wanted))?;
+            if let Err(e) = modpack::integrity::sync_tier_hashes(data, &dir, &desc.paths_off(&wanted), &desc.paths_on(&wanted)) {
+                // Could not re-hash: put the files back so disk and instance.json agree
+                if let Some(old) = previous_tier.as_deref() {
+                    let _ = modpack::tiers::apply_tier(&dir, &desc, old);
+                }
+                return Err(e);
+            }
         }
         Ok(integrity)
     })

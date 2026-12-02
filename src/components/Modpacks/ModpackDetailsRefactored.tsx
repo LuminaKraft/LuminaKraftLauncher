@@ -500,6 +500,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
                 <TierSelector
                   modpackId={modpack.id}
                   installed={liveState.installed}
+                  reloadKey={instanceMetadata?.installedAt}
                   disabled={liveState.status === 'running' || liveState.downloading}
                 />
                 <ModpackInfo modpack={modpack} />

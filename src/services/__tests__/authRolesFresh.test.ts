@@ -18,15 +18,24 @@ vi.mock('../supabaseClient', () => ({
 }));
 
 import AuthService from '../authService';
+import { supabase } from '../supabaseClient';
 
 describe('AuthService.ensureRolesFresh', () => {
   it('skips the sync when roles were refreshed recently and syncs when stale', async () => {
     const auth = AuthService.getInstance() as any;
     const sync = vi.spyOn(auth, 'syncDiscordRoles').mockResolvedValue(true);
 
+    vi.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: { user: { id: 'a' } } } } as any);
     auth.lastRoleSyncAt = Date.now() - 1000;
+    auth.lastRoleSyncUserId = 'a';
     await auth.ensureRolesFresh();
     expect(sync).not.toHaveBeenCalled();
+
+    // Another account signed in since: sync again even though it was recent
+    auth.lastRoleSyncUserId = 'someone-else';
+    await auth.ensureRolesFresh();
+    expect(sync).toHaveBeenCalledTimes(1);
+    sync.mockClear();
 
     auth.lastRoleSyncAt = Date.now() - 10 * 60 * 1000;
     await auth.ensureRolesFresh();
