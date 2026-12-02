@@ -1382,7 +1382,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                                       });
                                     }
                                   }}
-                                  placeholder="e.g. kubejs/server_scripts, defaultconfigs"
+                                  placeholder={t('common.examplePaths')}
                                 />
                                 <p className="text-[11px] text-fg-muted text-right">
                                   {t('profileOptions.stability.customPaths.hint')}
@@ -1513,7 +1513,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                       value={formData.gamemode || ''}
                       onChange={(e) => updateFormData('gamemode', e.target.value)}
                       className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
-                      placeholder="survival, creative, pvp, rpg, etc."
+                      placeholder={t('common.exampleGamemode')}
                     />
                   </div>
                   <div>
@@ -1640,7 +1640,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                               value={feature.icon}
                               onChange={(e) => updateFeatureIcon(index, e.target.value)}
                               className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500"
-                              placeholder="e.g. fa-star"
+                              placeholder={t('common.exampleFeatureIcon')}
                             />
                           </div>
                           <div className="md:col-span-2">

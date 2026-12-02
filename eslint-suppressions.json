@@ -41,7 +41,7 @@
   },
   "src/components/Modpacks/EditModpackForm.tsx": {
     "no-restricted-syntax": {
-      "count": 18
+      "count": 13
     }
   },
   "src/components/Modpacks/IntegrityErrorModal.tsx": {
@@ -56,12 +56,12 @@
   },
   "src/components/Modpacks/ProfileOptionsModal.tsx": {
     "no-restricted-syntax": {
-      "count": 33
+      "count": 29
     }
   },
   "src/components/Modpacks/PublishModpackForm.tsx": {
     "no-restricted-syntax": {
-      "count": 17
+      "count": 14
     }
   },
   "src/components/Modpacks/PublishedModpacksPage.tsx": {
@@ -81,7 +81,7 @@
   },
   "src/components/Settings/DiscordAuth.tsx": {
     "no-restricted-syntax": {
-      "count": 4
+      "count": 3
     }
   },
   "src/components/Settings/SettingsPage.tsx": {

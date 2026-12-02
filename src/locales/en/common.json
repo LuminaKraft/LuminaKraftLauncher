@@ -749,6 +749,15 @@
     "loadFailed": "Could not read storage usage"
   },
   "common": {
+    "altLogo": "Logo",
+    "altLogoPreview": "Logo preview",
+    "altBanner": "Banner",
+    "altBannerPreview": "Banner preview",
+    "altScreenshot": "Screenshot",
+    "altDiscordAvatar": "Discord avatar",
+    "exampleGamemode": "survival, creative, pvp, rpg, etc.",
+    "examplePaths": "e.g. kubejs/server_scripts, defaultconfigs",
+    "exampleFeatureIcon": "e.g. fa-star",
     "change": "Change",
     "custom": "Custom",
     "customPaths": "Custom paths",

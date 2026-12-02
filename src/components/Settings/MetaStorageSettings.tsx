@@ -57,12 +57,19 @@ const MetaStorageSettings: React.FC = () => {
       </div>
 
       {/* Minecraft versions */}
-      <div className="p-4 bg-dark-700 rounded-lg cursor-pointer" onClick={toggleMinecraft}>
-        <p className="text-dark-300 text-sm font-medium mb-1 flex justify-between items-center">
-          {t('metaStorage.minecraftVersions')}
-          <span className="text-dark-400 text-xs">{showMinecraft ? '▲' : '▼'}</span>
-        </p>
-        <p className="text-white text-lg font-semibold mb-2">{storageInfo.minecraft_versions_count}</p>
+      <div className="p-4 bg-dark-700 rounded-lg">
+        <button
+          type="button"
+          aria-expanded={showMinecraft}
+          onClick={toggleMinecraft}
+          className="block w-full text-left rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lumina-400"
+        >
+          <span className="text-dark-300 text-sm font-medium mb-1 flex justify-between items-center">
+            {t('metaStorage.minecraftVersions')}
+            <span className="text-dark-400 text-xs" aria-hidden="true">{showMinecraft ? '▲' : '▼'}</span>
+          </span>
+          <span className="block text-white text-lg font-semibold mb-2">{storageInfo.minecraft_versions_count}</span>
+        </button>
         {showMinecraft && (
           <ul className="text-xs text-dark-300 max-h-48 overflow-auto space-y-1 list-disc ml-4">
             {(minecraftVersions ?? []).map(v => (

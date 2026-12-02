@@ -750,6 +750,15 @@
     "launchSuccess": "Lanzamiento exitoso"
   },
   "common": {
+    "altLogo": "Logo",
+    "altLogoPreview": "Vista previa del logo",
+    "altBanner": "Banner",
+    "altBannerPreview": "Vista previa del banner",
+    "altScreenshot": "Captura de pantalla",
+    "altDiscordAvatar": "Avatar de Discord",
+    "exampleGamemode": "supervivencia, creativo, pvp, rpg, etc.",
+    "examplePaths": "p. ej. kubejs/server_scripts, defaultconfigs",
+    "exampleFeatureIcon": "p. ej. fa-star",
     "change": "Cambiar",
     "custom": "Personalizado",
     "customPaths": "Rutas personalizadas",

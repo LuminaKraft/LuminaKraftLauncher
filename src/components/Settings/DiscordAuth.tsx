@@ -210,7 +210,7 @@ export default function DiscordAuth({
             {discordAccount.avatar ? (
               <img
                 src={`https://cdn.discordapp.com/avatars/${discordAccount.id}/${discordAccount.avatar}.webp?size=40`}
-                alt="Discord avatar"
+                alt={t('common.altDiscordAvatar')}
                 className="w-10 h-10 rounded-full"
                 onError={(e) => {
                   // Fallback to PNG if WebP fails

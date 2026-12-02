@@ -424,9 +424,9 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                 onClick={() => logoInputRef.current?.click()}
               >
                 {logoPreviewUrl ? (
-                  <img src={logoPreviewUrl} alt="Logo Preview" className="w-full h-full object-cover" />
+                  <img src={logoPreviewUrl} alt={t('common.altLogoPreview')} className="w-full h-full object-cover" />
                 ) : logoUrl ? (
-                  <img src={logoUrl} alt="Logo" className="w-full h-full object-cover" />
+                  <img src={logoUrl} alt={t('common.altLogo')} className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white text-xl font-bold">
                     {displayName.charAt(0).toUpperCase()}
@@ -443,9 +443,9 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                 onClick={() => bannerInputRef.current?.click()}
               >
                 {bannerPreviewUrl ? (
-                  <img src={bannerPreviewUrl} alt="Banner Preview" className="w-full h-full object-cover" />
+                  <img src={bannerPreviewUrl} alt={t('common.altBannerPreview')} className="w-full h-full object-cover" />
                 ) : bannerUrl ? (
-                  <img src={bannerUrl} alt="Banner" className="w-full h-full object-cover" />
+                  <img src={bannerUrl} alt={t('common.altBanner')} className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full bg-gradient-to-r from-purple-500 to-pink-600"></div>
                 )}

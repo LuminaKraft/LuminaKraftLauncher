@@ -884,7 +884,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                       value={formData.gamemode}
                       onChange={(e) => updateFormData('gamemode', e.target.value)}
                       className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
-                      placeholder="survival, creative, pvp, rpg, etc."
+                      placeholder={t('common.exampleGamemode')}
                     />
                   </div>
                   <div>
@@ -938,7 +938,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         }`}
                     >
                       {formData.logoUrl ? (
-                        <img src={formData.logoUrl} alt="Logo" className="w-32 h-32 object-contain mx-auto rounded-lg" />
+                        <img src={formData.logoUrl} alt={t('common.altLogo')} className="w-32 h-32 object-contain mx-auto rounded-lg" />
                       ) : (
                         <div className="py-8 text-fg-muted">{t('editModpack.media.noLogoUploaded')}</div>
                       )}
@@ -972,7 +972,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         }`}
                     >
                       {formData.bannerUrl ? (
-                        <img src={formData.bannerUrl} alt="Banner" className="w-full h-32 object-cover mx-auto rounded-lg" />
+                        <img src={formData.bannerUrl} alt={t('common.altBanner')} className="w-full h-32 object-cover mx-auto rounded-lg" />
                       ) : (
                         <div className="py-8 text-fg-muted">{t('editModpack.media.noBannerUploaded')}</div>
                       )}
@@ -1035,7 +1035,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                       <div key={img.id} className="relative group">
                         <img
                           src={img.image_url}
-                          alt="Screenshot"
+                          alt={t('common.altScreenshot')}
                           className="w-full h-48 object-cover rounded-lg border border-line"
                         />
                         <button
@@ -1542,7 +1542,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                                           });
                                         }
                                       }}
-                                      placeholder="e.g. kubejs/server_scripts, defaultconfigs"
+                                      placeholder={t('common.examplePaths')}
                                     />
                                     <p className="text-[11px] text-fg-muted text-right">
                                       {t('profileOptions.stability.customPaths.hint')}
