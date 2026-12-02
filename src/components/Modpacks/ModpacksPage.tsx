@@ -124,7 +124,8 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
     withDelay(async () => {
       setSelectedModpack(modpack);
       setShowingDetails(true);
-      await loadDetails();
+      // Not awaited: the page opens with the catalog data and fills in the details
+      loadDetails();
       withDelay(() => {
         setIsTransitioning(false);
       }, 50);

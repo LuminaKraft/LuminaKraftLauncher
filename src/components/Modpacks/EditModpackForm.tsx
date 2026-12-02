@@ -192,8 +192,15 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
       });
       setTopProtectionMode((modpackData.allow_custom_mods ?? true) && (modpackData.allow_custom_resourcepacks ?? true) ? 'open' : 'protected');
 
-      // 2. Fetch Features
-      const featuresResult = await service.getModpackFeatures(modpackId);
+      // The form already has what it needs to render; features, images and
+      // versions are independent, so fetch them together instead of one by one
+      setLoading(false);
+      const [featuresResult, imagesResult, versionsResult] = await Promise.all([
+        service.getModpackFeatures(modpackId),
+        service.getModpackImages(modpackId),
+        service.getModpackVersions(modpackId),
+      ]);
+
       if (featuresResult.success && featuresResult.data) {
         setFeatures(featuresResult.data.map(f => ({
           id: f.id,
@@ -202,15 +209,9 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
           icon: f.icon
         })));
       }
-
-      // 3. Fetch Images
-      const imagesResult = await service.getModpackImages(modpackId);
       if (imagesResult.success && imagesResult.data) {
         setImages(imagesResult.data);
       }
-
-      // 4. Fetch Versions
-      const versionsResult = await service.getModpackVersions(modpackId);
       if (versionsResult.success && versionsResult.data) {
         setVersions(versionsResult.data);
       }
