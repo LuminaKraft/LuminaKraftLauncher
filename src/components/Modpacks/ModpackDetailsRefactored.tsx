@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import LogsSection from './Details/Sections/LogsSection';
 import ScreenshotsSection from './Details/Sections/ScreenshotsSection';
 import VersionsSection from './Details/Sections/VersionsSection';
+import { TierSelector } from './TierSelector';
 import { listen } from '@tauri-apps/api/event';
 import type { Modpack, ModpackState, ProgressInfo } from '../../types/launcher';
 import { useLauncher } from '../../contexts/LauncherContext';
@@ -495,6 +496,11 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
                   showProfileOptions={showProfileOptions}
                   setShowProfileOptions={setShowProfileOptions}
                   onNavigate={onNavigate}
+                />
+                <TierSelector
+                  modpackId={modpack.id}
+                  installed={liveState.installed}
+                  disabled={liveState.status === 'running' || liveState.downloading}
                 />
                 <ModpackInfo modpack={modpack} />
                 {/* System Requirements - Only show in read-only mode */}

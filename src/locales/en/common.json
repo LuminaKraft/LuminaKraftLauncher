@@ -1513,6 +1513,23 @@
     "connectionTitle": "Connection error",
     "connectionHelp": "Could not reach LuminaKraft. Check your internet connection and try again."
   },
+  "tiers": {
+    "title": "Tier",
+    "description": "Pick how heavy the modpack runs. Changing it only switches mods on or off: nothing is downloaded and your worlds are not touched.",
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "disabledMods": "{{count}} mods off",
+    "allOn": "Everything on",
+    "suggested": "Suggested for your PC",
+    "current": "Current",
+    "changed": "Tier changed to {{tier}}",
+    "errors": {
+      "busy": "Close the game (or wait for the install to finish) to change the tier.",
+      "unavailable": "This tier is not available for this install.",
+      "generic": "Could not change the tier."
+    }
+  },
   "worldBackups": {
     "title": "World backups",
     "desc": "Copies made before updates and reinstalls. Restoring keeps your current worlds in a \"saves.before-restore\" folder.",

@@ -1524,6 +1524,23 @@
     "connectionTitle": "Error de conexión",
     "connectionHelp": "No se pudo conectar con LuminaKraft. Comprueba tu conexión a internet y vuelve a intentarlo."
   },
+  "tiers": {
+    "title": "Gama",
+    "description": "Elige lo pesado que va el modpack. Cambiarla solo activa o desactiva mods: no se descarga nada y tus mundos no se tocan.",
+    "low": "Baja",
+    "medium": "Media",
+    "high": "Alta",
+    "disabledMods": "{{count}} mods desactivados",
+    "allOn": "Todo activado",
+    "suggested": "Sugerida para tu PC",
+    "current": "Actual",
+    "changed": "Gama cambiada a {{tier}}",
+    "errors": {
+      "busy": "Cierra el juego (o espera a que acabe la instalación) para cambiar la gama.",
+      "unavailable": "Esta gama no está disponible en esta instalación.",
+      "generic": "No se pudo cambiar la gama."
+    }
+  },
   "worldBackups": {
     "title": "Copias de mundos",
     "desc": "Copias hechas antes de actualizar o reinstalar. Al restaurar, tus mundos actuales se guardan en una carpeta \"saves.before-restore\".",
