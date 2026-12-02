@@ -398,6 +398,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     const handleProfileUpdate = () => {
       setIsAuthenticating(false);
       refreshUserProfile();
+      // Cleared here, right before reading: a listener inside the service would run too late
+      ModpackManagementService.getInstance().clearCache();
       refreshPermissions(); // Also refresh permissions when profile updates
     };
 
@@ -632,6 +634,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         updateUserSettings({
           discordAccount: undefined,
         });
+        // What the previous account was allowed to do ends with its session
+        dispatch({ type: 'SET_USER_PERMISSIONS', payload: null });
       }
     });
 
