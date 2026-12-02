@@ -82,7 +82,7 @@ describe('EditModpackForm: optimistic switches and delete', () => {
 
     fireEvent.click(visibilityBtn());
     expect(visibilityBtn().textContent).toBe('editModpack.settings.publishModpack'); // before the answer
-    expect(service.updateModpack).toHaveBeenCalledWith('pack-1', { isActive: false });
+    await waitFor(() => expect(service.updateModpack).toHaveBeenCalledWith('pack-1', { isActive: false }));
 
     await act(async () => server.resolve({ success: true }));
     expect(visibilityBtn().textContent).toBe('editModpack.settings.publishModpack');
@@ -139,5 +139,31 @@ describe('EditModpackForm: optimistic switches and delete', () => {
     await confirmDelete();
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('toast.deleteModpackFailed', { id: 'toast-id' }));
     expect(onNavigate).not.toHaveBeenCalled();
+  });
+  describe('two switches in a row', () => {
+    it('ends where the server is when the first is refused and the second accepted', async () => {
+      service.updateModpack
+        .mockResolvedValueOnce({ success: false, error: 'first refused' })
+        .mockResolvedValueOnce({ success: true });
+      await renderSettingsTab();
+
+      fireEvent.click(visibilityBtn()); // hide
+      fireEvent.click(visibilityBtn()); // show again
+      await waitFor(() => expect(service.updateModpack).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+
+      expect(visibilityBtn().textContent).toBe('editModpack.settings.hideModpack'); // still visible, as on the server
+    });
+
+    it('ends where the server is when both are refused', async () => {
+      service.updateModpack.mockResolvedValue({ success: false, error: 'refused' });
+      await renderSettingsTab();
+
+      fireEvent.click(visibilityBtn());
+      fireEvent.click(visibilityBtn());
+      await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
+
+      expect(visibilityBtn().textContent).toBe('editModpack.settings.hideModpack');
+    });
   });
 });

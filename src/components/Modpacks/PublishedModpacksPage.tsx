@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { Plus, Edit, Trash2, Eye, EyeOff, Download, Cloud, Lock, RefreshCw } from 'lucide-react';
@@ -9,6 +9,7 @@ import { LoadingModal } from '../Common/LoadingModal';
 import { SkeletonGrid } from '../Common/SkeletonCard';
 import { supabase } from '../../services/supabaseClient';
 import { openExternal, DISCORD_INVITE_URL } from '../../utils/openExternal';
+import { createSerialQueue } from '../../utils/serialQueue';
 
 interface Modpack {
   id: string;
@@ -50,6 +51,11 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
   const [userRole, setUserRole] = useState<'admin' | 'partner' | 'user' | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
   const [userPartnerId, setUserPartnerId] = useState<string | null>(null);
+
+  // Requests for one modpack go out in click order; `confirmedActive` is what the
+  // server last confirmed for each card, which a refused request falls back to
+  const queue = useRef(createSerialQueue()).current;
+  const confirmedActive = useRef(new Map<string, boolean>());
 
   const handleOpenUrl = async (url: string) => {
     try {
@@ -148,6 +154,7 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
       // Load user's modpacks only if authenticated (cached at service level)
       if (hasPermission) {
         const userModpacks = await service.getUserModpacks();
+        confirmedActive.current.clear();
         setModpacks(userModpacks);
       }
     } catch (error) {
@@ -158,29 +165,34 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
     }
   };
 
-  const handleToggleActive = async (modpackId: string, currentState: boolean) => {
-    // Optimistic: flip the card now and roll back only this card if the server refuses
-    const rollback = () =>
-      setModpacks(prev => prev.map(m => (m.id === modpackId ? { ...m, is_active: currentState } : m)));
-    setModpacks(prev => prev.map(m => (m.id === modpackId ? { ...m, is_active: !currentState } : m)));
+  const handleToggleActive = (modpackId: string, currentState: boolean) => {
+    // Optimistic: flip the card now. Two quick clicks queue two requests, so a
+    // refusal must restore what the server holds, not what this click started from
+    if (!confirmedActive.current.has(modpackId)) confirmedActive.current.set(modpackId, currentState);
+    const target = !currentState;
+    const setActive = (value: boolean) =>
+      setModpacks(prev => prev.map(m => (m.id === modpackId ? { ...m, is_active: value } : m)));
+    setActive(target);
 
-    try {
-      // syncDiscordRoles reports failure by returning false, never by throwing
-      await authService.ensureRolesFresh();
+    return queue.run(modpackId, async (isLast) => {
+      try {
+        // syncDiscordRoles reports failure by returning false, never by throwing
+        await authService.ensureRolesFresh();
 
-      const { success, error } = await service.updateModpack(modpackId, {
-        isActive: !currentState
-      });
+        const { success, error } = await service.updateModpack(modpackId, { isActive: target });
 
-      if (!success) {
-        rollback();
-        toast.error(t('publishedModpacks.toast.updateError', { error }));
+        if (success) {
+          confirmedActive.current.set(modpackId, target);
+        } else {
+          toast.error(t('publishedModpacks.toast.updateError', { error }));
+        }
+      } catch (error) {
+        console.error('Error toggling modpack status:', error);
+        toast.error(t('publishedModpacks.toast.updateFailed'));
       }
-    } catch (error) {
-      console.error('Error toggling modpack status:', error);
-      rollback();
-      toast.error(t('publishedModpacks.toast.updateFailed'));
-    }
+      // Only the last queued click settles the card; earlier ones would flash a state already moved past
+      if (isLast()) setActive(confirmedActive.current.get(modpackId) ?? currentState);
+    });
   };
 
   const handleDelete = (modpack: Modpack) => {
@@ -195,25 +207,29 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
     const removed = selectedModpack;
     const targetId = removed.id;
     const putBack = () =>
-      setModpacks(prev => (prev.some(m => m.id === targetId) ? prev : [removed, ...prev]));
+      setModpacks(prev => (prev.some(m => m.id === targetId)
+        ? prev
+        : [{ ...removed, is_active: confirmedActive.current.get(targetId) ?? removed.is_active }, ...prev]));
     setModpacks(prev => prev.filter(m => m.id !== targetId));
 
-    try {
-      await authService.ensureRolesFresh();
+    // Behind any hide/show still in flight for this card, so it cannot land after the delete
+    await queue.run(targetId, async () => {
+      try {
+        await authService.ensureRolesFresh();
 
-      const { success, error } = await service.deleteModpack(targetId);
+        const { success, error } = await service.deleteModpack(targetId);
 
-      if (!success) {
+        if (!success) {
+          putBack();
+          toast.error(t('publishedModpacks.toast.deleteError', { error }));
+        }
+      } catch (error) {
+        console.error('Error deleting modpack:', error);
         putBack();
-        toast.error(t('publishedModpacks.toast.deleteError', { error }));
+        toast.error(t('publishedModpacks.toast.deleteFailed'));
       }
-    } catch (error) {
-      console.error('Error deleting modpack:', error);
-      putBack();
-      toast.error(t('publishedModpacks.toast.deleteFailed'));
-    } finally {
-      setSelectedModpack(null);
-    }
+    });
+    setSelectedModpack(null);
   };
 
   const getTranslatedName = (nameI18n: Record<string, string>) => {

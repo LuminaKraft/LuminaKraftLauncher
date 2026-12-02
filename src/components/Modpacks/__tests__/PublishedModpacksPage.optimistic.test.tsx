@@ -177,4 +177,43 @@ describe('PublishedModpacksPage: optimistic hide, show and delete', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('publishedModpacks.toast.deleteFailed'));
     expect(screen.getByText('Pack a')).toBeInTheDocument();
   });
+  describe('two operations in a row on the same modpack', () => {
+    it('ends where the server is when the first fails and the second succeeds', async () => {
+      service.updateModpack
+        .mockResolvedValueOnce({ success: false, error: 'first refused' })
+        .mockResolvedValueOnce({ success: true });
+      await renderPage();
+
+      fireEvent.click(hideBtn('Pack a')); // hide
+      fireEvent.click(hideBtn('Pack a')); // change of mind: show again
+      await waitFor(() => expect(service.updateModpack).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+
+      // The server never hid it (the first was refused, the second only re-showed it)
+      expect(isShownAsActive('Pack a')).toBe(true);
+    });
+
+    it('ends where the server is when both are refused', async () => {
+      service.updateModpack.mockResolvedValue({ success: false, error: 'refused' });
+      await renderPage();
+
+      fireEvent.click(hideBtn('Pack a'));
+      fireEvent.click(hideBtn('Pack a'));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
+
+      // Nothing ever changed on the server: the card must read "active", as it did
+      expect(isShownAsActive('Pack a')).toBe(true);
+    });
+
+    it('does not delete a modpack whose hide is still pending behind a failure', async () => {
+      service.updateModpack.mockResolvedValue({ success: false, error: 'refused' });
+      service.deleteModpack.mockResolvedValue({ success: true });
+      await renderPage();
+
+      fireEvent.click(hideBtn('Pack a'));
+      await confirmDelete('Pack a');
+      await waitFor(() => expect(service.deleteModpack).toHaveBeenCalledWith('a'));
+      expect(screen.queryByText('Pack a')).not.toBeInTheDocument();
+    });
+  });
 });

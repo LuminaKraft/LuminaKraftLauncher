@@ -21,6 +21,7 @@ import JSZip from 'jszip';
 import { classifyProtectedPath, normalizeProtectedPath } from '../../utils/protectedPaths';
 import { openExternal } from '../../utils/openExternal';
 import { compareVersions } from '../../utils/version';
+import { createSerialQueue } from '../../utils/serialQueue';
 
 interface Feature {
   id?: string;
@@ -91,6 +92,10 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
   const [versions, setVersions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [isUpdating, setIsUpdating] = useState(false);
+  // The two switches write to the server in click order; `confirmedSwitches` is what
+  // it last confirmed, which a refused switch falls back to
+  const switchQueue = useRef(createSerialQueue()).current;
+  const confirmedSwitches = useRef({ isActive: false, isComingSoon: false });
 
   // Version Upload State
   const [newVersion, setNewVersion] = useState('');
@@ -190,6 +195,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
         bannerUrl: modpackData.banner_url,
         category: modpackData.category
       });
+      confirmedSwitches.current = { isActive: modpackData.is_active || false, isComingSoon: modpackData.is_coming_soon || false };
       setTopProtectionMode((modpackData.allow_custom_mods ?? true) && (modpackData.allow_custom_resourcepacks ?? true) ? 'open' : 'protected');
 
       // The form already has what it needs to render; features, images and
@@ -624,32 +630,27 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
 
   // --- Settings Tab Handlers ---
 
-  // Optimistic: flip the switch right away and roll back if the server refuses
-  const handleToggleVisibility = async () => {
+  // Optimistic: flip the switch right away and fall back to what the server holds if it refuses
+  const toggleSwitch = (field: 'isActive' | 'isComingSoon', errorMessage: string) => {
     if (!formData) return;
-    const newStatus = !formData.isActive;
-    setFormData(prev => prev ? ({ ...prev, isActive: newStatus }) : null);
-    try {
-      const result = await service.updateModpack(modpackId, { isActive: newStatus });
-      if (!result.success) throw new Error(result.error);
-    } catch {
-      setFormData(prev => prev ? ({ ...prev, isActive: !newStatus }) : null);
-      toast.error(t('toast.visibilityFailed'));
-    }
+    const newStatus = !formData[field];
+    setFormData(prev => prev ? ({ ...prev, [field]: newStatus }) : null);
+    return switchQueue.run(field, async (isLast) => {
+      try {
+        const result = await service.updateModpack(modpackId, { [field]: newStatus });
+        if (!result.success) throw new Error(result.error);
+        confirmedSwitches.current[field] = newStatus;
+      } catch {
+        toast.error(errorMessage);
+      }
+      // Only the last queued click settles the switch; earlier ones would flash a state already moved past
+      if (isLast()) setFormData(prev => prev ? ({ ...prev, [field]: confirmedSwitches.current[field] }) : null);
+    });
   };
 
-  const handleToggleComingSoon = async () => {
-    if (!formData) return;
-    const newStatus = !formData.isComingSoon;
-    setFormData(prev => prev ? ({ ...prev, isComingSoon: newStatus }) : null);
-    try {
-      const result = await service.updateModpack(modpackId, { isComingSoon: newStatus });
-      if (!result.success) throw new Error(result.error);
-    } catch {
-      setFormData(prev => prev ? ({ ...prev, isComingSoon: !newStatus }) : null);
-      toast.error(t('toast.comingSoonFailed'));
-    }
-  };
+  const handleToggleVisibility = () => toggleSwitch('isActive', t('toast.visibilityFailed'));
+
+  const handleToggleComingSoon = () => toggleSwitch('isComingSoon', t('toast.comingSoonFailed'));
 
   const handleDeleteModpack = async () => {
     setIsUpdating(true);
