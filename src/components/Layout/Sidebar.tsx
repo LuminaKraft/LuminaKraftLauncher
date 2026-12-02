@@ -6,6 +6,19 @@ import PlayerHeadLoader from '../PlayerHeadLoader';
 import { updateService } from '../../services/updateService';
 import MinecraftAccountDropdown from './AccountDropdown'; // Using the file we just refactored
 
+// From this window width the side bar opens by itself
+const WIDE_WINDOW_PX = 1400;
+const PIN_CHOICE_KEY = 'sidebarPinChoice';
+
+/** What the player chose ('1' pinned, '0' unpinned), or null if they never chose. The old
+ * key was written on every start, so only its '1' (pinned) is taken as a real choice. */
+function readPinChoice(): boolean | null {
+  if (typeof window === 'undefined') return null;
+  const choice = localStorage.getItem(PIN_CHOICE_KEY);
+  if (choice !== null) return choice === '1';
+  return localStorage.getItem('sidebarPinned') === '1' ? true : null;
+}
+
 interface SidebarProps {
   activeSection: string;
   onSectionChange: (_section: string) => void;
@@ -16,11 +29,14 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
   const { userSettings, updateUserSettings, userPermissions } = useLauncher();
   // Publishing is for admins/partners only: players don't see a menu entry that leads to a "Discord required" wall
   const canManage = userPermissions?.canManage === true;
-  const [isExpanded, setIsExpanded] = useState(false);
+  // Until the player pins or unpins the bar, it follows the window: open with labels on a
+  // wide window, icons only on a normal one
+  const [hasPinChoice, setHasPinChoice] = useState(() => readPinChoice() !== null);
   const [isPinned, setIsPinned] = useState(() => {
     if (typeof window === 'undefined') return false;
-    return localStorage.getItem('sidebarPinned') === '1';
+    return readPinChoice() ?? window.innerWidth >= WIDE_WINDOW_PX;
   });
+  const [isExpanded, setIsExpanded] = useState(isPinned);
   const [hasUpdate, setHasUpdate] = useState(false);
   const [latestVersion, setLatestVersion] = useState<string>('');
   const hasCheckedUpdates = useRef(false);
@@ -29,12 +45,17 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
   const [isAccountDropdownOpen, setIsAccountDropdownOpen] = useState(false);
   const playerSectionRef = useRef<HTMLDivElement>(null);
 
-  // Persist pin state
+  // Follow the window size while the player has not chosen
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('sidebarPinned', isPinned ? '1' : '0');
-    }
-  }, [isPinned]);
+    if (hasPinChoice) return;
+    const onResize = () => {
+      const wide = window.innerWidth >= WIDE_WINDOW_PX;
+      setIsPinned(wide);
+      setIsExpanded(wide);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [hasPinChoice]);
 
   // Check for updates ONCE on mount. Re-checking on every userSettings change spammed the updater endpoint.
   useEffect(() => {
@@ -242,6 +263,13 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
           onClick={() => {
             const newPinned = !isPinned;
             setIsPinned(newPinned);
+            setIsExpanded(newPinned);
+            setHasPinChoice(true);
+            try {
+              localStorage.setItem(PIN_CHOICE_KEY, newPinned ? '1' : '0');
+            } catch {
+              // Not saved: the choice only lasts this session
+            }
           }}
           className={`w-full flex items-center justify-center p-3 rounded-lg transition-all duration-200 border group relative ${isPinned
               ? 'text-accent bg-lumina-600/10 border-lumina-500/40 hover:bg-lumina-600/20 hover:border-lumina-400/60'
