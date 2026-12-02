@@ -9,7 +9,7 @@ export const OfflineBanner: React.FC = () => {
         <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 py-2 flex items-center justify-center gap-2 backdrop-blur-sm sticky top-0 z-40">
             <WifiOff className="w-4 h-4 text-amber-500" />
             <span className="text-sm font-medium text-amber-200">
-                {t('status.offlineMode', 'Modo sin conexión')}
+                {t('status.offlineMode')}
             </span>
         </div>
     );

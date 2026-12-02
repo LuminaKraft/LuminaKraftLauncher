@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import PathAutocompleteInput from '../Common/PathAutocompleteInput';
+import { FormField } from '../Common/FormField';
 import { extractZipInstancePaths, COMMON_INSTANCE_PATHS } from '../../utils/modpackZipPaths';
 import {
   Save, Upload, Plus, X, Trash2, Image as ImageIcon,
@@ -113,6 +114,9 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
   const [showAdvancedProtection, setShowAdvancedProtection] = useState(false);
   const [topProtectionMode, setTopProtectionMode] = useState<'protected' | 'open'>('protected');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // The logo and banner labels sit above a drop zone, so FormField cannot wrap their file input
+  const logoInputId = React.useId();
+  const bannerInputId = React.useId();
 
   // State to store the full parsed manifest data
   const [parsedManifestData, setParsedManifestData] = useState<any>(null);
@@ -751,131 +755,150 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
               <div className="bg-surface rounded-lg p-6 shadow-sm">
                 <h2 className="text-xl font-semibold mb-6 text-fg">{t('editModpack.general.basicInfo')}</h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-                  <div>
-                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.nameEnglish')}</label>
-                    <input
-                      type="text"
-                      value={formData.name.en}
-                      onChange={(e) => updateI18nField('name', 'en', e.target.value)}
-                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.nameSpanish')}</label>
-                    <input
-                      type="text"
-                      value={formData.name.es}
-                      onChange={(e) => updateI18nField('name', 'es', e.target.value)}
-                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
-                    />
-                  </div>
+                  <FormField label={t('editModpack.general.nameEnglish')}>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={formData.name.en}
+                        onChange={(e) => updateI18nField('name', 'en', e.target.value)}
+                        className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
+                      />
+                    )}
+                  </FormField>
+                  <FormField label={t('editModpack.general.nameSpanish')}>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={formData.name.es}
+                        onChange={(e) => updateI18nField('name', 'es', e.target.value)}
+                        className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
+                      />
+                    )}
+                  </FormField>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-                  <div>
-                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.shortDescEnglish')}</label>
-                    <input
-                      type="text"
-                      maxLength={50}
-                      value={formData.shortDescription.en}
-                      onChange={(e) => updateI18nField('shortDescription', 'en', e.target.value)}
-                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
-                    />
-                    <p className="text-xs text-fg-muted mt-1">{formData.shortDescription.en.length}/50</p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.shortDescSpanish')}</label>
-                    <input
-                      type="text"
-                      maxLength={50}
-                      value={formData.shortDescription.es}
-                      onChange={(e) => updateI18nField('shortDescription', 'es', e.target.value)}
-                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
-                    />
-                    <p className="text-xs text-fg-muted mt-1">{formData.shortDescription.es.length}/50</p>
-                  </div>
+                  <FormField label={t('editModpack.general.shortDescEnglish')} hint={<>{formData.shortDescription.en.length}/50</>}>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        maxLength={50}
+                        value={formData.shortDescription.en}
+                        onChange={(e) => updateI18nField('shortDescription', 'en', e.target.value)}
+                        className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
+                      />
+                    )}
+                  </FormField>
+                  <FormField label={t('editModpack.general.shortDescSpanish')} hint={<>{formData.shortDescription.es.length}/50</>}>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        maxLength={50}
+                        value={formData.shortDescription.es}
+                        onChange={(e) => updateI18nField('shortDescription', 'es', e.target.value)}
+                        className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
+                      />
+                    )}
+                  </FormField>
                 </div>
                 <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.descriptionEnglish')}</label>
-                    <textarea
-                      maxLength={380}
-                      value={formData.description.en}
-                      onChange={(e) => updateI18nField('description', 'en', e.target.value)}
-                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg h-32"
-                    />
-                    <p className="text-xs text-fg-muted mt-1">{formData.description.en.length}/380</p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.descriptionSpanish')}</label>
-                    <textarea
-                      maxLength={380}
-                      value={formData.description.es}
-                      onChange={(e) => updateI18nField('description', 'es', e.target.value)}
-                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg h-32"
-                    />
-                    <p className="text-xs text-fg-muted mt-1">{formData.description.es.length}/380</p>
-                  </div>
+                  <FormField label={t('editModpack.general.descriptionEnglish')} hint={<>{formData.description.en.length}/380</>}>
+                    {(field) => (
+                      <textarea
+                        {...field}
+                        maxLength={380}
+                        value={formData.description.en}
+                        onChange={(e) => updateI18nField('description', 'en', e.target.value)}
+                        className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg h-32"
+                      />
+                    )}
+                  </FormField>
+                  <FormField label={t('editModpack.general.descriptionSpanish')} hint={<>{formData.description.es.length}/380</>}>
+                    {(field) => (
+                      <textarea
+                        {...field}
+                        maxLength={380}
+                        value={formData.description.es}
+                        onChange={(e) => updateI18nField('description', 'es', e.target.value)}
+                        className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg h-32"
+                      />
+                    )}
+                  </FormField>
                 </div>
               </div>
 
               <div className="bg-surface rounded-lg p-6 shadow-sm">
                 <h2 className="text-xl font-semibold mb-6 text-fg">{t('editModpack.general.technicalDetails')}</h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div>
-                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.minecraftVersion')}</label>
-                    <input
-                      type="text"
-                      value={formData.minecraftVersion}
-                      onChange={(e) => updateFormData('minecraftVersion', e.target.value)}
-                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.modloaderVersion')}</label>
-                    <input
-                      type="text"
-                      value={formData.modloaderVersion}
-                      onChange={(e) => updateFormData('modloaderVersion', e.target.value)}
-                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.primaryColor')}</label>
-                    <div className="flex gap-3">
+                  <FormField label={t('editModpack.general.minecraftVersion')}>
+                    {(field) => (
                       <input
-                        type="color"
-                        value={formData.primaryColor}
-                        onChange={(e) => updateFormData('primaryColor', e.target.value)}
-                        className="h-10 w-10 rounded cursor-pointer border-0"
-                      />
-                      <input
+                        {...field}
                         type="text"
-                        value={formData.primaryColor}
-                        onChange={(e) => updateFormData('primaryColor', e.target.value)}
-                        className="flex-1 px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
+                        value={formData.minecraftVersion}
+                        onChange={(e) => updateFormData('minecraftVersion', e.target.value)}
+                        className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
                       />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.gamemode')} {t('editModpack.general.optional')}</label>
-                    <input
-                      type="text"
-                      value={formData.gamemode}
-                      onChange={(e) => updateFormData('gamemode', e.target.value)}
-                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
-                      placeholder={t('common.exampleGamemode')}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.general.serverIp')} {t('editModpack.general.optional')}</label>
-                    <input
-                      type="text"
-                      value={formData.serverIp}
-                      onChange={(e) => updateFormData('serverIp', e.target.value)}
-                      className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
-                      placeholder="play.example.com"
-                    />
-                  </div>
+                    )}
+                  </FormField>
+                  <FormField label={t('editModpack.general.modloaderVersion')}>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={formData.modloaderVersion}
+                        onChange={(e) => updateFormData('modloaderVersion', e.target.value)}
+                        className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
+                      />
+                    )}
+                  </FormField>
+                  <FormField label={t('editModpack.general.primaryColor')}>
+                    {(field) => (
+                      <div className="flex gap-3">
+                        <input
+                          type="color"
+                          aria-label={t('editModpack.general.primaryColor')}
+                          value={formData.primaryColor}
+                          onChange={(e) => updateFormData('primaryColor', e.target.value)}
+                          className="h-10 w-10 rounded cursor-pointer border-0"
+                        />
+                        <input
+                          {...field}
+                          type="text"
+                          value={formData.primaryColor}
+                          onChange={(e) => updateFormData('primaryColor', e.target.value)}
+                          className="flex-1 px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
+                        />
+                      </div>
+                    )}
+                  </FormField>
+                  <FormField label={<>{t('editModpack.general.gamemode')} {t('editModpack.general.optional')}</>}>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={formData.gamemode}
+                        onChange={(e) => updateFormData('gamemode', e.target.value)}
+                        className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
+                        placeholder={t('common.exampleGamemode')}
+                      />
+                    )}
+                  </FormField>
+                  <FormField label={<>{t('editModpack.general.serverIp')} {t('editModpack.general.optional')}</>}>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={formData.serverIp}
+                        onChange={(e) => updateFormData('serverIp', e.target.value)}
+                        className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
+                        placeholder="play.example.com"
+                      />
+                    )}
+                  </FormField>
                 </div>
               </div>
 
@@ -899,7 +922,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                 <h2 className="text-xl font-semibold mb-6 text-fg">{t('editModpack.media.branding')}</h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                   <div>
-                    <label className="block text-sm font-medium mb-2 text-fg-secondary">{t('editModpack.media.logo')}</label>
+                    <label htmlFor={logoInputId} className="block text-sm font-medium mb-2 text-fg-secondary">{t('editModpack.media.logo')}</label>
                     <div
                       onDragOver={(e) => { e.preventDefault(); setIsDraggingLogo(true); }}
                       onDragLeave={(e) => { e.preventDefault(); setIsDraggingLogo(false); }}
@@ -922,6 +945,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         <div className="py-8 text-fg-muted">{t('editModpack.media.noLogoUploaded')}</div>
                       )}
                       <input
+                        id={logoInputId}
                         type="file"
                         accept="image/*"
                         onChange={(e) => e.target.files?.[0] && handleImageUpload(e.target.files[0], 'logo')}
@@ -933,7 +957,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                     </div>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-2 text-fg-secondary">{t('editModpack.media.banner')}</label>
+                    <label htmlFor={bannerInputId} className="block text-sm font-medium mb-2 text-fg-secondary">{t('editModpack.media.banner')}</label>
                     <div
                       onDragOver={(e) => { e.preventDefault(); setIsDraggingBanner(true); }}
                       onDragLeave={(e) => { e.preventDefault(); setIsDraggingBanner(false); }}
@@ -956,6 +980,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         <div className="py-8 text-fg-muted">{t('editModpack.media.noBannerUploaded')}</div>
                       )}
                       <input
+                        id={bannerInputId}
                         type="file"
                         accept="image/*"
                         onChange={(e) => e.target.files?.[0] && handleImageUpload(e.target.files[0], 'banner')}
@@ -1062,49 +1087,59 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         </button>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <div>
-                            <label className="block text-xs font-medium mb-1 text-fg-muted">{t('editModpack.features.titleEn')}</label>
-                            <input
-                              type="text"
-                              value={feature.title.en}
-                              onChange={(e) => updateFeatureI18n(index, 'title', 'en', e.target.value)}
-                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-medium mb-1 text-fg-muted">{t('editModpack.features.titleEs')}</label>
-                            <input
-                              type="text"
-                              value={feature.title.es}
-                              onChange={(e) => updateFeatureI18n(index, 'title', 'es', e.target.value)}
-                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm"
-                            />
-                          </div>
-                          <div className="md:col-span-2">
-                            <label className="block text-xs font-medium mb-1 text-fg-muted">{t('editModpack.features.icon')}</label>
-                            <input
-                              type="text"
-                              value={feature.icon}
-                              onChange={(e) => updateFeature(index, 'icon', e.target.value)}
-                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm"
-                            />
-                          </div>
-                          <div className="md:col-span-2">
-                            <label className="block text-xs font-medium mb-1 text-fg-muted">{t('editModpack.features.descriptionEn')}</label>
-                            <textarea
-                              value={feature.description.en}
-                              onChange={(e) => updateFeatureI18n(index, 'description', 'en', e.target.value)}
-                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm h-16"
-                            />
-                          </div>
-                          <div className="md:col-span-2">
-                            <label className="block text-xs font-medium mb-1 text-fg-muted">{t('editModpack.features.descriptionEs')}</label>
-                            <textarea
-                              value={feature.description.es}
-                              onChange={(e) => updateFeatureI18n(index, 'description', 'es', e.target.value)}
-                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm h-16"
-                            />
-                          </div>
+                          <FormField label={t('editModpack.features.titleEn')} size="sm">
+                            {(field) => (
+                              <input
+                                {...field}
+                                type="text"
+                                value={feature.title.en}
+                                onChange={(e) => updateFeatureI18n(index, 'title', 'en', e.target.value)}
+                                className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm"
+                              />
+                            )}
+                          </FormField>
+                          <FormField label={t('editModpack.features.titleEs')} size="sm">
+                            {(field) => (
+                              <input
+                                {...field}
+                                type="text"
+                                value={feature.title.es}
+                                onChange={(e) => updateFeatureI18n(index, 'title', 'es', e.target.value)}
+                                className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm"
+                              />
+                            )}
+                          </FormField>
+                          <FormField label={t('editModpack.features.icon')} size="sm" className="md:col-span-2">
+                            {(field) => (
+                              <input
+                                {...field}
+                                type="text"
+                                value={feature.icon}
+                                onChange={(e) => updateFeature(index, 'icon', e.target.value)}
+                                className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm"
+                              />
+                            )}
+                          </FormField>
+                          <FormField label={t('editModpack.features.descriptionEn')} size="sm" className="md:col-span-2">
+                            {(field) => (
+                              <textarea
+                                {...field}
+                                value={feature.description.en}
+                                onChange={(e) => updateFeatureI18n(index, 'description', 'en', e.target.value)}
+                                className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm h-16"
+                              />
+                            )}
+                          </FormField>
+                          <FormField label={t('editModpack.features.descriptionEs')} size="sm" className="md:col-span-2">
+                            {(field) => (
+                              <textarea
+                                {...field}
+                                value={feature.description.es}
+                                onChange={(e) => updateFeatureI18n(index, 'description', 'es', e.target.value)}
+                                className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg text-sm h-16"
+                              />
+                            )}
+                          </FormField>
                         </div>
                       </div>
                     ))}
@@ -1188,7 +1223,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
 
                 <div className="space-y-6">
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.versions.modpackZipFile')}</label>
+                    <label htmlFor="zip-upload" className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.versions.modpackZipFile')}</label>
                     <div
                       className={`border-2 border-dashed rounded-lg p-6 text-center transition-colors ${isDragging
                         ? 'border-blue-500 bg-blue-900/20'
@@ -1234,36 +1269,42 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
 
                   {manifestParsed && (
                     <>
-                      <div>
-                        <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.versions.newVersionNumber')}</label>
-                        <input
-                          type="text"
-                          value={newVersion}
-                          onChange={(e) => setNewVersion(e.target.value)}
-                          placeholder={t('editModpack.versions.versionPlaceholder')}
-                          className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
-                        />
-                      </div>
+                      <FormField label={t('editModpack.versions.newVersionNumber')}>
+                        {(field) => (
+                          <input
+                            {...field}
+                            type="text"
+                            value={newVersion}
+                            onChange={(e) => setNewVersion(e.target.value)}
+                            placeholder={t('editModpack.versions.versionPlaceholder')}
+                            className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg"
+                          />
+                        )}
+                      </FormField>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div>
-                          <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.versions.changelogEn')}</label>
-                          <textarea
-                            value={changelog.en}
-                            onChange={(e) => setChangelog(prev => ({ ...prev, en: e.target.value }))}
-                            className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg h-32"
-                            placeholder="- Added new items..."
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('editModpack.versions.changelogEs')}</label>
-                          <textarea
-                            value={changelog.es}
-                            onChange={(e) => setChangelog(prev => ({ ...prev, es: e.target.value }))}
-                            className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg h-32"
-                            placeholder="- Nuevos items..."
-                          />
-                        </div>
+                        <FormField label={t('editModpack.versions.changelogEn')}>
+                          {(field) => (
+                            <textarea
+                              {...field}
+                              value={changelog.en}
+                              onChange={(e) => setChangelog(prev => ({ ...prev, en: e.target.value }))}
+                              className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg h-32"
+                              placeholder="- Added new items..."
+                            />
+                          )}
+                        </FormField>
+                        <FormField label={t('editModpack.versions.changelogEs')}>
+                          {(field) => (
+                            <textarea
+                              {...field}
+                              value={changelog.es}
+                              onChange={(e) => setChangelog(prev => ({ ...prev, es: e.target.value }))}
+                              className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg h-32"
+                              placeholder="- Nuevos items..."
+                            />
+                          )}
+                        </FormField>
                       </div>
 
                       {isUpdating && uploadProgress > 0 && (

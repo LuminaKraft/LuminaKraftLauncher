@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, HardDrive, Shield, ShieldOff, X, ChevronDown, ChevronUp, Wrench, RefreshCcw } from 'lucide-react';
+import { AlertTriangle, HardDrive, Shield, ShieldOff, ChevronDown, ChevronUp, Wrench, RefreshCcw } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
 import { useLauncher } from '../../contexts/LauncherContext';
 import { JVM_PROFILES } from '../../utils/jvmProfile';
 import WorldBackups from './WorldBackups';
+import Modal from '../Common/Modal';
 import { INSTANCE_JAVA_DISTRIBUTIONS, instanceJavaDistribution, type InstanceJavaDistribution } from '../../utils/javaRuntime';
 
 interface ProfileOptionsModalProps {
@@ -43,6 +43,8 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
   const { t } = useTranslation();
   const { userSettings, repairModpack, reinstallModpack } = useLauncher();
   const logoInputRef = useRef<HTMLInputElement>(null);
+  const nameInputId = React.useId();
+  const imagesLabelId = React.useId();
   const bannerInputRef = useRef<HTMLInputElement>(null);
   const appDataDirRef = useRef<string | null>(null);
 
@@ -206,16 +208,6 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
     setCustomRamValue(Math.max(MIN_RAM, Math.min(maxAllocatableRam, snapped)));
   }, [snapToNearestPoint, maxAllocatableRam]);
 
-  // Esc closes the dialog (same as the X), except while saving
-  useEffect(() => {
-    if (!isOpen || isSaving) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, isSaving, onClose]);
-
 
   if (!isOpen) return null;
 
@@ -362,31 +354,51 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  return createPortal(
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-8 overflow-hidden pointer-events-auto" onClick={(e) => e.stopPropagation()}>
-      <div role="dialog" aria-modal="true" aria-label={t('profileOptions.title')} className="bg-dark-800 rounded-lg p-6 max-w-2xl w-full border border-dark-600 max-h-[90vh] overflow-y-auto pointer-events-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-semibold text-white">{t('profileOptions.title')}</h2>
-          <button
-            onClick={onClose}
-            aria-label={t('common.close')}
-            className="text-dark-400 hover:text-white transition-colors"
-            disabled={isSaving}
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
+  return (
+    // The wrapper only stops clicks from bubbling (through the portal) to the card that opened this
+    <div className="contents" onClick={(e) => e.stopPropagation()}>
+      <Modal
+        open={isOpen}
+        onClose={onClose}
+        dismiss={isSaving ? 'none' : 'explicit'}
+        title={t('profileOptions.title')}
+        size="lg"
+        footer={(
+          <>
+            <button
+              onClick={onClose}
+              className="btn-secondary"
+              disabled={isSaving}
+            >
+              {t('profileOptions.cancel')}
+            </button>
+            <button
+              onClick={handleSave}
+              className="btn-primary inline-flex items-center"
+              disabled={isSaving}
+            >
+              {isSaving ? (
+                <>
+                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                  {t('profileOptions.saving')}
+                </>
+              ) : (
+                t('profileOptions.done')
+              )}
+            </button>
+          </>
+        )}
+      >
         {/* Name Section - Only for local modpacks */}
         {isLocalModpack && (
           <div className="mb-6">
-            <label className="block text-dark-300 text-sm font-medium mb-2">
+            <label htmlFor={nameInputId} className="block text-dark-300 text-sm font-medium mb-2">
               {t('profileOptions.name')} {!editingName && <span className="text-xs text-lumina-400">(Click para editar)</span>}
             </label>
             {editingName ? (
               <div className="flex gap-2">
                 <input
+                  id={nameInputId}
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
@@ -414,14 +426,18 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
         {/* Image Settings for Local Modpacks */}
         {isLocalModpack && (
           <div className="mb-6">
-            <label className="block text-dark-300 text-sm font-medium mb-3">
+            <span id={imagesLabelId} className="block text-dark-300 text-sm font-medium mb-3">
               {t('profileOptions.images')}
-            </label>
-            <div className="flex items-center gap-4">
+            </span>
+            <div role="group" aria-labelledby={imagesLabelId} className="flex items-center gap-4">
               {/* Logo */}
               <div
                 className="relative w-16 h-16 rounded-lg bg-dark-700 flex-shrink-0 cursor-pointer overflow-hidden hover-group"
+                role="button"
+                tabIndex={0}
+                aria-label={t('common.altLogo')}
                 onClick={() => logoInputRef.current?.click()}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); logoInputRef.current?.click(); } }}
               >
                 {logoPreviewUrl ? (
                   <img src={logoPreviewUrl} alt={t('common.altLogoPreview')} className="w-full h-full object-cover" />
@@ -440,7 +456,11 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
               {/* Banner */}
               <div
                 className="relative flex-1 h-16 rounded-lg bg-dark-700 cursor-pointer overflow-hidden hover-group"
+                role="button"
+                tabIndex={0}
+                aria-label={t('common.altBanner')}
                 onClick={() => bannerInputRef.current?.click()}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); bannerInputRef.current?.click(); } }}
               >
                 {bannerPreviewUrl ? (
                   <img src={bannerPreviewUrl} alt={t('common.altBannerPreview')} className="w-full h-full object-cover" />
@@ -590,7 +610,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                   </table>
                   <div className="mt-3 p-2 bg-blue-500/10 border border-blue-500/20 rounded text-[10px] text-blue-400 flex items-center gap-2">
                     <Shield className="w-3 h-3" />
-                    <span>{t('profileOptions.stability.managedByCreator', 'These settings are managed by the modpack creator to ensure stability.')}</span>
+                    <span>{t('profileOptions.stability.managedByCreator')}</span>
                   </div>
                 </div>
               )}
@@ -643,7 +663,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                       {isUnsafe ? (
                         <span className="text-red-400 flex items-center gap-1">
                           <AlertTriangle className="w-4 h-4" />
-                          {t('profileOptions.unsafeRamWarning', 'Excede memoria segura. Se usará Global.')}
+                          {t('profileOptions.unsafeRamWarning')}
                         </span>
                       ) : (
                         t('profileOptions.recommendedDescription')
@@ -693,6 +713,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                       <div className="flex items-center space-x-2">
                         <input
                           type="number"
+                          aria-label={t('profileOptions.memory')}
                           min={MIN_RAM}
                           max={maxAllocatableRam}
                           value={customRamValue}
@@ -729,6 +750,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
 
                     <input
                       type="range"
+                      aria-label={t('profileOptions.memory')}
                       min={MIN_RAM}
                       max={maxAllocatableRam}
                       step="64"
@@ -805,7 +827,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
         <div className="mb-6">
           <div className="flex items-center space-x-3 mb-4">
             <Wrench className="w-5 h-5 text-green-500" />
-            <h3 className="text-white text-lg font-semibold">{t('profileOptions.repair.title', 'Repair Instance')}</h3>
+            <h3 className="text-white text-lg font-semibold">{t('profileOptions.repair.title')}</h3>
           </div>
 
           {!showRepairConfirm ? (
@@ -814,9 +836,9 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
               className="w-full px-4 py-3 bg-green-600/20 hover:bg-green-600/30 text-green-400 border border-green-600/30 rounded-lg transition-colors text-left"
               disabled={isRepairing || isSaving}
             >
-              <div className="font-medium">{t('profileOptions.repair.button', 'Repair instance...')}</div>
+              <div className="font-medium">{t('profileOptions.repair.button')}</div>
               <div className="text-sm text-green-300/70 mt-1">
-                {t('profileOptions.repair.hint', 'Reinstalls Minecraft dependencies and checks for corruption')}
+                {t('profileOptions.repair.hint')}
               </div>
             </button>
           ) : (
@@ -825,10 +847,10 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                 <Wrench className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
                 <div>
                   <h4 className="text-white font-medium mb-2">
-                    {t('profileOptions.repair.confirmTitle', 'Repair instance?')}
+                    {t('profileOptions.repair.confirmTitle')}
                   </h4>
                   <p className="text-dark-300 text-sm">
-                    {t('profileOptions.repair.confirmDescription', 'Repairing reinstalls Minecraft dependencies and checks for corruption. This may resolve issues if your game is not launching due to launcher-related errors, but will not resolve issues or crashes related to installed mods.')}
+                    {t('profileOptions.repair.confirmDescription')}
                   </p>
                 </div>
               </div>
@@ -848,10 +870,10 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                   {isRepairing ? (
                     <div className="flex items-center justify-center gap-2">
                       <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-                      {t('profileOptions.repair.repairing', 'Repairing...')}
+                      {t('profileOptions.repair.repairing')}
                     </div>
                   ) : (
-                    t('profileOptions.repair.confirm', 'Repair')
+                    t('profileOptions.repair.confirm')
                   )}
                 </button>
                 <button
@@ -870,7 +892,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
         <div className="mb-6">
           <div className="flex items-center space-x-3 mb-4">
             <RefreshCcw className="w-5 h-5 text-red-500" />
-            <h3 className="text-white text-lg font-semibold">{t('profileOptions.reinstall.title', 'Reinstall Modpack')}</h3>
+            <h3 className="text-white text-lg font-semibold">{t('profileOptions.reinstall.title')}</h3>
           </div>
 
           {!showReinstallConfirm ? (
@@ -879,9 +901,9 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
               className="w-full px-4 py-3 bg-red-600/20 hover:bg-red-600/30 text-red-400 border border-red-600/30 rounded-lg transition-colors text-left"
               disabled={isReinstalling || isSaving || isRepairing}
             >
-              <div className="font-medium">{t('profileOptions.reinstall.button', 'Reinstall modpack...')}</div>
+              <div className="font-medium">{t('profileOptions.reinstall.button')}</div>
               <div className="text-sm text-red-300/70 mt-1">
-                {t('profileOptions.reinstall.hint', 'Resets the instance to its original state, removing any mods you have added')}
+                {t('profileOptions.reinstall.hint')}
               </div>
             </button>
           ) : (
@@ -890,10 +912,10 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                 <AlertTriangle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
                 <div>
                   <h4 className="text-white font-medium mb-2">
-                    {t('profileOptions.reinstall.confirmTitle', 'Are you sure you want to reinstall this instance?')}
+                    {t('profileOptions.reinstall.confirmTitle')}
                   </h4>
                   <p className="text-dark-300 text-sm">
-                    {t('profileOptions.reinstall.confirmDescription', 'Reinstalling will reset all installed or modified content to what is provided by the modpack, removing any mods or content you have added on top of the original installation. This may fix unexpected behavior if changes have been made to the instance, but if your worlds now depend on additional installed content, it may break existing worlds.')}
+                    {t('profileOptions.reinstall.confirmDescription')}
                   </p>
                 </div>
               </div>
@@ -913,10 +935,10 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                   {isReinstalling ? (
                     <div className="flex items-center justify-center gap-2">
                       <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-                      {t('profileOptions.reinstall.reinstalling', 'Reinstalling...')}
+                      {t('profileOptions.reinstall.reinstalling')}
                     </div>
                   ) : (
-                    t('profileOptions.reinstall.confirm', 'Reinstall modpack')
+                    t('profileOptions.reinstall.confirm')
                   )}
                 </button>
                 <button
@@ -930,34 +952,8 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
             </div>
           )}
         </div>
-
-        {/* Action Buttons */}
-        <div className="flex justify-end space-x-3">
-          <button
-            onClick={onClose}
-            className="btn-secondary"
-            disabled={isSaving}
-          >
-            {t('profileOptions.cancel')}
-          </button>
-          <button
-            onClick={handleSave}
-            className="btn-primary inline-flex items-center"
-            disabled={isSaving}
-          >
-            {isSaving ? (
-              <>
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-                {t('profileOptions.saving')}
-              </>
-            ) : (
-              t('profileOptions.done')
-            )}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body
+      </Modal>
+    </div>
   );
 };
 

@@ -8,6 +8,9 @@ This directory contains essential documentation for the LuminaKraft Launcher pro
 - **[Testing Guide](TESTING_GUIDE.md)** - Comprehensive testing procedures and quality assurance
 - **[Lyceris Integration Summary](LYCERIS_INTEGRATION_SUMMARY.md)** - Core Minecraft launcher library integration details
 - **[Release Workflow](RELEASE_WORKFLOW.md)** - Complete automated release process and workflow diagram
+- **[Privacy](PRIVACY.md)** - What data the launcher sends and where
+- **[Troubleshooting (es)](TROUBLESHOOTING.es.md)** - Problemas conocidos y soluciones
+- **[Design guide](design/diseno-visual.md)** - Reglas visuales y de i18n que aplica ESLint
 
 ## 🚀 Quick Start for Developers
 
@@ -21,8 +24,10 @@ cd LuminaKraftLauncher
 npm install
 
 # Start development server
-npm run tauri:dev
+npm run tauri:dev-stable
 ```
+
+See `CLAUDE.md` for the local Supabase setup (no production keys needed).
 
 ### Creating Releases
 All builds are now handled automatically via GitHub Actions:
@@ -57,8 +62,8 @@ npm run release:push
 - **[Changelog](../CHANGELOG.md)** - Version history
 
 ### Technical Resources
-- **[Tauri Documentation](https://tauri.app/v1/guides/)** - Cross-platform framework
-- **[Lyceris Library](../lyceris-main/)** - Minecraft launcher core
+- **[Tauri Documentation](https://tauri.app/start/)** - Cross-platform framework (v2)
+- **Lyceris** - Minecraft launcher core, used as the `lyceris` crate (see `src-tauri/Cargo.toml`)
 - **[React Documentation](https://react.dev/)** - Frontend framework
 
 ## 🔧 Development Guidelines
@@ -79,9 +84,11 @@ npm run release:push
 ## 🌍 Multi-Platform Support
 
 The launcher is built for:
-- **Windows**: NSIS installer (recommended) + MSI installer
-- **macOS**: Universal DMG (Intel + Apple Silicon)
-- **Linux**: AppImage + .deb/.rpm packages
+- **Windows**: NSIS installer
+- **macOS**: DMG (Intel + Apple Silicon)
+- **Linux**: AppImage
+
+(Formats as configured in `src-tauri/tauri.conf.json` → `bundle.targets`.)
 
 All builds are generated automatically via GitHub Actions for consistency and reliability.
 

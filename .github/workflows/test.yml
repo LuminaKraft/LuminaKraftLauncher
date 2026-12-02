@@ -44,3 +44,24 @@ jobs:
       - name: cargo test
         working-directory: src-tauri
         run: cargo test
+
+  audit:
+    name: Security audit (npm + cargo)
+    runs-on: ubuntu-latest
+    # Informativo por ahora: no rompe el build. Quitar continue-on-error
+    # cuando los avisos existentes esten resueltos.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+      - name: npm audit
+        run: npm audit --audit-level=high
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: cargo audit
+        working-directory: src-tauri
+        run: cargo audit

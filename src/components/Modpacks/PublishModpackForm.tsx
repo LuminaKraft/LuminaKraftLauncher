@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
+import { FormField } from '../Common/FormField';
 import { Plus, X, Upload, FileArchive, RefreshCw, Check, ChevronRight, ChevronLeft, Info, Image as ImageIcon, FileText, Package, Layers, ChevronDown, ChevronUp, Settings, AlertCircle, Globe, Shield, ShieldOff } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
@@ -132,6 +133,10 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
     formData.allowCustomMods && formData.allowCustomResourcepacks ? 'open' : 'protected'
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // These labels sit above a drop zone, so FormField cannot wrap their file input
+  const logoInputId = React.useId();
+  const bannerInputId = React.useId();
+  const screenshotsInputId = React.useId();
 
   // Save form data to localStorage whenever it changes
   useEffect(() => {
@@ -1458,37 +1463,41 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                   {t('publishModpack.steps.basicInfo')}
                 </h2>
                 {renderLanguageTabs()}
-                <div className="mb-4">
-                  <label className="block font-medium mb-2 text-fg-secondary">
-                    {t('publishModpack.basicInfo.name')} <span className="text-red-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      value={formData.name[currentLang]}
-                      onChange={(e) => updateI18nField('name', currentLang, e.target.value)}
-                      className={`w-full px-4 py-2 border rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow ${nameError
-                        ? 'border-red-500'
-                        : 'border-line-strong'
-                        }`}
-                      required
-                      placeholder={currentLang === 'en' ? 'My Awesome Modpack' : 'Mi Increíble Modpack'}
-                    />
-                    {isCheckingName && (
-                      <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
-                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-500"></div>
+                <FormField label={<>{t('publishModpack.basicInfo.name')} <span className="text-red-500">*</span></>} labelClassName="block font-medium mb-2 text-fg-secondary" className="mb-4">
+                  {(field) => (
+                    <>
+                      <div className="relative">
+                        <input
+                          {...field}
+                          type="text"
+                          value={formData.name[currentLang]}
+                          onChange={(e) => updateI18nField('name', currentLang, e.target.value)}
+                          className={`w-full px-4 py-2 border rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow ${nameError
+                            ? 'border-red-500'
+                            : 'border-line-strong'
+                            }`}
+                          required
+                          aria-invalid={nameError ? true : undefined}
+                          aria-describedby={nameError ? `${field.id}-error` : undefined}
+                          placeholder={currentLang === 'en' ? 'My Awesome Modpack' : 'Mi Increíble Modpack'}
+                        />
+                        {isCheckingName && (
+                          <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
+                            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-500"></div>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                  {
-                    nameError && (
-                      <p className="text-red-500 text-sm mt-1 flex items-center gap-1">
-                        <AlertCircle className="w-4 h-4" />
-                        {nameError}
-                      </p>
-                    )
-                  }
-                </div >
+                      {
+                        nameError && (
+                          <p id={`${field.id}-error`} role="alert" className="text-red-500 text-sm mt-1 flex items-center gap-1">
+                            <AlertCircle className="w-4 h-4" />
+                            {nameError}
+                          </p>
+                        )
+                      }
+                    </>
+                  )}
+                </FormField>
               </div >
               <div className="bg-surface rounded-lg p-6 shadow-md">
                 <h2 className="text-xl font-semibold mb-4 text-fg">
@@ -1499,98 +1508,98 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                   {manifestParsed ? t('publishModpack.basicInfo.autoFilled') : t('publishModpack.basicInfo.autoFilledOnUpload')}
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div>
-                    <label className="block font-medium mb-2 text-fg-secondary">
-                      {t('publishModpack.basicInfo.version')} <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.version}
-                      onChange={(e) => updateFormData('version', e.target.value)}
-                      className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
-                      required
-                      placeholder="1.0.0"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium mb-2 text-fg-secondary">
-                      {t('publishModpack.basicInfo.minecraftVersion')} <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.minecraftVersion}
-                      onChange={(e) => updateFormData('minecraftVersion', e.target.value)}
-                      className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
-                      required
-                      placeholder="1.20.1"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium mb-2 text-fg-secondary">
-                      {t('publishModpack.basicInfo.modloader')} <span className="text-red-500">*</span>
-                    </label>
-                    <select
-                      value={formData.modloader}
-                      onChange={(e) => updateFormData('modloader', e.target.value)}
-                      className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
-                    >
-                      <option value="forge">Forge</option>
-                      <option value="fabric">Fabric</option>
-                      <option value="neoforge">NeoForge</option>
-                      <option value="quilt">Quilt</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-medium mb-2 text-fg-secondary">
-                      {t('publishModpack.basicInfo.modloaderVersion')} <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.modloaderVersion}
-                      onChange={(e) => updateFormData('modloaderVersion', e.target.value)}
-                      className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
-                      required
-                      placeholder="47.2.0"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium mb-2 text-fg-secondary">
-                      {t('publishModpack.basicInfo.gamemode')} {t('publishModpack.basicInfo.gamemodeOptional')}
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.gamemode || ''}
-                      onChange={(e) => updateFormData('gamemode', e.target.value)}
-                      className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
-                      placeholder={t('common.exampleGamemode')}
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium mb-2 text-fg-secondary">
-                      {t('publishModpack.basicInfo.serverIp')} {t('publishModpack.basicInfo.serverIpOptional')}
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.serverIp || ''}
-                      onChange={(e) => updateFormData('serverIp', e.target.value)}
-                      className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
-                      placeholder="play.example.com"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium mb-2 text-fg-secondary">
-                      {t('publishModpack.basicInfo.primaryColor')}
-                    </label>
-                    <div className="flex gap-4 items-center">
+                  <FormField label={<>{t('publishModpack.basicInfo.version')} <span className="text-red-500">*</span></>} labelClassName="block font-medium mb-2 text-fg-secondary">
+                    {(field) => (
                       <input
-                        type="color"
-                        value={formData.primaryColor}
-                        onChange={(e) => updateFormData('primaryColor', e.target.value)}
-                        className="w-12 h-12 p-1 border border-line-strong rounded-lg bg-surface-raised cursor-pointer"
+                        {...field}
+                        type="text"
+                        value={formData.version}
+                        onChange={(e) => updateFormData('version', e.target.value)}
+                        className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
+                        required
+                        placeholder="1.0.0"
                       />
-                      <span className="text-fg-muted font-mono">{formData.primaryColor}</span>
-                    </div>
-                  </div>
+                    )}
+                  </FormField>
+                  <FormField label={<>{t('publishModpack.basicInfo.minecraftVersion')} <span className="text-red-500">*</span></>} labelClassName="block font-medium mb-2 text-fg-secondary">
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={formData.minecraftVersion}
+                        onChange={(e) => updateFormData('minecraftVersion', e.target.value)}
+                        className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
+                        required
+                        placeholder="1.20.1"
+                      />
+                    )}
+                  </FormField>
+                  <FormField label={<>{t('publishModpack.basicInfo.modloader')} <span className="text-red-500">*</span></>} labelClassName="block font-medium mb-2 text-fg-secondary">
+                    {(field) => (
+                      <select
+                        {...field}
+                        value={formData.modloader}
+                        onChange={(e) => updateFormData('modloader', e.target.value)}
+                        className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
+                      >
+                        <option value="forge">Forge</option>
+                        <option value="fabric">Fabric</option>
+                        <option value="neoforge">NeoForge</option>
+                        <option value="quilt">Quilt</option>
+                      </select>
+                    )}
+                  </FormField>
+                  <FormField label={<>{t('publishModpack.basicInfo.modloaderVersion')} <span className="text-red-500">*</span></>} labelClassName="block font-medium mb-2 text-fg-secondary">
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={formData.modloaderVersion}
+                        onChange={(e) => updateFormData('modloaderVersion', e.target.value)}
+                        className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
+                        required
+                        placeholder="47.2.0"
+                      />
+                    )}
+                  </FormField>
+                  <FormField label={<>{t('publishModpack.basicInfo.gamemode')} {t('publishModpack.basicInfo.gamemodeOptional')}</>} labelClassName="block font-medium mb-2 text-fg-secondary">
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={formData.gamemode || ''}
+                        onChange={(e) => updateFormData('gamemode', e.target.value)}
+                        className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
+                        placeholder={t('common.exampleGamemode')}
+                      />
+                    )}
+                  </FormField>
+                  <FormField label={<>{t('publishModpack.basicInfo.serverIp')} {t('publishModpack.basicInfo.serverIpOptional')}</>} labelClassName="block font-medium mb-2 text-fg-secondary">
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={formData.serverIp || ''}
+                        onChange={(e) => updateFormData('serverIp', e.target.value)}
+                        className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
+                        placeholder="play.example.com"
+                      />
+                    )}
+                  </FormField>
+                  <FormField label={t('publishModpack.basicInfo.primaryColor')} labelClassName="block font-medium mb-2 text-fg-secondary">
+                    {(field) => (
+                      <div className="flex gap-4 items-center">
+                        <input
+                          {...field}
+                          type="color"
+                          value={formData.primaryColor}
+                          onChange={(e) => updateFormData('primaryColor', e.target.value)}
+                          className="w-12 h-12 p-1 border border-line-strong rounded-lg bg-surface-raised cursor-pointer"
+                        />
+                        <span className="text-fg-muted font-mono">{formData.primaryColor}</span>
+                      </div>
+                    )}
+                  </FormField>
                 </div>
               </div>
             </div>
@@ -1606,35 +1615,33 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                   {t('publishModpack.steps.details')}
                 </h2>
                 {renderLanguageTabs()}
-                <div className="mb-4">
-                  <label className="block font-medium mb-2 text-fg-secondary">
-                    {t('publishModpack.details.shortDescription')} <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={50}
-                    value={formData.shortDescription[currentLang]}
-                    onChange={(e) => updateI18nField('shortDescription', currentLang, e.target.value)}
-                    className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
-                    placeholder={currentLang === 'en' ? 'A brief description...' : 'Una breve descripción...'}
-                  />
-                  <p className="text-xs text-fg-muted mt-1">{formData.shortDescription[currentLang].length}/50 - {t('publishModpack.details.shortDescriptionHelper')}</p>
-                </div>
-                <div className="mb-4">
-                  <label className="block font-medium mb-2 text-fg-secondary">
-                    {t('publishModpack.details.fullDescription')} <span className="text-red-500">*</span>
-                  </label>
-                  <textarea
-                    required
-                    maxLength={380}
-                    value={formData.description[currentLang]}
-                    onChange={(e) => updateI18nField('description', currentLang, e.target.value)}
-                    className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 min-h-[150px] transition-shadow"
-                    placeholder={currentLang === 'en' ? 'Full description...' : 'Descripción completa...'}
-                  />
-                  <p className="text-xs text-fg-muted mt-1">{formData.description[currentLang].length}/380 - {t('publishModpack.details.fullDescriptionHelper')}</p>
-                </div>
+                <FormField label={<>{t('publishModpack.details.shortDescription')} <span className="text-red-500">*</span></>} labelClassName="block font-medium mb-2 text-fg-secondary" className="mb-4" hint={<>{formData.shortDescription[currentLang].length}/50 - {t('publishModpack.details.shortDescriptionHelper')}</>}>
+                  {(field) => (
+                    <input
+                      {...field}
+                      type="text"
+                      required
+                      maxLength={50}
+                      value={formData.shortDescription[currentLang]}
+                      onChange={(e) => updateI18nField('shortDescription', currentLang, e.target.value)}
+                      className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 transition-shadow"
+                      placeholder={currentLang === 'en' ? 'A brief description...' : 'Una breve descripción...'}
+                    />
+                  )}
+                </FormField>
+                <FormField label={<>{t('publishModpack.details.fullDescription')} <span className="text-red-500">*</span></>} labelClassName="block font-medium mb-2 text-fg-secondary" className="mb-4" hint={<>{formData.description[currentLang].length}/380 - {t('publishModpack.details.fullDescriptionHelper')}</>}>
+                  {(field) => (
+                    <textarea
+                      {...field}
+                      required
+                      maxLength={380}
+                      value={formData.description[currentLang]}
+                      onChange={(e) => updateI18nField('description', currentLang, e.target.value)}
+                      className="w-full px-4 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 min-h-[150px] transition-shadow"
+                      placeholder={currentLang === 'en' ? 'Full description...' : 'Descripción completa...'}
+                    />
+                  )}
+                </FormField>
               </div>
               <div className="bg-surface rounded-lg p-6 shadow-md">
                 <div className="flex justify-between items-center mb-4">
@@ -1672,35 +1679,41 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                           <X className="w-5 h-5" />
                         </button>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <div>
-                            <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('publishModpack.details.featureTitle')} ({currentLang.toUpperCase()})</label>
-                            <input
-                              type="text"
-                              value={feature.title[currentLang]}
-                              onChange={(e) => updateFeature(index, 'title', currentLang, e.target.value)}
-                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500"
-                              placeholder={currentLang === 'en' ? 'Feature title' : 'Título de la característica'}
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('publishModpack.details.featureIcon')}</label>
-                            <input
-                              type="text"
-                              value={feature.icon}
-                              onChange={(e) => updateFeatureIcon(index, e.target.value)}
-                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500"
-                              placeholder={t('common.exampleFeatureIcon')}
-                            />
-                          </div>
-                          <div className="md:col-span-2">
-                            <label className="block text-sm font-medium mb-1 text-fg-secondary">{t('publishModpack.details.featureDescription')} ({currentLang.toUpperCase()})</label>
-                            <textarea
-                              value={feature.description[currentLang]}
-                              onChange={(e) => updateFeature(index, 'description', currentLang, e.target.value)}
-                              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 h-20"
-                              placeholder={currentLang === 'en' ? 'Feature description' : 'Descripción de la característica'}
-                            />
-                          </div>
+                          <FormField label={<>{t('publishModpack.details.featureTitle')} ({currentLang.toUpperCase()})</>}>
+                            {(field) => (
+                              <input
+                                {...field}
+                                type="text"
+                                value={feature.title[currentLang]}
+                                onChange={(e) => updateFeature(index, 'title', currentLang, e.target.value)}
+                                className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500"
+                                placeholder={currentLang === 'en' ? 'Feature title' : 'Título de la característica'}
+                              />
+                            )}
+                          </FormField>
+                          <FormField label={t('publishModpack.details.featureIcon')}>
+                            {(field) => (
+                              <input
+                                {...field}
+                                type="text"
+                                value={feature.icon}
+                                onChange={(e) => updateFeatureIcon(index, e.target.value)}
+                                className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500"
+                                placeholder={t('common.exampleFeatureIcon')}
+                              />
+                            )}
+                          </FormField>
+                          <FormField label={<>{t('publishModpack.details.featureDescription')} ({currentLang.toUpperCase()})</>} className="md:col-span-2">
+                            {(field) => (
+                              <textarea
+                                {...field}
+                                value={feature.description[currentLang]}
+                                onChange={(e) => updateFeature(index, 'description', currentLang, e.target.value)}
+                                className="w-full px-3 py-2 border border-line-strong rounded-lg bg-surface-raised text-fg focus:ring-2 focus:ring-blue-500 h-20"
+                                placeholder={currentLang === 'en' ? 'Feature description' : 'Descripción de la característica'}
+                              />
+                            )}
+                          </FormField>
                         </div>
                       </div>
                     ))}
@@ -1721,7 +1734,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                 </h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
-                    <label className="block font-medium mb-2 text-fg-secondary">
+                    <label htmlFor={logoInputId} className="block font-medium mb-2 text-fg-secondary">
                       {t('publishModpack.media.logo')} <span className="text-red-500">*</span>
                     </label>
                     <div
@@ -1741,6 +1754,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                         }`}
                     >
                       <input
+                        id={logoInputId}
                         type="file"
                         accept="image/*"
                         onChange={(e) => setLogoFile(e.target.files?.[0] || null)}
@@ -1766,7 +1780,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                     </div>
                   </div>
                   <div>
-                    <label className="block font-medium mb-2 text-fg-secondary">
+                    <label htmlFor={bannerInputId} className="block font-medium mb-2 text-fg-secondary">
                       {t('publishModpack.media.banner')} <span className="text-red-500">*</span>
                     </label>
                     <div
@@ -1786,6 +1800,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                         }`}
                     >
                       <input
+                        id={bannerInputId}
                         type="file"
                         accept="image/*"
                         onChange={(e) => setBannerFile(e.target.files?.[0] || null)}
@@ -1813,7 +1828,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                 </div>
 
                 <div className="mt-8">
-                  <label className="block font-medium mb-2 text-fg-secondary">
+                  <label htmlFor={screenshotsInputId} className="block font-medium mb-2 text-fg-secondary">
                     {t('publishModpack.media.screenshots')} {t('publishModpack.media.screenshotsOptional')}
                   </label>
                   <div
@@ -1833,6 +1848,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                       }`}
                   >
                     <input
+                      id={screenshotsInputId}
                       type="file"
                       accept="image/*"
                       multiple
