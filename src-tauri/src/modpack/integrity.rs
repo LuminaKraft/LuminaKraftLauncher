@@ -180,8 +180,14 @@ pub fn calculate_instance_hashes(instance_dir: &Path, custom_protected_paths: &O
                     let relative = path.strip_prefix(&root)
                         .map_err(|e| anyhow!("Prefix error: {}", e))?;
                     // Integrity keys always use '/': on Windows to_string_lossy() gives '\\',
-                    // which never matched the install-time keys and blocked every launch
-                    let relative_str = format!("{}/{}", dir_name, relative.to_string_lossy()).replace('\\', "/");
+                    // which never matched the install-time keys and blocked every launch.
+                    // A protected path can be a single file (config/mymod.json): the walk then yields
+                    // that file itself with an empty relative part, and its key is the path alone
+                    let relative_str = if relative.as_os_str().is_empty() {
+                        dir_name.replace('\\', "/")
+                    } else {
+                        format!("{}/{}", dir_name, relative.to_string_lossy()).replace('\\', "/")
+                    };
                     dir_list.push((path.to_path_buf(), relative_str));
                 }
             }
@@ -808,6 +814,33 @@ mod launch_verification_tests {
         inst.remove("kubejs/server_scripts/rules.js");
         let gone = inst.verify(&data, true, true, &protected);
         assert!(missing(&gone, "kubejs/server_scripts/rules.js"), "{:?}", gone.issues);
+    }
+
+    #[test]
+    fn a_protected_path_that_is_a_single_file_passes_when_untouched() {
+        // sanitize_protected_paths keeps file paths such as config/mymod.json
+        let inst = Instance::new("filepath", &[("mods/a.jar", "a"), ("config/mymod.json", "{}")]);
+        let data = inst.data(&["mods/a.jar", "config/mymod.json"]);
+        let result = inst.verify(&data, false, false, &["config/mymod.json"]);
+        assert!(result.is_valid, "{:?}", result.issues);
+    }
+
+    #[test]
+    fn a_protected_single_file_is_reported_when_edited() {
+        let inst = Instance::new("filepath-edit", &[("mods/a.jar", "a"), ("config/mymod.json", "{}")]);
+        let data = inst.data(&["mods/a.jar", "config/mymod.json"]);
+        inst.write("config/mymod.json", "{\"cheat\":true}");
+        let result = inst.verify(&data, false, false, &["config/mymod.json"]);
+        assert!(modified(&result, "config/mymod.json"), "{:?}", result.issues);
+    }
+
+    #[test]
+    fn a_protected_single_file_is_reported_when_deleted() {
+        let inst = Instance::new("filepath-gone", &[("mods/a.jar", "a"), ("config/mymod.json", "{}")]);
+        let data = inst.data(&["mods/a.jar", "config/mymod.json"]);
+        inst.remove("config/mymod.json");
+        let result = inst.verify(&data, false, false, &["config/mymod.json"]);
+        assert!(missing(&result, "config/mymod.json"), "{:?}", result.issues);
     }
 
     #[test]
