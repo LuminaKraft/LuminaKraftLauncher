@@ -22,6 +22,8 @@ interface LauncherState {
   userSettings: UserSettings;
   currentLanguage: string;
   isLoading: boolean;
+  /** True once the startup sequence has finished (data loaded, cached or failed). Drives the intro. */
+  bootReady: boolean;
   error: string | null;
   isOnline: boolean;
   userPermissions: UserPermissions | null;
@@ -60,6 +62,7 @@ interface LauncherContextType {
   userSettings: UserSettings;
   currentLanguage: string;
   isLoading: boolean;
+  bootReady: boolean;
   error: string | null;
   isAuthenticating: boolean;
   hasActiveOperations: boolean;
@@ -92,6 +95,7 @@ type LauncherActions = Pick<LauncherContextType,
 type LauncherAction =
   | { type: 'SET_LOADING'; payload: boolean }
   | { type: 'SET_ERROR'; payload: string | null }
+  | { type: 'BOOT_READY' }
   | { type: 'SET_MODPACKS_DATA'; payload: ModpacksData }
   | { type: 'SET_LANGUAGE'; payload: string }
   | { type: 'SET_USER_SETTINGS'; payload: UserSettings }
@@ -111,6 +115,7 @@ const initialState: LauncherState = {
   userSettings: loadedSettings, // Use loaded settings instead of defaultSettings
   currentLanguage: loadedSettings.language || 'en',
   isLoading: false,
+  bootReady: false,
   error: null,
   isOnline: navigator.onLine,
   userPermissions: null,
@@ -122,6 +127,8 @@ function launcherReducer(state: LauncherState, action: LauncherAction): Launcher
       return { ...state, isLoading: action.payload };
     case 'SET_ERROR':
       return { ...state, error: action.payload, isLoading: false };
+    case 'BOOT_READY':
+      return state.bootReady ? state : { ...state, bootReady: true };
     case 'SET_ONLINE':
       return { ...state, isOnline: action.payload };
     case 'SET_MODPACKS_DATA':
@@ -270,6 +277,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         console.error('Error initializing app:', error);
         dispatch({ type: 'SET_ERROR', payload: 'Error initializing application' });
+      } finally {
+        dispatch({ type: 'BOOT_READY' });
       }
     };
 
@@ -2078,6 +2087,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     userSettings: state.userSettings,
     currentLanguage: state.currentLanguage,
     isLoading: state.isLoading,
+    bootReady: state.bootReady,
     error: state.error,
     isAuthenticating,
     hasActiveOperations,
