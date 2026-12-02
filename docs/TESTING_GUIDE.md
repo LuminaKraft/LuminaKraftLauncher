@@ -1,115 +1,64 @@
-# 🧪 Testing Guide for Release Fixes
+# Guía de pruebas
 
-## Issues Fixed
+Cómo comprobar que un cambio no rompe nada antes de commitear. La lista oficial
+vive en `CLAUDE.md` (sección *Pre-commit checklist*); esta guía la explica.
 
-### ✅ Issue 1: Prerelease Flag Not Working
-- **Problem**: `--prerelease` flag wasn't being properly converted to boolean
-- **Fix**: Added `Boolean()` wrapper and better debugging
-- **Test**: See below
+> Esta guía sustituye a la anterior, que describía el arreglo de un problema de
+> releases (flag `--prerelease`, workflow rápido con tags `test-*`, repositorio de
+> releases público) que ya no existe en el repositorio.
 
-### ✅ Issue 2: 403 Error in Update Service  
-- **Problem**: Public releases repository doesn't exist yet
-- **Fix**: Added fallback strategy to private repo, better error handling
-- **Test**: About page should no longer show 403 errors
+## Antes de cada commit
 
-### ✅ Issue 3: Slow Workflow
-- **Problem**: Full multi-platform build takes too long for testing
-- **Fix**: Created fast test workflow that only builds Linux DEB package
-- **Test**: Use `test-*` tags to trigger fast workflow
-
-## 🚀 Testing Steps
-
-### Step 1: Clean Local Tags (if needed)
 ```bash
-# Remove any existing v0.0.1 tags
-git tag -d v0.0.1 2>/dev/null || true
-git push origin :refs/tags/v0.0.1 2>/dev/null || true
+npm run lint      # ESLint + comprobación de claves i18n (debe terminar con 0 avisos)
+npm run test      # Vitest (jsdom), una sola pasada
+cd src-tauri
+cargo check
+cargo clippy -- -D warnings
+cargo test
 ```
 
-### Step 2: Test Release Script Locally
+CI ejecuta lo mismo en `.github/workflows/test.yml`. Además hay un job
+informativo de seguridad (`npm audit` y `cargo audit`) que no rompe el build.
+
+## Frontend (Vitest)
+
+- Los tests viven junto al código, en carpetas `__tests__/`.
+- `npm run test:watch` para desarrollar, `npm run test:coverage` para cobertura.
+- El entorno compartido se configura en `src/test/setup.ts`.
+
+## Backend (Rust)
+
+- Los tests están como `#[cfg(test)]` dentro de cada módulo.
+- `utils/test_server.rs` levanta un servidor local para probar descargas sin red.
+- Los tests marcados `#[ignore]` no se ejecutan por defecto. El principal es
+  `e2e_tests.rs`: instala un modpack real de Modrinth (descarga Minecraft, Java y
+  cientos de MB de mods). Se lanza a mano:
+
+  ```bash
+  LK_E2E_MRPACK_URL=<url .mrpack> LK_E2E_LOADER_VERSION=<version de fabric> \
+    cargo test e2e_ -- --ignored --nocapture
+  ```
+
+  `LK_E2E_KEEP=1` conserva la instancia al terminar. Detalles en la cabecera del archivo.
+
+## Prueba manual (obligatoria si tocas instalación o lanzamiento)
+
 ```bash
-# Test the release script (creates commit + tag, but doesn't push)
-npm run test:release
+npm run tauri:dev-stable
 ```
 
-This will:
-- Create a prerelease v0.0.1 
-- Show debugging info about the prerelease flag
-- Test that the workflow will correctly detect it as prerelease
+Con Supabase local (`supabase start` en el repo Backend, ver `CLAUDE.md`):
 
-### Step 3: Test Fast Workflow
-```bash
-# Push the tag to trigger the fast test workflow
-git push origin main --tags
-```
+1. Instalar un modpack de la lista de ejemplo y comprobar que se verifica la integridad.
+2. Importar un `.mrpack` de Modrinth (no necesita proxy).
+3. Lanzar la instancia y confirmar que se abre Minecraft.
 
-This will trigger the **Fast Release Test** workflow which:
-- Only builds Linux DEB package (much faster)
-- Tests prerelease detection
-- Creates releases in both repositories
-- Shows detailed debugging output
+El inicio de sesión no funciona de punta a punta en local (el token de producción
+lo rechaza el Supabase local), así que publicar o editar perfil no se puede probar así.
 
-### Step 4: Verify Results
+## Probar una release
 
-1. **Check GitHub Actions**: https://github.com/kristiangarcia/luminakraft-launcher/actions
-2. **Check Public Releases**: https://github.com/kristiangarcia/luminakraft-launcher-releases/releases
-3. **Check Private Releases**: https://github.com/kristiangarcia/luminakraft-launcher/releases
-
-### Step 5: Test Update Service
-1. Run the launcher in development mode
-2. Go to About page
-3. Click "Check for Updates"
-4. Should no longer show 403 error
-
-## 🔍 What to Look For
-
-### In GitHub Actions:
-- Fast workflow completes in ~5-10 minutes (vs 30+ minutes for full)
-- Debugging output shows prerelease detection working
-- Both repositories get releases created
-
-### In Public Repository Release:
-- Should be marked as "Pre-release" (yellow tag)
-- Release notes should mention it's a pre-release
-- Should say "PRE-RELEASE DETECTADO CORRECTAMENTE"
-
-### In Private Repository Release:
-- Should also be marked as "Pre-release" 
-- Should show debug info about prerelease detection
-- Should say "TEST PRE-RELEASE SUCCESSFUL"
-
-### In About Page:
-- No more 403 errors when checking for updates
-- Should either find the release or gracefully say "no updates found"
-
-## 🎯 Success Criteria
-
-- [ ] Release script sets `isPrerelease: true` in package.json
-- [ ] Fast workflow completes successfully
-- [ ] Both repositories get prerelease properly marked
-- [ ] About page update check works without errors
-- [ ] All debugging output shows prerelease detection working
-
-## 🚀 Ready for Real Release
-
-Once testing is successful:
-
-1. **Clean up test tags**:
-   ```bash
-   git tag -d v0.0.1
-   git push origin :refs/tags/v0.0.1
-   ```
-
-2. **Create real prerelease**:
-   ```bash
-   node release.js 0.0.1 --prerelease --push
-   ```
-
-3. **This will trigger the full multi-platform workflow** (since tag starts with `v` not `test-`)
-
-## 📝 Notes
-
-- Test workflow uses `test-*` tags (e.g., `test-v0.0.1`)
-- Real workflow uses `v*` tags (e.g., `v0.0.1`)  
-- Both create releases in public and private repositories
-- The fast workflow is perfect for iterating on release system fixes 
+Las releases salen de tags `v*` con `npm run release:*` (ver `RELEASE_WORKFLOW.md`).
+Antes de etiquetar: actualizar `CHANGELOG.md` y comprobar que la versión coincide en
+los cuatro archivos que sincroniza `scripts/release.js`.

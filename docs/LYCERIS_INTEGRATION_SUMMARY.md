@@ -1,5 +1,13 @@
 # Lyceris Integration Summary
 
+> **⚠️ Documento histórico (junio de 2025).** Describe la integración inicial de Lyceris.
+> Sigue siendo cierto que `lyceris = "1.1.3"` está en `Cargo.toml` y que los comandos
+> `install_modpack_with_minecraft`, `get_supported_loaders`, `validate_modpack_config` y
+> `check_instance_needs_update` existen en `main.rs`. Pero las cifras y el reparto de
+> código han cambiado: `minecraft.rs` tiene hoy ~1280 líneas (no ~250), y las descargas,
+> el runtime de Java y la autenticación Microsoft tienen módulos propios
+> (`parallel_download.rs`, `java_runtime.rs`, `oauth.rs`). Para el estado actual, lee el código.
+
 ## 🎯 Overview
 
 Successfully integrated the **Lyceris v1.1.3** Minecraft launcher library into the LuminaKraft Launcher, replacing the custom Minecraft launching implementation with a robust, feature-rich library that handles all Minecraft-related operations automatically.
