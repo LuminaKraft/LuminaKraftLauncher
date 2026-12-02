@@ -57,7 +57,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
 }) => {
   const { t } = useTranslation();
   const { installModpack, updateModpack, launchModpack, repairModpack, removeModpack, stopInstance } = useLauncherActions();
-  const { getAnimationClass, getAnimationStyle } = useAnimation();
+  const { getAnimationStyle } = useAnimation();
   const [showRemoveDialog, setShowRemoveDialog] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
 
@@ -344,8 +344,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
         <button
           onClick={statusInfo.action}
           disabled={statusInfo.disabled}
-          className={`w-full flex items-center justify-center space-x-3 px-6 py-4 rounded-xl font-semibold text-lg transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02] active:scale-[0.98]')
-            } ${statusInfo.bgColor} ${statusInfo.textColor} shadow-lg disabled:opacity-50 disabled:cursor-not-allowed`}
+          className={`w-full flex items-center justify-center space-x-3 px-6 py-4 rounded-xl font-semibold text-lg transition-all duration-75 ${statusInfo.bgColor} ${statusInfo.textColor} shadow-lg disabled:opacity-50 disabled:cursor-not-allowed`}
           style={getAnimationStyle({})}
         >
           <Icon className={`w-6 h-6 ${statusInfo.spinning ? 'animate-spin' : ''}`} />
@@ -395,12 +394,10 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
             {/* Profile Options Button (Full Width) */}
             <button
               onClick={() => setShowProfileOptions(true)}
-              className={`w-full flex items-center justify-center space-x-2 px-3 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-fg transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02]')
-                } group`}
+              className={`w-full flex items-center justify-center space-x-2 px-3 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-fg transition-all duration-75 group`}
               style={getAnimationStyle({})}
             >
-              <Settings className={`w-4 h-4 flex-shrink-0 transition-transform duration-75 ${getAnimationClass('', 'group-hover:rotate-90')
-                }`} />
+              <Settings className={`w-4 h-4 flex-shrink-0 transition-transform duration-75`} />
               <span className="text-sm font-medium">{t('profileOptions.button')}</span>
             </button>
 
@@ -408,22 +405,18 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
             <div className="flex gap-2">
               <button
                 onClick={() => LauncherService.getInstance().openInstanceFolder(modpack.id)}
-                className={`flex-1 flex items-center justify-center space-x-2 px-3 py-2.5 rounded-lg bg-dark-700 hover:bg-dark-600 text-dark-300 hover:text-white transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02]')
-                  } min-w-0 group`}
+                className={`flex-1 flex items-center justify-center space-x-2 px-3 py-2.5 rounded-lg bg-dark-700 hover:bg-dark-600 text-dark-300 hover:text-white transition-all duration-75 min-w-0 group`}
                 style={getAnimationStyle({})}
               >
-                <FolderOpen className={`w-4 h-4 flex-shrink-0 transition-transform duration-75 ${getAnimationClass('', 'group-hover:scale-110')
-                  }`} />
+                <FolderOpen className={`w-4 h-4 flex-shrink-0 transition-transform duration-75`} />
                 <span className="truncate text-sm">{t('modpacks.openFolder')}</span>
               </button>
               <button
                 onClick={() => setShowRemoveDialog(true)}
-                className={`flex-1 flex items-center justify-center space-x-2 px-3 py-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02]')
-                  } min-w-0 group`}
+                className={`flex-1 flex items-center justify-center space-x-2 px-3 py-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white transition-all duration-75 min-w-0 group`}
                 style={getAnimationStyle({})}
               >
-                <Trash2 className={`w-4 h-4 flex-shrink-0 transition-transform duration-75 ${getAnimationClass('', 'group-hover:scale-110')
-                  }`} />
+                <Trash2 className={`w-4 h-4 flex-shrink-0 transition-transform duration-75`} />
                 <span className="truncate text-sm">{t('modpacks.remove')}</span>
               </button>
             </div>

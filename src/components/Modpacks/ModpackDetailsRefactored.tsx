@@ -226,13 +226,13 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
         {statsDisplay.map((stat, index) => (
           <div
             key={index}
-            className={`bg-surface rounded-xl p-4 border border-line group ${getAnimationClass('hover:border-lumina-400/50 transition-all duration-75', 'hover:scale-105')
+            className={`bg-surface rounded-xl p-4 border border-line group ${getAnimationClass('hover:border-lumina-400/50 transition-all duration-75')
               }`}
             style={getAnimationStyle({
               animation: `fadeInUp 0.15s ease-out ${index * 0.02}s backwards`
             })}
           >
-            <stat.icon aria-hidden="true" className={`w-5 h-5 text-accent mb-2 ${getAnimationClass('transition-transform duration-150', 'group-hover:scale-105')
+            <stat.icon aria-hidden="true" className={`w-5 h-5 text-accent mb-2 ${getAnimationClass('transition-transform duration-150')
               }`} />
             <div className={`text-2xl font-bold text-fg ${getAnimationClass('transition-colors duration-150', 'group-hover:text-lumina-300')
               }`}>
@@ -263,7 +263,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
       {!embedded && <button
         type="button"
         onClick={onBack}
-        className={`absolute top-6 left-6 z-dropdown flex items-center space-x-2 px-3 py-2 bg-app/80 backdrop-blur-sm text-fg-secondary hover:text-fg rounded-lg border border-line ${getAnimationClass('transition-all duration-75', 'hover:scale-105 hover:bg-surface-raised')
+        className={`absolute top-6 left-6 z-dropdown flex items-center space-x-2 px-3 py-2 bg-app/80 backdrop-blur-sm text-fg-secondary hover:text-fg rounded-lg border border-line ${getAnimationClass('transition-all duration-75', 'hover:bg-surface-raised')
           }`}
         style={getAnimationStyle({})}
       >

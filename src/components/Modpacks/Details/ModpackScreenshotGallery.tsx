@@ -134,7 +134,7 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
               <button
                 onClick={prevCarouselPage}
                 disabled={currentCarouselIndex === 0}
-                className={`w-10 h-10 bg-dark-700 hover:bg-lumina-600 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg flex items-center justify-center transition-colors duration-150 ${getAnimationClass('', 'hover:scale-105')}`}
+                className={`w-10 h-10 bg-dark-700 hover:bg-lumina-600 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg flex items-center justify-center transition-colors duration-150`}
                 style={getAnimationStyle({})}
                 title={t('common.previousPage')}
               >
@@ -149,7 +149,7 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
                     onClick={() => goToCarouselPage(i)}
                     className={`w-3 h-3 rounded-full transition-all duration-200 ${i === currentCarouselIndex
                         ? 'bg-lumina-400 scale-125'
-                        : 'bg-dark-600 hover:bg-dark-500 hover:scale-110'
+                        : 'bg-dark-600 hover:bg-dark-500'
                       } ${getAnimationClass('', '')}`}
                     style={getAnimationStyle({})}
                     title={t('common.pageNumber', { page: i + 1 })}
@@ -160,7 +160,7 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
               <button
                 onClick={nextCarouselPage}
                 disabled={currentCarouselIndex === totalPages - 1}
-                className={`w-10 h-10 bg-dark-700 hover:bg-lumina-600 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg flex items-center justify-center transition-colors duration-150 ${getAnimationClass('', 'hover:scale-105')}`}
+                className={`w-10 h-10 bg-dark-700 hover:bg-lumina-600 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg flex items-center justify-center transition-colors duration-150`}
                 style={getAnimationStyle({})}
                 title={t('common.nextPage')}
               >
@@ -191,14 +191,14 @@ const ModpackScreenshotGallery: React.FC<ScreenshotGalleryProps> = ({ images, mo
               return (
                 <div
                   key={actualIndex}
-                  className={`group relative aspect-video bg-dark-700/50 rounded-lg overflow-hidden cursor-pointer transition-all duration-200 ${getAnimationClass('', 'hover:scale-[1.02]')}`}
+                  className={`group relative aspect-video bg-dark-700/50 rounded-lg overflow-hidden cursor-pointer transition-all duration-200`}
                   style={getAnimationStyle({})}
                   onClick={() => openImageModal(actualIndex)}
                 >
                   <img
                     src={image}
                     alt={`${modpackName} screenshot ${actualIndex + 1}`}
-                    className={`w-full h-full object-cover transition-transform duration-200 ${getAnimationClass('', 'group-hover:scale-105')}`}
+                    className={`w-full h-full object-cover transition-transform duration-200`}
                     loading="lazy"
                     decoding="async"
                     onError={(e) => { e.currentTarget.style.display = 'none'; }}

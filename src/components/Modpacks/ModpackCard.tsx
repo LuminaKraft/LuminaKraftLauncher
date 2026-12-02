@@ -456,8 +456,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
 
       {/* Coming Soon Glow Effect */}
       {isComingSoon && (
-        <div className={`absolute inset-0 rounded-lg bg-gradient-to-br from-blue-500/10 via-transparent to-blue-400/5 pointer-events-none ${getAnimationClass('', 'animate-pulse')
-          }`} />
+        <div className={`absolute inset-0 rounded-lg bg-gradient-to-br from-blue-500/10 via-transparent to-blue-400/5 pointer-events-none`} />
       )}
 
       <div className="flex-1 flex flex-col">
@@ -493,8 +492,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
                 alt={displayName}
                 loading="lazy"
                 decoding="async"
-                className={`relative z-10 max-w-full max-h-full object-contain transition-transform duration-75 ${getAnimationClass('', 'group-hover:scale-105')
-                  }`}
+                className={`relative z-10 max-w-full max-h-full object-contain transition-transform duration-75`}
                 onError={(e) => {
                   const target = e.target as HTMLImageElement;
                   target.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHZpZXdCb3g9IjAgMCA2NCA2NCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjMzc0MTUxIi8+CjxwYXRoIGQ9Ik0yNCAyNEg0MFY0MEgyNFYyNFoiIGZpbGw9IiM2Mzc1ODMiLz4KPC9zdmc+';
@@ -619,11 +617,11 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
               buttonConfig.onClick();
             }}
             disabled={buttonConfig.disabled}
-            className={`${buttonConfig.className} flex-1 flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-75 ${getAnimationClass('', !buttonConfig.disabled ? 'hover:scale-[1.02]' : '')} group`}
+            className={`${buttonConfig.className} flex-1 flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-75 group`}
           >
             <ButtonIcon
               aria-hidden="true"
-              className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''} transition-transform duration-75 ${getAnimationClass('', !isLoading && !buttonConfig.disabled ? 'group-hover:scale-110' : '')}`}
+              className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''} transition-transform duration-75`}
             />
             <span>{buttonConfig.text}</span>
           </button>
@@ -637,11 +635,11 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
                 setShowProfileOptionsModal(true);
               }}
               disabled={isLoading}
-              className={`btn-secondary px-3 py-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02]')} group`}
+              className={`btn-secondary px-3 py-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-75 group`}
               title={t('profileOptions.title')}
               aria-label={t('profileOptions.title')}
             >
-              <Settings className={`w-4 h-4 transition-transform duration-75 ${getAnimationClass('', 'group-hover:rotate-90')}`} />
+              <Settings className={`w-4 h-4 transition-transform duration-75`} />
             </button>
           )}
 
@@ -654,11 +652,11 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
                 handleOpenInstanceFolder();
               }}
               disabled={isLoading}
-              className={`btn-secondary px-3 py-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02]')} group`}
+              className={`btn-secondary px-3 py-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-75 group`}
               title={t('modpacks.openFolderTooltip')}
               aria-label={t('modpacks.openFolderTooltip')}
             >
-              <FolderOpen className={`w-4 h-4 transition-transform duration-75 ${getAnimationClass('', 'group-hover:scale-110')}`} />
+              <FolderOpen className={`w-4 h-4 transition-transform duration-75`} />
             </button>
           )}
 
@@ -671,11 +669,11 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
                 setShowRemoveDialog(true);
               }}
               disabled={isLoading}
-              className={`btn-danger px-3 py-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-75 ${getAnimationClass('', 'hover:scale-[1.02]')} group`}
+              className={`btn-danger px-3 py-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-75 group`}
               title={t('modpacks.removeTooltip')}
               aria-label={t('modpacks.removeTooltip')}
             >
-              <Trash2 className={`w-4 h-4 transition-transform duration-75 ${getAnimationClass('', 'group-hover:scale-110')}`} />
+              <Trash2 className={`w-4 h-4 transition-transform duration-75`} />
             </button>
           )}
         </div>

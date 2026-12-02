@@ -199,7 +199,7 @@ const VersionsSection: React.FC<VersionsSectionProps> = ({ modpackId, currentVer
                                                         disabled={isBusy || installingVersion !== null}
                                                         className={`flex items-center justify-center p-3 rounded-lg font-bold transition-all shadow-md ${isBusy
                                                             ? 'bg-dark-700 text-dark-400 cursor-not-allowed'
-                                                            : 'bg-lumina-600 hover:bg-lumina-500 text-white hover:shadow-lumina-500/20 hover:scale-[1.02] active:scale-[0.98]'
+                                                            : 'bg-lumina-600 hover:bg-lumina-500 text-white hover:shadow-lumina-500/20 active:scale-[0.98]'
                                                             }`}
                                                     >
                                                         {isInstallingThis ? (

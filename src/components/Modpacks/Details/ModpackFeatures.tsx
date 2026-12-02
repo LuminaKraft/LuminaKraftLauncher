@@ -87,7 +87,7 @@ const ModpackFeatures: React.FC<ModpackFeaturesProps> = ({ features }) => {
                     className={`w-5 h-5 transition-all duration-300 ${isExpanded
                       ? 'rotate-180 text-lumina-400'
                       : 'text-dark-500 group-hover:text-lumina-400'
-                      } ${getAnimationClass('', 'group-hover:scale-110')}`}
+                      }`}
                   />
                 )}
               </div>

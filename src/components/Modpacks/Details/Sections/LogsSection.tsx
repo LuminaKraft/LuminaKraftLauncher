@@ -282,7 +282,7 @@ const LogsSection: React.FC<LogsSectionProps> = ({ logs, modpackId }) => {
                     containerRef.current.scrollTop = containerRef.current.scrollHeight;
                   }
                 }}
-                className="absolute bottom-4 right-4 p-2 bg-lumina-600 hover:bg-lumina-500 text-white rounded-full shadow-lg transition-all hover:scale-110 flex items-center justify-center z-10 opacity-80 hover:opacity-100"
+                className="absolute bottom-4 right-4 p-2 bg-lumina-600 hover:bg-lumina-500 text-white rounded-full shadow-lg transition-all flex items-center justify-center z-10 opacity-80 hover:opacity-100"
                 title={t('modpacks.scrollToBottom')}
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
