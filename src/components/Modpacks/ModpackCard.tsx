@@ -159,7 +159,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
         return {
           text: state.status === 'installing' ? t('modpacks.installing')
             : state.status === 'updating' ? t('modpacks.updating')
-              : state.status === 'reinstalling' ? t('modpacks.reinstalling', 'Reinstalling...')
+              : state.status === 'reinstalling' ? t('modpacks.reinstalling')
                 : t('modpacks.repairing'),
           icon: Loader2,
           onClick: () => { },

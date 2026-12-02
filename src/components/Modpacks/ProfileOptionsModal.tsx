@@ -590,7 +590,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                   </table>
                   <div className="mt-3 p-2 bg-blue-500/10 border border-blue-500/20 rounded text-[10px] text-blue-400 flex items-center gap-2">
                     <Shield className="w-3 h-3" />
-                    <span>{t('profileOptions.stability.managedByCreator', 'These settings are managed by the modpack creator to ensure stability.')}</span>
+                    <span>{t('profileOptions.stability.managedByCreator')}</span>
                   </div>
                 </div>
               )}
@@ -643,7 +643,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                       {isUnsafe ? (
                         <span className="text-red-400 flex items-center gap-1">
                           <AlertTriangle className="w-4 h-4" />
-                          {t('profileOptions.unsafeRamWarning', 'Excede memoria segura. Se usará Global.')}
+                          {t('profileOptions.unsafeRamWarning')}
                         </span>
                       ) : (
                         t('profileOptions.recommendedDescription')
@@ -805,7 +805,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
         <div className="mb-6">
           <div className="flex items-center space-x-3 mb-4">
             <Wrench className="w-5 h-5 text-green-500" />
-            <h3 className="text-white text-lg font-semibold">{t('profileOptions.repair.title', 'Repair Instance')}</h3>
+            <h3 className="text-white text-lg font-semibold">{t('profileOptions.repair.title')}</h3>
           </div>
 
           {!showRepairConfirm ? (
@@ -814,9 +814,9 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
               className="w-full px-4 py-3 bg-green-600/20 hover:bg-green-600/30 text-green-400 border border-green-600/30 rounded-lg transition-colors text-left"
               disabled={isRepairing || isSaving}
             >
-              <div className="font-medium">{t('profileOptions.repair.button', 'Repair instance...')}</div>
+              <div className="font-medium">{t('profileOptions.repair.button')}</div>
               <div className="text-sm text-green-300/70 mt-1">
-                {t('profileOptions.repair.hint', 'Reinstalls Minecraft dependencies and checks for corruption')}
+                {t('profileOptions.repair.hint')}
               </div>
             </button>
           ) : (
@@ -825,10 +825,10 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                 <Wrench className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
                 <div>
                   <h4 className="text-white font-medium mb-2">
-                    {t('profileOptions.repair.confirmTitle', 'Repair instance?')}
+                    {t('profileOptions.repair.confirmTitle')}
                   </h4>
                   <p className="text-dark-300 text-sm">
-                    {t('profileOptions.repair.confirmDescription', 'Repairing reinstalls Minecraft dependencies and checks for corruption. This may resolve issues if your game is not launching due to launcher-related errors, but will not resolve issues or crashes related to installed mods.')}
+                    {t('profileOptions.repair.confirmDescription')}
                   </p>
                 </div>
               </div>
@@ -848,10 +848,10 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                   {isRepairing ? (
                     <div className="flex items-center justify-center gap-2">
                       <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-                      {t('profileOptions.repair.repairing', 'Repairing...')}
+                      {t('profileOptions.repair.repairing')}
                     </div>
                   ) : (
-                    t('profileOptions.repair.confirm', 'Repair')
+                    t('profileOptions.repair.confirm')
                   )}
                 </button>
                 <button
@@ -870,7 +870,7 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
         <div className="mb-6">
           <div className="flex items-center space-x-3 mb-4">
             <RefreshCcw className="w-5 h-5 text-red-500" />
-            <h3 className="text-white text-lg font-semibold">{t('profileOptions.reinstall.title', 'Reinstall Modpack')}</h3>
+            <h3 className="text-white text-lg font-semibold">{t('profileOptions.reinstall.title')}</h3>
           </div>
 
           {!showReinstallConfirm ? (
@@ -879,9 +879,9 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
               className="w-full px-4 py-3 bg-red-600/20 hover:bg-red-600/30 text-red-400 border border-red-600/30 rounded-lg transition-colors text-left"
               disabled={isReinstalling || isSaving || isRepairing}
             >
-              <div className="font-medium">{t('profileOptions.reinstall.button', 'Reinstall modpack...')}</div>
+              <div className="font-medium">{t('profileOptions.reinstall.button')}</div>
               <div className="text-sm text-red-300/70 mt-1">
-                {t('profileOptions.reinstall.hint', 'Resets the instance to its original state, removing any mods you have added')}
+                {t('profileOptions.reinstall.hint')}
               </div>
             </button>
           ) : (
@@ -890,10 +890,10 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                 <AlertTriangle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
                 <div>
                   <h4 className="text-white font-medium mb-2">
-                    {t('profileOptions.reinstall.confirmTitle', 'Are you sure you want to reinstall this instance?')}
+                    {t('profileOptions.reinstall.confirmTitle')}
                   </h4>
                   <p className="text-dark-300 text-sm">
-                    {t('profileOptions.reinstall.confirmDescription', 'Reinstalling will reset all installed or modified content to what is provided by the modpack, removing any mods or content you have added on top of the original installation. This may fix unexpected behavior if changes have been made to the instance, but if your worlds now depend on additional installed content, it may break existing worlds.')}
+                    {t('profileOptions.reinstall.confirmDescription')}
                   </p>
                 </div>
               </div>
@@ -913,10 +913,10 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
                   {isReinstalling ? (
                     <div className="flex items-center justify-center gap-2">
                       <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-                      {t('profileOptions.reinstall.reinstalling', 'Reinstalling...')}
+                      {t('profileOptions.reinstall.reinstalling')}
                     </div>
                   ) : (
-                    t('profileOptions.reinstall.confirm', 'Reinstall modpack')
+                    t('profileOptions.reinstall.confirm')
                   )}
                 </button>
                 <button

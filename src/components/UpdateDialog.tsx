@@ -73,7 +73,7 @@ const UpdateDialog: React.FC<UpdateDialogProps> = ({
                   <span>{t('progress.installing')}</span>
                 </>
               ) : (
-                <span>{t('progress.preparing', 'Preparando...')}</span>
+                <span>{t('progress.preparing')}</span>
               )
             ) : (
               t('update.installUpdate')

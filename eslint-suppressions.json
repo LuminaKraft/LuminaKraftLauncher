@@ -14,11 +14,6 @@
       "count": 28
     }
   },
-  "src/components/Common/OfflineBanner.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/components/FailedModsDialog.tsx": {
     "no-restricted-syntax": {
       "count": 13
@@ -44,19 +39,14 @@
       "count": 13
     }
   },
-  "src/components/Modpacks/IntegrityErrorModal.tsx": {
-    "no-restricted-syntax": {
-      "count": 4
-    }
-  },
   "src/components/Modpacks/ModpackCard.tsx": {
     "no-restricted-syntax": {
-      "count": 2
+      "count": 1
     }
   },
   "src/components/Modpacks/ProfileOptionsModal.tsx": {
     "no-restricted-syntax": {
-      "count": 29
+      "count": 13
     }
   },
   "src/components/Modpacks/PublishModpackForm.tsx": {
@@ -87,11 +77,6 @@
   "src/components/Settings/SettingsPage.tsx": {
     "no-restricted-syntax": {
       "count": 10
-    }
-  },
-  "src/components/UpdateDialog.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
     }
   }
 }

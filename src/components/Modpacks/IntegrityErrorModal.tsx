@@ -28,12 +28,12 @@ export function IntegrityErrorModal({
             open={isOpen}
             onClose={onClose}
             dismiss="explicit"
-            title={title || t('integrity.title', 'Verificación Fallida')}
+            title={title || t('integrity.title')}
             size="sm"
             footer={
                 <>
                     <Button type="button" variant="secondary" onClick={onClose}>
-                        {t('common.cancel', 'Cancelar')}
+                        {t('common.cancel')}
                     </Button>
                     <Button
                         type="button"
@@ -43,7 +43,7 @@ export function IntegrityErrorModal({
                             onClose();
                         }}
                     >
-                        {t('integrity.repairAction', 'Reparar')}
+                        {t('integrity.repairAction')}
                     </Button>
                 </>
             }
@@ -58,7 +58,7 @@ export function IntegrityErrorModal({
                 <p className="text-fg-secondary text-sm mb-5 max-w-xs mx-auto leading-relaxed">
                     {modpackName
                         ? t('integrity.subtitleWithModpack', { modpack: modpackName, defaultValue: `Se han detectado problemas de integridad en "${modpackName}".` })
-                        : t('integrity.subtitle', 'Los archivos locales no coinciden con la versión del servidor.')}
+                        : t('integrity.subtitle')}
                 </p>
 
                 {/* Issues List or Single Message */}
