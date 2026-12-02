@@ -269,7 +269,13 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
   // Listen for online/offline status
   useEffect(() => {
-    const handleOnline = () => dispatch({ type: 'SET_ONLINE', payload: true });
+    const handleOnline = () => {
+      dispatch({ type: 'SET_ONLINE', payload: true });
+      // Back online: reload what failed or was never fetched, so the user doesn't have to hit retry
+      refreshDataRef.current?.().catch((error) => {
+        console.error('Failed to refresh data after reconnecting:', error);
+      });
+    };
     const handleOffline = () => dispatch({ type: 'SET_ONLINE', payload: false });
 
     window.addEventListener('online', handleOnline);
