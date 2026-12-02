@@ -5,6 +5,35 @@ All notable changes to the LuminaKraft Launcher will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.11-beta.7] - 2026-12-02
+
+### 🔒 **Security**
+- A modpack id can no longer point outside the instances folder.
+- Unsafe file names coming from CurseForge are rejected.
+- Catalog installs only accept web addresses: a network path could leak your Windows credentials. Importing files from disk works as before.
+- Updating a modpack can no longer delete or write files outside its instance.
+- The local sign-in callback now limits the size of what it accepts.
+- The interface can no longer read stored keys it does not need.
+- Internal commands that nothing used were removed.
+
+### 🐛 **Bug Fixes**
+- An instance that is being installed or played can no longer be deleted.
+- Refreshing the catalog or changing the language no longer overrides running installs or games.
+- Roles and permissions refresh after syncing or unlinking Discord, and are cleared on sign-out.
+- If uploading a new modpack version fails, the previous version is restored.
+- A version is no longer published without the mods you added when building its ZIP fails.
+- Importing a modpack with manually added mods works on Windows instead of silently importing it without them.
+- The ZIP progress listener is released when creating the ZIP fails or is cancelled.
+- A deleted modpack now disappears from My Modpacks right away.
+- Importing a modpack that does not say which modloader it needs now shows a clear message instead of failing with a download error.
+
+### ⚡ **Performance**
+- Adding missing mods on import and "Download updated ZIP" now build the ZIP in Rust, straight from disk, instead of loading the whole modpack into memory.
+- The ZIP you pick to import is validated in Rust without loading it into the app.
+
+### ♻️ **Refactor**
+- Removed the unused shell plugin, duplicated dependencies, and unused packages and code.
+
 ## [0.1.11-beta.6] - 2026-12-02
 
 ### ✨ **New Features**
