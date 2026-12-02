@@ -1291,7 +1291,8 @@
         "remove": "Borrar clave",
         "help": "Es gratuita en virustotal.com. Solo se guarda en tu equipo.",
         "privacy": "Los archivos que VirusTotal no conoce se suben a VirusTotal, un tercero, y pueden quedar accesibles para sus clientes. No analices archivos que no quieras compartir.",
-        "privacyAccept": "Entendido"
+        "privacyAccept": "Entendido",
+        "privacyLink": "Política de privacidad"
       },
       "rejected": {
         "unsafePath": "ruta no segura",

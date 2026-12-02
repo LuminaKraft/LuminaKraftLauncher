@@ -3,6 +3,10 @@ import { invoke } from '@tauri-apps/api/core';
 /** Community invite shared by every "Join Discord" button in the launcher */
 export const DISCORD_INVITE_URL = 'https://discord.gg/5wwpdpu83K';
 
+/** Privacy policy page on the website: Spanish at /privacy, English at /en/privacy */
+export const privacyPolicyUrl = (language: string): string =>
+  language.toLowerCase().startsWith('es') ? 'https://luminakraft.com/privacy' : 'https://luminakraft.com/en/privacy';
+
 /**
  * Open a web link in the player's default browser.
  *

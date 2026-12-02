@@ -66,6 +66,14 @@ describe('DroppedFilesPanel: VirusTotal privacy notice', () => {
     expect(screen.queryByText('publishModpack.droppedFiles.key.privacyAccept')).not.toBeInTheDocument();
   });
 
+  it('links to the privacy policy in the page language', async () => {
+    hasKey.mockResolvedValue(false);
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    render(<DroppedFilesPanel {...props} />);
+    fireEvent.click(screen.getByText('publishModpack.droppedFiles.key.privacyLink'));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('open_url', { url: 'https://luminakraft.com/en/privacy' }));
+  });
+
   it('exists in English and Spanish and says who gets the files', () => {
     expect(en.publishModpack.droppedFiles.key.privacy).toMatch(/third party/i);
     expect(es.publishModpack.droppedFiles.key.privacy).toMatch(/tercero/i);

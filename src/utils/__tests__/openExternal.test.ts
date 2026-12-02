@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
-import { openExternal, DISCORD_INVITE_URL } from '../openExternal';
+import { openExternal, privacyPolicyUrl, DISCORD_INVITE_URL } from '../openExternal';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
@@ -38,5 +38,14 @@ describe('openExternal', () => {
 
   it('exposes the shared Discord invite', () => {
     expect(DISCORD_INVITE_URL).toBe('https://discord.gg/5wwpdpu83K');
+  });
+});
+
+describe('privacyPolicyUrl', () => {
+  it('points Spanish to /privacy and every other language to /en/privacy', () => {
+    expect(privacyPolicyUrl('es')).toBe('https://luminakraft.com/privacy');
+    expect(privacyPolicyUrl('es-MX')).toBe('https://luminakraft.com/privacy');
+    expect(privacyPolicyUrl('en')).toBe('https://luminakraft.com/en/privacy');
+    expect(privacyPolicyUrl('fr')).toBe('https://luminakraft.com/en/privacy');
   });
 });

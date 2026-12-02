@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, File as FileIcon, Folder, ShieldAlert, ShieldCheck, Loader2, X } from 'lucide-react';
+import { openExternal, privacyPolicyUrl } from '../../utils/openExternal';
 import { buildTree, checkState, leafIndexes, type DroppedFile, type TreeNode } from '../../utils/droppedFiles';
 import { scanFile, hasVirusTotalKey, saveVirusTotalKey, clearVirusTotalKey, type ScanStatus, type VtErrorCode } from '../../utils/virusTotal';
 
@@ -42,7 +43,7 @@ const CONSENT_KEY = 'luminakraft:vt-privacy-accepted';
 const readConsent = () => { try { return localStorage.getItem(CONSENT_KEY) === '1'; } catch { return false; } };
 
 export default function DroppedFilesPanel({ files, onFilesChange, scans, onScansChange, protectedMode, hasArchive, onCreateZip, onClear }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [keyInput, setKeyInput] = useState('');
@@ -190,7 +191,13 @@ export default function DroppedFilesPanel({ files, onFilesChange, scans, onScans
         {/* Always shown, so it is read before any file can be sent to VirusTotal */}
         <p role="note" className="flex items-start gap-2 text-xs rounded-lg p-2 mt-1 bg-yellow-900/20 text-yellow-300">
           <ShieldAlert className="w-4 h-4 flex-shrink-0" />
-          <span className="flex-1">{t('publishModpack.droppedFiles.key.privacy')}</span>
+          <span className="flex-1">
+            {t('publishModpack.droppedFiles.key.privacy')}{' '}
+            <button type="button" className="underline hover:text-yellow-100"
+              onClick={() => openExternal(privacyPolicyUrl(i18n.language)).catch((e) => console.error('Failed to open URL:', e))}>
+              {t('publishModpack.droppedFiles.key.privacyLink')}
+            </button>
+          </span>
           {!consented && (
             <button type="button" onClick={accept} className="px-2 py-1 rounded bg-yellow-700/40 text-yellow-100 hover:bg-yellow-700/60 flex-shrink-0">
               {t('publishModpack.droppedFiles.key.privacyAccept')}
