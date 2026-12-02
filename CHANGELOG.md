@@ -5,6 +5,23 @@ All notable changes to the LuminaKraft Launcher will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.11-beta.5] - 2026-12-02
+
+### ✨ **New Features**
+- **Modpack tiers (low / medium / high)**: a modpack can now ship a `luminakraft-tiers.json` in the root of its ZIP listing, per tier, the mods or resource packs that tier switches off. Installed modpacks with tiers show a tier selector on their page, with a suggestion based on your RAM. Changing tier only renames files (`.jar.disabled`): nothing is downloaded, worlds and your own mods are not touched, and the tier is kept across updates. Modpacks without the file behave exactly as before.
+
+### 🐛 **Bug Fixes**
+- **The latest version of a modpack is now the highest version number**, not the most recently uploaded row, so re-uploading an older release no longer turns it into "the latest".
+- **Your published modpacks list no longer shows stale data for up to 2 minutes** after creating, editing or deleting a modpack.
+
+### ⚡ **Performance**
+- **Instant catalog**: with a saved catalog the launcher shows it right away and refreshes it in the background (also when you come back to the window), instead of waiting for the network.
+- **Hide, show and delete a modpack instantly** from the published list and the editor; if the server refuses, the change is rolled back with a message.
+- **Editing a modpack opens faster**: its features, images and versions load together.
+- **Opening a modpack in Explore no longer leaves a blank screen** while its details load.
+- **Saving, publishing and deleting no longer wait for a fixed 500 ms** or repeat the Discord role sync done in the last 5 minutes.
+- **Faster section changes**: the transition between pages went from 150 ms to 30 ms.
+
 ## [0.1.11-beta.4] - 2026-12-02
 
 ### 🐛 **Bug Fixes**
