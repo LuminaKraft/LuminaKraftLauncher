@@ -21,6 +21,8 @@ import type { DiscordAccount } from '../../types/launcher';
 import { PublishStepper } from './Publish/PublishStepper';
 import { PublishPreviewCard } from './Publish/PublishPreviewCard';
 import { classifyProtectedPath, normalizeProtectedPath } from '../../utils/protectedPaths';
+import { collectDropped, addSelectedToZip, type DroppedFile } from '../../utils/droppedFiles';
+import DroppedFilesPanel, { type ScanMap } from './DroppedFilesPanel';
 
 interface Feature {
   title: { en: string; es: string };
@@ -249,6 +251,9 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
   const [showDownloadDialog, setShowDownloadDialog] = useState(false);
   const [pendingUploadedFiles, setPendingUploadedFiles] = useState<Map<string, File> | null>(null);
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
+  // Loose files/folders dropped next to (or instead of) a ZIP, and their VirusTotal state
+  const [droppedFiles, setDroppedFiles] = useState<DroppedFile[]>([]);
+  const [dropScans, setDropScans] = useState<ScanMap>({});
   const [downloadProgress, setDownloadProgress] = useState(0);
 
   const checkDiscordAccess = async () => {
@@ -417,7 +422,8 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
     }));
   };
 
-  const handleZipFile = async (file: File) => {
+  // `plain`: a ZIP built from dropped files has no manifest on purpose, so there is nothing to parse
+  const handleZipFile = async (file: File, plain = false) => {
     const fileName = file.name.toLowerCase();
     if (!fileName.endsWith('.zip') && !fileName.endsWith('.mrpack')) {
       toast.error(t('publishModpack.validation.zipRequired'));
@@ -425,7 +431,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
     }
     setZipFile(file);
     resetValidation();
-    await validateAndParseManifest(file);
+    if (!plain) await validateAndParseManifest(file);
     extractZipInstancePaths(file).then(setZipPaths).catch(() => {});
   };
 
@@ -496,17 +502,19 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
 
   // Calculate updated ZIP size with overrides
   const getUpdatedZipSize = (): number => {
+    const droppedSize = droppedFiles.filter(f => f.selected).reduce((sum, f) => sum + f.file.size, 0);
     if (!zipFile || !pendingUploadedFiles || pendingUploadedFiles.size === 0) {
-      return zipFile?.size || 0;
+      return (zipFile?.size || 0) + (zipFile ? droppedSize : 0);
     }
     const uploadedFilesSize = Array.from(pendingUploadedFiles.values()).reduce((sum, file) => sum + file.size, 0);
-    return zipFile.size + uploadedFilesSize;
+    return zipFile.size + uploadedFilesSize + droppedSize;
   };
 
   // Prepare ZIP with overrides if needed
   const prepareZipForUpload = async (): Promise<File> => {
+    const hasDropped = droppedFiles.some(f => f.selected);
     // If no pending files, return original ZIP
-    if (!pendingUploadedFiles || pendingUploadedFiles.size === 0 || !zipFile) {
+    if (((!pendingUploadedFiles || pendingUploadedFiles.size === 0) && !hasDropped) || !zipFile) {
       return zipFile!;
     }
 
@@ -518,7 +526,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
       await originalZip.loadAsync(originalZipBuffer);
 
       // Add uploaded files to appropriate overrides folder based on file type
-      for (const file of pendingUploadedFiles.values()) {
+      for (const file of (pendingUploadedFiles ?? new Map<string, File>()).values()) {
         const fileBuffer = await file.arrayBuffer();
 
         // Determine target folder based on file extension
@@ -535,6 +543,10 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
         originalZip.file(filePath, fileBuffer);
       }
 
+      // Dropped files/folders: `overrides/` for packs with a manifest, the root for a plain ZIP
+      const hasManifest = !!(originalZip.file('manifest.json') || originalZip.file('modrinth.index.json'));
+      await addSelectedToZip(originalZip, droppedFiles, hasManifest ? 'overrides/' : '');
+
       // Generate new ZIP
       const updatedZipBlob = await originalZip.generateAsync({ type: 'blob' });
       const updatedFile = new File([updatedZipBlob], zipFile.name, { type: 'application/zip' });
@@ -549,6 +561,16 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
 
 
 
+  // No base ZIP: the selection becomes a plain ZIP (paths at the root)
+  const createZipFromDropped = async () => {
+    const zip = new JSZip();
+    await addSelectedToZip(zip, droppedFiles, '');
+    const blob = await zip.generateAsync({ type: 'blob' });
+    setDroppedFiles([]);
+    setDropScans({});
+    await handleZipFile(new File([blob], 'custom-modpack.zip', { type: 'application/zip' }), true);
+  };
+
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(true);
@@ -562,16 +584,20 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
-    const files = Array.from(e.dataTransfer.files);
-    // Support both .zip and .mrpack, case-insensitive
-    const zipFile = files.find(f => {
-      const name = f.name.toLowerCase();
-      return name.endsWith('.zip') || name.endsWith('.mrpack');
-    });
-
-    if (zipFile) {
-      await handleZipFile(zipFile);
-    } else {
+    // .zip / .mrpack as before, plus loose files and folders (checked path by path)
+    const dropped = await collectDropped(e.dataTransfer);
+    if (dropped.rejected.length > 0) {
+      toast.error(t('publishModpack.droppedFiles.rejectedToast', { count: dropped.rejected.length }));
+    }
+    if (dropped.archive) {
+      await handleZipFile(dropped.archive);
+    }
+    if (dropped.files.length > 0) {
+      setDroppedFiles(prev => {
+        const known = new Set(prev.map(f => f.path.toLowerCase()));
+        return [...prev, ...dropped.files.filter(f => !known.has(f.path.toLowerCase()))];
+      });
+    } else if (!dropped.archive && dropped.rejected.length === 0) {
       toast.error(t('publishModpack.validation.dropZip'));
     }
   };
@@ -607,6 +633,14 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
     }
     if (!formData.isComingSoon && !zipFile) {
       toast.error(t('publishModpack.validation.zipFileRequired'));
+      return false;
+    }
+    // Protected mode: every dropped file that goes in must have been scanned and not blocked
+    if (topProtectionMode === 'protected' && droppedFiles.some(f => {
+      const st = dropScans[f.path]?.status;
+      return f.selected && st !== 'clean' && st !== 'suspicious';
+    })) {
+      toast.error(t('publishModpack.droppedFiles.blockedPublish'));
       return false;
     }
     if (!logoFile) {
@@ -725,7 +759,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
 
           // Prepare ZIP with overrides if needed
           let zipToUpload = zipFile;
-          if (pendingUploadedFiles && pendingUploadedFiles.size > 0) {
+          if ((pendingUploadedFiles && pendingUploadedFiles.size > 0) || droppedFiles.some(f => f.selected)) {
             setUploadProgress(60);
             zipToUpload = await prepareZipForUpload();
           }
@@ -789,6 +823,8 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
       setTimeout(() => {
         setUploadProgress(0);
         setPendingUploadedFiles(null); // Clean up uploaded files
+        setDroppedFiles([]);
+        setDropScans({});
         // Clear saved form data from localStorage
         localStorage.removeItem('publishModpackFormData');
         localStorage.removeItem('publishModpackFormStep');
@@ -1098,6 +1134,19 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
                 </div>
               </div>
             </div>
+
+            {droppedFiles.length > 0 && (
+              <DroppedFilesPanel
+                files={droppedFiles}
+                onFilesChange={setDroppedFiles}
+                scans={dropScans}
+                onScansChange={setDropScans}
+                protectedMode={topProtectionMode === 'protected'}
+                hasArchive={!!zipFile}
+                onCreateZip={createZipFromDropped}
+                onClear={() => { setDroppedFiles([]); setDropScans({}); }}
+              />
+            )}
 
             {isUploading && (
               <div className="mt-6">
