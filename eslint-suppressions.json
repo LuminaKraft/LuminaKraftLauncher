@@ -46,7 +46,7 @@
   },
   "src/components/Modpacks/ProfileOptionsModal.tsx": {
     "no-restricted-syntax": {
-      "count": 13
+      "count": 12
     }
   },
   "src/components/Modpacks/PublishModpackForm.tsx": {

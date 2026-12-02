@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, HardDrive, Shield, ShieldOff, X, ChevronDown, ChevronUp, Wrench, RefreshCcw } from 'lucide-react';
+import { AlertTriangle, HardDrive, Shield, ShieldOff, ChevronDown, ChevronUp, Wrench, RefreshCcw } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
 import { useLauncher } from '../../contexts/LauncherContext';
 import { JVM_PROFILES } from '../../utils/jvmProfile';
 import WorldBackups from './WorldBackups';
+import Modal from '../Common/Modal';
 import { INSTANCE_JAVA_DISTRIBUTIONS, instanceJavaDistribution, type InstanceJavaDistribution } from '../../utils/javaRuntime';
 
 interface ProfileOptionsModalProps {
@@ -208,16 +208,6 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
     setCustomRamValue(Math.max(MIN_RAM, Math.min(maxAllocatableRam, snapped)));
   }, [snapToNearestPoint, maxAllocatableRam]);
 
-  // Esc closes the dialog (same as the X), except while saving
-  useEffect(() => {
-    if (!isOpen || isSaving) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, isSaving, onClose]);
-
 
   if (!isOpen) return null;
 
@@ -364,22 +354,41 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  return createPortal(
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-8 overflow-hidden pointer-events-auto" onClick={(e) => e.stopPropagation()}>
-      <div role="dialog" aria-modal="true" aria-label={t('profileOptions.title')} className="bg-dark-800 rounded-lg p-6 max-w-2xl w-full border border-dark-600 max-h-[90vh] overflow-y-auto pointer-events-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-semibold text-white">{t('profileOptions.title')}</h2>
-          <button
-            onClick={onClose}
-            aria-label={t('common.close')}
-            className="text-dark-400 hover:text-white transition-colors"
-            disabled={isSaving}
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
+  return (
+    // The wrapper only stops clicks from bubbling (through the portal) to the card that opened this
+    <div className="contents" onClick={(e) => e.stopPropagation()}>
+      <Modal
+        open={isOpen}
+        onClose={onClose}
+        dismiss={isSaving ? 'none' : 'explicit'}
+        title={t('profileOptions.title')}
+        size="lg"
+        footer={(
+          <>
+            <button
+              onClick={onClose}
+              className="btn-secondary"
+              disabled={isSaving}
+            >
+              {t('profileOptions.cancel')}
+            </button>
+            <button
+              onClick={handleSave}
+              className="btn-primary inline-flex items-center"
+              disabled={isSaving}
+            >
+              {isSaving ? (
+                <>
+                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                  {t('profileOptions.saving')}
+                </>
+              ) : (
+                t('profileOptions.done')
+              )}
+            </button>
+          </>
+        )}
+      >
         {/* Name Section - Only for local modpacks */}
         {isLocalModpack && (
           <div className="mb-6">
@@ -943,34 +952,8 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
             </div>
           )}
         </div>
-
-        {/* Action Buttons */}
-        <div className="flex justify-end space-x-3">
-          <button
-            onClick={onClose}
-            className="btn-secondary"
-            disabled={isSaving}
-          >
-            {t('profileOptions.cancel')}
-          </button>
-          <button
-            onClick={handleSave}
-            className="btn-primary inline-flex items-center"
-            disabled={isSaving}
-          >
-            {isSaving ? (
-              <>
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-                {t('profileOptions.saving')}
-              </>
-            ) : (
-              t('profileOptions.done')
-            )}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body
+      </Modal>
+    </div>
   );
 };
 
