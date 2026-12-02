@@ -68,6 +68,9 @@ pub fn migrate_caches_to_meta() -> Result<()> {
 /// Get the path to a specific instance directory by modpack ID
 /// This function now looks up instances by their metadata to find the correct folder
 pub fn get_instance_dir(modpack_id: &str) -> Result<PathBuf> {
+    // Every command that touches an instance goes through here, and the fallback below
+    // joins the id as a folder name: an id with a path in it would leave the instances folder
+    crate::validate_modpack_id(modpack_id).map_err(anyhow::Error::msg)?;
     let instances_dir = get_instances_dir()?;
 
     // Look for an instance with this ID
@@ -813,4 +816,24 @@ pub async fn save_modpack_image(
     }
 
     Ok(())
-} 
+}
+
+#[cfg(test)]
+mod instance_dir_tests {
+    use super::get_instance_dir;
+
+    #[test]
+    fn rejects_ids_that_are_paths() {
+        for id in [r"..\x", "../x", "C:x", "a/b", ".hidden", ""] {
+            assert!(get_instance_dir(id).is_err(), "{id:?} was accepted");
+        }
+    }
+
+    // Only the check itself: resolving a good id would read the real launcher folder
+    #[test]
+    fn accepts_catalog_and_imported_ids() {
+        for id in ["0b9e6a52-5f0e-4f0a-9d3c-1c2b3a4d5e6f", "imported_My_Pack-1_20"] {
+            assert!(crate::validate_modpack_id(id).is_ok(), "{id:?} was rejected");
+        }
+    }
+}
