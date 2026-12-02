@@ -14,6 +14,7 @@ mod modpack;
 mod utils;
 mod oauth;
 mod secure_store;
+mod virustotal;
 mod paths;
 mod preflight;
 mod parallel_download;
@@ -1873,6 +1874,10 @@ fn main() {
             get_launcher_data_dir_path,
             secure_store::secure_store_get,
             secure_store::secure_store_delete,
+            virustotal::vt_has_key,
+            virustotal::vt_lookup,
+            virustotal::vt_upload,
+            virustotal::vt_poll,
 
             get_instance_metadata,
             get_cached_modpack_data,
