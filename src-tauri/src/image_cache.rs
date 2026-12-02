@@ -2,18 +2,18 @@
 //! ISPs block its Cloudflare addresses), and the WebView's own cache expires long
 //! before that. Every upload gets a new file name, so a saved copy never goes stale.
 
+use crate::utils::downloader::{cdn_backup_of, CDN_HOST};
 use base64::Engine;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const ALLOWED_HOST: &str = "cdn.luminakraft.com";
 const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 const MAX_CACHE_BYTES: u64 = 200 * 1024 * 1024;
 
 /// Only our own CDN over HTTPS: the command must not fetch whatever a page asks for
 fn is_allowed_url(url: &str) -> bool {
-    reqwest::Url::parse(url).is_ok_and(|u| u.scheme() == "https" && u.host_str() == Some(ALLOWED_HOST))
+    reqwest::Url::parse(url).is_ok_and(|u| u.scheme() == "https" && u.host_str() == Some(CDN_HOST))
 }
 
 /// Recognised by content: the CDN's Content-Type header cannot be relied on
@@ -80,6 +80,17 @@ async fn download(url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+/// From the CDN, else from its backup. The error told is the CDN's.
+async fn download_with_backup(url: &str) -> Result<Vec<u8>, String> {
+    match download(url).await {
+        Ok(bytes) => Ok(bytes),
+        Err(error) => match cdn_backup_of(url) {
+            Some(backup) => download(&backup).await.map_err(|_| error),
+            None => Err(error),
+        },
+    }
+}
+
 /// The image as a data URL: from disk when saved, else downloaded and saved
 #[tauri::command]
 pub(crate) async fn get_cached_image(url: String) -> Result<String, String> {
@@ -95,7 +106,8 @@ pub(crate) async fn get_cached_image(url: String) -> Result<String, String> {
         return Ok(saved);
     }
 
-    let bytes = download(&url).await?;
+    // Saved under the CDN address, whichever server answered
+    let bytes = download_with_backup(&url).await?;
     let result = data_url(&bytes).ok_or("not a supported image")?;
     // Saving is best effort: the image is shown even when the disk refuses
     if tokio::fs::create_dir_all(&dir).await.is_ok() {

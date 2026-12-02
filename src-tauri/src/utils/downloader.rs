@@ -120,10 +120,28 @@ pub fn part_path_for(output_path: &Path) -> PathBuf {
     output_path.with_file_name(name)
 }
 
+/// Our own files, and a second way to them for when the CDN cannot be reached (some ISPs
+/// block its addresses). The backup copies the CDN on demand: same paths, same bytes.
+/// Until it is set up the name answers 404 or, from a blocked network, not at all: neither
+/// changes the outcome, and it gets a single connection attempt.
+pub const CDN_HOST: &str = "cdn.luminakraft.com";
+pub const CDN_BACKUP_HOST: &str = "mirror.luminakraft.com";
+
+/// The backup address of a file on our CDN
+pub fn cdn_backup_of(url: &str) -> Option<String> {
+    let path = url.strip_prefix("https://")?.strip_prefix(CDN_HOST)?.strip_prefix('/')?;
+    Some(format!("https://{CDN_BACKUP_HOST}/{path}"))
+}
+
+fn is_cdn_backup(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| u.host_str() == Some(CDN_BACKUP_HOST))
+}
+
 /// Other servers that host the same file. CurseForge serves every file from both
 /// edge.forgecdn.net and mediafilez.forgecdn.net, so one can stand in for the other.
 pub fn mirrors_for(url: &str) -> Vec<String> {
     let mut urls = vec![url.to_string()];
+    urls.extend(cdn_backup_of(url));
     for (a, b) in [("://edge.forgecdn.net/", "://mediafilez.forgecdn.net/"), ("://mediafilez.forgecdn.net/", "://edge.forgecdn.net/")] {
         if url.contains(a) {
             urls.push(url.replacen(a, b, 1));
@@ -264,6 +282,8 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, h
         }
 
         let (failure, wait) = match request.send().await {
+            // The backup is already the second try: if it cannot even be reached, say so now
+            Err(e) if e.is_connect() && is_cdn_backup(url) => return Err(Failure::Network(super::net::error_chain(&e))),
             Err(e) => (Failure::Network(super::net::error_chain(&e)), None),
             Ok(response) if response.status() == StatusCode::RANGE_NOT_SATISFIABLE => {
                 // Our partial file doesn't match the server's: start over
@@ -406,10 +426,14 @@ async fn download_file_from_client(
 
     let mut last = None;
     for (i, url) in urls.iter().enumerate() {
+        let backup = is_cdn_backup(url);
         if i > 0 {
             println!("🔁 Trying mirror {} for {}", url, output_path.display());
-            // A different server may not have the same partial bytes
-            let _ = tokio::fs::remove_file(&part).await;
+            // A different server may not have the same partial bytes. Our CDN's backup does,
+            // so what already arrived is kept: it resumes there, or later if it is down too
+            if !backup {
+                let _ = tokio::fs::remove_file(&part).await;
+            }
         }
         match download_from(client, url, output_path, &part, hooks).await {
             Ok(()) => return Ok(()),
@@ -418,6 +442,9 @@ async fn download_file_from_client(
                 let _ = tokio::fs::remove_file(&part).await;
                 return Err(anyhow!("DISK_WRITE_ERROR: could not save {}: {}", output_path.display(), reason));
             }
+            // What went wrong with the CDN is what the player needs to read, not that the
+            // backup failed as well
+            Err(_) if backup && last.is_some() => {}
             Err(failure) => last = Some(failure),
         }
     }
@@ -1000,5 +1027,75 @@ mod tests {
         assert!(waits.iter().all(|w| *w >= base.mul_f32(0.75) && *w <= base.mul_f32(1.25)));
         let distinct: std::collections::HashSet<_> = waits.iter().collect();
         assert!(distinct.len() > 1, "ten parallel downloads must not all retry at the same instant");
+    }
+
+    #[test]
+    fn our_cdn_has_a_backup_address() {
+        assert_eq!(
+            mirrors_for("https://cdn.luminakraft.com/modpacks/a/pack.zip"),
+            vec![
+                "https://cdn.luminakraft.com/modpacks/a/pack.zip".to_string(),
+                "https://mirror.luminakraft.com/modpacks/a/pack.zip".to_string(),
+            ]
+        );
+        assert!(cdn_backup_of("https://cdn.luminakraft.com.evil.test/a").is_none());
+        assert!(cdn_backup_of("http://cdn.luminakraft.com/a").is_none());
+    }
+
+    /// A client that sends the backup's name to this machine
+    fn local_backup_client() -> Client {
+        Client::builder()
+            .no_proxy()
+            // Port 0: the one in the URL is used
+            .resolve(CDN_BACKUP_HOST, std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
+            .build()
+            .unwrap()
+    }
+
+    fn closed_port() -> u16 {
+        std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    }
+
+    fn backup_url(port: u16) -> String {
+        format!("http://{CDN_BACKUP_HOST}:{port}/file.jar")
+    }
+
+    #[tokio::test]
+    async fn the_backup_serves_what_the_cdn_cannot() {
+        let body = vec![7u8; 64];
+        let (served, _) = serve(vec![(64, body.clone())]).await;
+        let port = reqwest::Url::parse(&served).unwrap().port().unwrap();
+        let dir = std::env::temp_dir().join(format!("lk-backup-ok-{}", std::process::id()));
+        let output = dir.join("file.jar");
+        let urls = vec![format!("http://127.0.0.1:{}/file.jar", closed_port()), backup_url(port)];
+
+        download_file_from_client(&local_backup_client(), &urls, &output, false, Hooks::default()).await.unwrap();
+
+        assert_eq!(std::fs::read(&output).unwrap(), body);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_missing_backup_keeps_the_partial_file_and_the_cdn_error() {
+        // The CDN drops the connection after 16 bytes and then only errors
+        let primary = spawn(|req| match req.index {
+            0 => Response::Cut { declared: 64, sent: vec![7u8; 16] },
+            _ => Response::Status { code: 503, retry_after: None },
+        })
+        .await
+        .url("/file.jar");
+        let port = closed_port();
+        let dir = std::env::temp_dir().join(format!("lk-backup-down-{}", std::process::id()));
+        let output = dir.join("file.jar");
+        let urls = vec![primary, backup_url(port)];
+
+        let error = download_file_from_client(&local_backup_client(), &urls, &output, true, Hooks::default())
+            .await
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains("HTTP 503"), "{error}");
+        assert_eq!(std::fs::metadata(part_path_for(&output)).unwrap().len(), 16);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

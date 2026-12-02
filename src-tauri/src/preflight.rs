@@ -5,6 +5,7 @@
 //!   quarantine java.exe / javaw.exe),
 //! - the servers the install needs are reachable.
 
+use crate::utils::downloader::{CDN_BACKUP_HOST, CDN_HOST};
 use serde::Serialize;
 use std::path::Path;
 use std::time::Duration;
@@ -33,6 +34,11 @@ async fn reachable(host: &str) -> bool {
         tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::TcpStream::connect((host, 443))).await,
         Ok(Ok(_))
     )
+}
+
+/// Our CDN counts as reachable when its backup is: downloads fall back to it
+async fn served(host: &str) -> bool {
+    reachable(host).await || (host == CDN_HOST && reachable(CDN_BACKUP_HOST).await)
 }
 
 /// Java runtimes (meta/java_versions/<runtime>) whose bin folder lost the java executable
@@ -79,7 +85,7 @@ pub async fn run(download_urls: Vec<String>) -> Vec<PreflightIssue> {
     hosts.extend(MOJANG_HOSTS.iter().map(|h| h.to_string()));
     hosts.sort();
     hosts.dedup();
-    let checks = futures::future::join_all(hosts.iter().map(|h| reachable(h))).await;
+    let checks = futures::future::join_all(hosts.iter().map(|h| served(h))).await;
     let unreachable: Vec<String> = hosts.iter().zip(checks).filter(|(_, ok)| !ok).map(|(h, _)| h.clone()).collect();
     if !unreachable.is_empty() {
         let code = if unreachable.len() == hosts.len() { "network_offline" } else { "network_blocked" };
