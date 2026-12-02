@@ -1,7 +1,7 @@
 import { supabase, supabaseUrl } from './supabaseClient';
 import type { MicrosoftAccount, CurseForgeManifest, ParsedModpackData } from '../types/launcher';
 import type { ModrinthManifest } from '../types/modrinth';
-import JSZip from 'jszip';
+import type JSZip from 'jszip';
 import LauncherService from './launcherService';
 
 // Cache TTL constants for modpack management data
@@ -245,7 +245,9 @@ export class ModpackManagementService {
     try {
 
       // Load ZIP file
-      const zip = new JSZip();
+      // Loaded on demand: only importing a modpack needs it, not app startup
+      const { default: JSZipLib } = await import('jszip');
+      const zip = new JSZipLib();
       const zipData = await zip.loadAsync(zipFile);
 
       // Check for Modrinth format first (modrinth.index.json)
