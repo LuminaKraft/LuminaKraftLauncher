@@ -637,6 +637,81 @@ async fn list_world_backups(modpack_id: String) -> Result<Vec<world_backup::Worl
 }
 
 /// Puts a backup back in saves/. The current worlds are kept as saves.before-restore-<date>.
+/// What the modpack page needs to show the tier selector
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstanceTiers {
+    tiers: Vec<modpack::tiers::TierInfo>,
+    current: Option<String>,
+    default: String,
+}
+
+/// Tiers of an installed modpack; `None` when it has none
+#[tauri::command]
+async fn get_instance_tiers(modpack_id: String) -> Result<Option<InstanceTiers>, String> {
+    validate_modpack_id(&modpack_id)?;
+    let Ok(instance_dir) = filesystem::get_instance_dir(&modpack_id) else { return Ok(None) };
+    let Some(descriptor) = modpack::tiers::read_instance_descriptor(&instance_dir) else { return Ok(None) };
+    let metadata = filesystem::get_instance_metadata(&modpack_id).await.map_err(|e| e.to_string())?;
+    let current = metadata.and_then(|m| m.tier);
+    Ok(Some(InstanceTiers {
+        tiers: descriptor.infos(),
+        default: descriptor.choose_tier(None),
+        current,
+    }))
+}
+
+/// Switch an installed modpack to another tier: renames mods, fixes the integrity data.
+/// No download, no reinstall; the player's own mods and worlds are never touched.
+#[tauri::command]
+async fn set_instance_tier(modpack_id: String, tier: String) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
+    if minecraft::any_game_running() {
+        return Err("TIER_BUSY".to_string());
+    }
+    // Same lock as installs: no install of this modpack while its files are renamed
+    let _lock = launcher::InstallGuard::acquire(&modpack_id).map_err(|_| "TIER_BUSY".to_string())?;
+    let instance_dir = filesystem::get_instance_dir(&modpack_id).map_err(|e| e.to_string())?;
+    let descriptor = modpack::tiers::read_instance_descriptor(&instance_dir).ok_or("TIER_UNAVAILABLE")?;
+    if !descriptor.has_tier(&tier) {
+        return Err("TIER_UNAVAILABLE".to_string());
+    }
+    let mut metadata = filesystem::get_instance_metadata(&modpack_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("TIER_UNAVAILABLE")?;
+    if metadata.tier.as_deref() == Some(tier.as_str()) {
+        return Ok(());
+    }
+    let previous = metadata.tier.clone();
+
+    let dir = instance_dir.clone();
+    let wanted = tier.clone();
+    let desc = descriptor.clone();
+    let mut integrity = metadata.integrity.take();
+    let integrity = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<modpack::integrity::IntegrityData>> {
+        modpack::tiers::apply_tier(&dir, &desc, &wanted)?;
+        if let Some(data) = integrity.as_mut() {
+            modpack::integrity::sync_tier_hashes(data, &dir, &desc.paths_off(&wanted), &desc.paths_on(&wanted))?;
+        }
+        Ok(integrity)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+
+    metadata.integrity = integrity;
+    metadata.tier = Some(tier);
+    if let Err(e) = filesystem::save_instance_metadata(&metadata).await {
+        // Metadata not saved: put the files back as they were so both agree
+        if let Some(old) = previous.as_deref() {
+            let _ = modpack::tiers::apply_tier(&instance_dir, &descriptor, old);
+        }
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn restore_world_backup(modpack_id: String, name: String) -> Result<(), String> {
     validate_modpack_id(&modpack_id)?;
@@ -1791,6 +1866,8 @@ fn main() {
             update_instance_java_settings,
             list_world_backups,
             restore_world_backup,
+            get_instance_tiers,
+            set_instance_tier,
             get_java_runtime_info,
             remove_java_runtimes,
             get_local_modpacks,
