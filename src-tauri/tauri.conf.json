@@ -18,6 +18,7 @@
         "minWidth": 900,
         "minHeight": 560,
         "center": true,
+        "backgroundColor": "#0f172a",
         "resizable": true,
         "dragDropEnabled": false,
         "zoomHotkeysEnabled": false
