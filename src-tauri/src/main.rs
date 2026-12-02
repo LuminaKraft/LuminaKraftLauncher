@@ -636,7 +636,6 @@ async fn list_world_backups(modpack_id: String) -> Result<Vec<world_backup::Worl
         .map_err(|e| e.to_string())
 }
 
-/// Puts a backup back in saves/. The current worlds are kept as saves.before-restore-<date>.
 /// What the modpack page needs to show the tier selector
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -719,6 +718,7 @@ async fn set_instance_tier(modpack_id: String, tier: String) -> Result<(), Strin
     Ok(())
 }
 
+/// Puts a backup back in saves/. The current worlds are kept as saves.before-restore-<date>.
 #[tauri::command]
 async fn restore_world_backup(modpack_id: String, name: String) -> Result<(), String> {
     validate_modpack_id(&modpack_id)?;
