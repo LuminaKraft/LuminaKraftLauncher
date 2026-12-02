@@ -303,7 +303,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigationBlocked }) => {
           </p>
         </div>
 
-        <div className="space-y-8">
+        <div className="page-columns">
           {/* Language Settings */}
           <div className="card">
             <div className="flex items-center space-x-3 mb-6">

@@ -284,7 +284,7 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
                   <div className="h-5 w-8 bg-surface-raised rounded-full" />
                 </div>
                 {/* Grid skeleton */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-6">
                   {[1, 2, 3].map((card) => (
                     <div key={card} className="bg-surface rounded-lg shadow-md overflow-hidden animate-pulse">
                       <div className="h-48 bg-surface-raised" />
@@ -344,7 +344,7 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-6">
                     {categoryModpacks.map((modpack, index) => {
                       const modpackState = modpackStates[modpack.id] || NOT_INSTALLED_STATE;
 

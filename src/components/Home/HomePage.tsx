@@ -217,7 +217,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               {t('home.jumpBackIn.title')}
             </h2>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-6">
             {recentInstances.map((modpackId, index) => {
               const modpack = allModpacksMap.get(modpackId);
 
@@ -250,7 +250,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               {t('home.comingSoon.title')}
             </h2>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-6">
             {comingSoonModpacks.slice(0, 4).map((modpack, index) => {
               const state = modpackStates[modpack.id] || NOT_INSTALLED_STATE;
               return (
@@ -285,7 +285,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
           </button>
         </div>
         {featuredModpacks.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-6">
             {featuredModpacks.slice(0, 6).map((modpack, index) => {
               const state = modpackStates[modpack.id] || NOT_INSTALLED_STATE;
               return (
@@ -326,7 +326,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <ArrowRight aria-hidden="true" className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-1" />
             </button>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-6">
             {discoverModpacks.map((modpack, index) => {
               const state = modpackStates[modpack.id] || NOT_INSTALLED_STATE;
               return (

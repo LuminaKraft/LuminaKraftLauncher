@@ -92,7 +92,7 @@ const AboutPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="space-y-8">
+        <div className="page-columns">
           {/* Launcher Info */}
           <div className="card">
             <div className="flex items-start space-x-6">

@@ -413,7 +413,7 @@ const AccountPage: React.FC = () => {
       <h1 className="page-title">{t('navigation.account')}</h1>
 
       {/* LuminaKraft Account Section */}
-      <div className="card p-6">
+      <div className="card max-w-4xl p-6">
         <div className="flex items-center space-x-3 mb-6">
           <User className="w-6 h-6 text-accent" />
           <h2 className="text-fg text-xl font-semibold">{t('settings.luminakraftAccount')}</h2>

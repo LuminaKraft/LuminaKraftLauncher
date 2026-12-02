@@ -888,7 +888,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
         }
 
         return (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-6">
             {/* Installing modpacks */}
             {installingIds.map((id, index) => {
               const state = modpackStates[id];

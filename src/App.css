@@ -142,7 +142,16 @@
 
   /* Page layout shared by every player screen (§2.6) */
   .page {
-    @apply max-w-7xl p-6 space-y-6;
+    @apply max-w-[110rem] p-6 space-y-6;
+  }
+
+  /* Stack of cards: one column in a normal window, two when the window is maximized (xl) */
+  .page-columns {
+    @apply space-y-8 xl:space-y-0 xl:columns-2 xl:gap-8;
+  }
+
+  .page-columns > * {
+    @apply break-inside-avoid xl:mb-8;
   }
 
   .page-title {
