@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Download, FolderOpen, Loader } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
-import { tempDir } from '@tauri-apps/api/path';
-import { remove, readFile, writeFile } from '@tauri-apps/plugin-fs';
+import { appDataDir, join } from '@tauri-apps/api/path';
+import { mkdir, remove, readFile, writeFile } from '@tauri-apps/plugin-fs';
 import { open } from '@tauri-apps/plugin-dialog';
 import JSZip from 'jszip';
 import ModpackValidationService, { ModFileInfo } from '../../services/modpackValidationService';
@@ -21,6 +21,7 @@ import { matchImportError, type KnownError } from '../../utils/knownErrors';
 import LauncherService from '../../services/launcherService';
 import { useStableCallback } from '../../hooks/useStableCallback';
 import type { Modpack } from '../../types/launcher';
+import { fileNameOf, tempZipName } from '../../utils/tempZip';
 
 // Shared by instances without a state yet: a new object per render would defeat ModpackCard's memo
 const INSTALLED_STATE = {
@@ -75,7 +76,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   const [showValidationProgress, setShowValidationProgress] = useState(false);
   const [_validationProgressMessage, setValidationProgressMessage] = useState('');
   const [importingModpackId, setImportingModpackId] = useState<string | null>(null);
-  const [tempZipPath, setTempZipPath] = useState<string | null>(null); // Track temp ZIP for cleanup
 
   /**
    * Resolve relative image paths to data URLs via Tauri
@@ -564,7 +564,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       if (result.modsWithoutUrl && result.modsWithoutUrl.length > 0 && missingMods.length > 0) {
         // Show validation dialog for missing files
         setValidationData({
-          modpackName: result.manifest?.name || filePath.split('/').pop() || 'Modpack',
+          modpackName: result.manifest?.name || fileNameOf(filePath),
           modsWithoutUrl: result.modsWithoutUrl,
           modsInOverrides: result.modsInOverrides || [],
           filePath
@@ -587,7 +587,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   /**
    * Perform the actual import
    */
-  const performImport = async (filePath: string) => {
+  const performImport = async (filePath: string, tempToDelete?: string) => {
     try {
       await installModpackFromZip(filePath);
 
@@ -608,15 +608,13 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       }
     } finally {
       // Clean up temp ZIP file if it was created
-      if (tempZipPath) {
+      if (tempToDelete) {
         try {
-          // const { remove } = await import('@tauri-apps/plugin-fs');
-          await remove(tempZipPath);
+          await remove(tempToDelete);
         } catch (cleanupError) {
-          console.warn(`[Cleanup] Failed to delete temp ZIP ${tempZipPath}:`, cleanupError);
           // Don't throw - cleanup failure shouldn't block the import success
+          console.warn(`[Cleanup] Failed to delete temp ZIP ${tempToDelete}:`, cleanupError);
         }
-        setTempZipPath(null);
       }
     }
   };
@@ -644,18 +642,18 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
     if (validationData) {
       try {
         // If there are pending uploaded files, prepare the ZIP with overrides
-        let zipToImport = validationData.filePath;
         if (pendingUploadedFiles && pendingUploadedFiles.size > 0) {
-          zipToImport = await prepareZipWithOverrides(validationData.filePath, pendingUploadedFiles);
+          const updatedZip = await prepareZipWithOverrides(validationData.filePath, pendingUploadedFiles);
+          await performImport(updatedZip, updatedZip);
+        } else {
+          await performImport(validationData.filePath);
         }
-
-        await performImport(zipToImport);
         setPendingUploadedFiles(null);
         setValidationData(null);
       } catch (error) {
         console.error('Error importing modpack:', error);
         if (!showKnownImportError(error)) {
-          toast.error(t('errors.failedInstallModpack'));
+          toast.error(t('errors.failedCreateZip'));
         }
       }
     }
@@ -663,58 +661,44 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
 
   /**
    * Prepare ZIP with uploaded mods/resourcepacks in correct folders
-   * Saves the updated ZIP to a temp directory and returns the path
+   * Saves the updated ZIP to a temp directory and returns the path. Fails rather than
+   * fall back to the original, which would import without the files the player added
    */
   const prepareZipWithOverrides = async (filePath: string, uploadedFiles: Map<string, File>): Promise<string> => {
-    try {
-      // Read original ZIP from path
-      // const { readFile, writeFile } = await import('@tauri-apps/plugin-fs');
-      const originalZipBuffer = await readFile(filePath);
-      const originalZip = new JSZip();
-      await originalZip.loadAsync(originalZipBuffer);
+    // Read original ZIP from path
+    const originalZipBuffer = await readFile(filePath);
+    const originalZip = new JSZip();
+    await originalZip.loadAsync(originalZipBuffer);
 
-      // Add uploaded files to appropriate overrides folder based on file type
-      for (const file of uploadedFiles.values()) {
-        const fileBuffer = await file.arrayBuffer();
+    // Add uploaded files to appropriate overrides folder based on file type
+    for (const file of uploadedFiles.values()) {
+      const fileBuffer = await file.arrayBuffer();
 
-        // Determine target folder based on file extension
-        let targetPath: string;
-        if (file.name.endsWith('.jar')) {
-          targetPath = `overrides/mods/${file.name}`;
-        } else if (file.name.endsWith('.zip')) {
-          targetPath = `overrides/resourcepacks/${file.name}`;
-        } else {
-          console.warn(`[ZIP] Unknown file extension, skipping: ${file.name}`);
-          continue;
-        }
-
-        originalZip.file(targetPath, fileBuffer);
+      // Determine target folder based on file extension
+      let targetPath: string;
+      if (file.name.endsWith('.jar')) {
+        targetPath = `overrides/mods/${file.name}`;
+      } else if (file.name.endsWith('.zip')) {
+        targetPath = `overrides/resourcepacks/${file.name}`;
+      } else {
+        console.warn(`[ZIP] Unknown file extension, skipping: ${file.name}`);
+        continue;
       }
 
-      // Generate new ZIP blob
-      const updatedZipBlob = await originalZip.generateAsync({ type: 'blob' });
-      const updatedZipBuffer = await updatedZipBlob.arrayBuffer();
-
-      // Save to temp directory
-      const tempDirPath = await tempDir();
-      const timestamp = Date.now();
-      const fileName = filePath.split('/').pop() || 'modpack.zip';
-      const outputPath = `${tempDirPath}/luminakraft-modpack-${timestamp}-${fileName}`;
-
-      // Write the updated ZIP to temp directory
-      await writeFile(outputPath, new Uint8Array(updatedZipBuffer));
-
-
-      // Track temp ZIP for cleanup
-      setTempZipPath(outputPath);
-
-      return outputPath;
-    } catch (error) {
-      console.error('[ZIP] Failed to create updated ZIP, using original:', error);
-      toast.error(t('errors.failedCreateZip'));
-      // Return original path as fallback
-      return filePath;
+      originalZip.file(targetPath, fileBuffer);
     }
+
+    // Generate new ZIP blob
+    const updatedZipBlob = await originalZip.generateAsync({ type: 'blob' });
+    const updatedZipBuffer = await updatedZipBlob.arrayBuffer();
+
+    // Save inside the app data folder, the one the app is allowed to write to
+    const tempDirPath = await join(await appDataDir(), 'temp');
+    await mkdir(tempDirPath, { recursive: true });
+    const outputPath = await join(tempDirPath, tempZipName(filePath));
+    await writeFile(outputPath, new Uint8Array(updatedZipBuffer));
+
+    return outputPath;
   };
 
   /**
@@ -729,7 +713,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
         const updatedZip = await prepareZipWithOverrides(validationData.filePath, pendingUploadedFiles);
 
         // Import the updated ZIP
-        await performImport(updatedZip);
+        await performImport(updatedZip, updatedZip);
 
         setPendingUploadedFiles(null);
         setValidationData(null);
