@@ -671,7 +671,8 @@ async fn get_instance_tiers(modpack_id: String) -> Result<Option<InstanceTiers>,
 #[tauri::command]
 async fn set_instance_tier(modpack_id: String, tier: String) -> Result<(), String> {
     validate_modpack_id(&modpack_id)?;
-    if minecraft::any_game_running() {
+    // A launch in progress has not registered its process yet but is already reading mods/
+    if minecraft::any_game_running() || minecraft::any_launch_in_progress() {
         return Err("TIER_BUSY".to_string());
     }
     // Same lock as installs: no install of this modpack while its files are renamed
