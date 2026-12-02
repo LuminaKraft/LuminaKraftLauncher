@@ -104,10 +104,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
 
   return (
     <div
-      className={`${isExpanded ? 'w-64' : 'w-20'} bg-surface border-r border-line flex flex-col transition-all duration-200 ease-in-out select-none relative`}
-      style={{
-        animation: 'fadeInLeft 0.4s ease-out'
-      }}
+      className={`${isExpanded ? 'w-64' : 'w-20'} bg-surface border-r border-line flex flex-col transition-all duration-200 ease-in-out select-none relative enter-left`}
       onMouseLeave={() => {
         if (!isPinned) {
           setIsExpanded(false);
@@ -223,10 +220,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
                 type="button"
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => onSectionChange(item.id)}
-                className={`sidebar-item w-full flex items-center pl-[0.875rem] ${isActive ? 'active' : ''} transition-all duration-200 group`}
-                style={{
-                  animation: `fadeInLeft 0.4s ease-out ${index * 0.05 + 0.1}s backwards`
-                }}
+                className={`sidebar-item w-full flex items-center pl-[0.875rem] ${isActive ? 'active' : ''} transition-all duration-200 group enter-left`}
+                style={{ '--i': index } as React.CSSProperties}
                 title={!isExpanded ? item.label : undefined}
               >
                 <Icon aria-hidden="true" className={`w-5 h-5 flex-shrink-0 transition-all duration-200 ${isActive ? 'text-fg' : ''} group-hover:text-lumina-300`} />

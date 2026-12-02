@@ -13,8 +13,6 @@
 
   body {
     @apply bg-dark-900 text-white min-h-screen;
-    /* Ultra-fast entrance */
-    animation: fadeInUp 0.1s cubic-bezier(0.2, 0, 0, 1);
     /* Prevent content dragging - same as Modrinth */
     position: fixed;
     width: 100%;
@@ -385,6 +383,22 @@
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
   /* Safari and Chrome */
+}
+
+/* Entrance cascade: items get --i (their index) and wait for the boot curtain to open.
+   Delay is capped at 8 steps so long lists do not trail behind. */
+.enter-left {
+  animation: fadeInLeft 0.4s ease-out backwards;
+  animation-delay: calc(min(var(--i, 0), 8) * 50ms + 100ms);
+}
+
+.enter-up {
+  animation: fadeInUp 0.15s ease-out backwards;
+  animation-delay: calc(min(var(--i, 0), 8) * 20ms + 100ms);
+}
+
+html[data-intro="wait"]:not([data-motion="off"]) :is(.enter-left, .enter-up) {
+  animation-play-state: paused;
 }
 
 /* Smooth entrance animations */

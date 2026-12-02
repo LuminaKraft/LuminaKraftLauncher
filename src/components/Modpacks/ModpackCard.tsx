@@ -430,7 +430,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
 
   // Special styling for coming soon items
   const isComingSoon = modpack.isComingSoon;
-  const cardClasses = `card card-interactive cursor-pointer group flex flex-col h-full relative transition-all duration-75 ${getAnimationClass('hover:bg-surface-raised', 'hover:border-lumina-400/40')
+  const cardClasses = `card card-interactive cursor-pointer group flex flex-col h-full relative transition-all duration-75 enter-up ${getAnimationClass('hover:bg-surface-raised', 'hover:border-lumina-400/40')
     } ${isComingSoon
       ? `border-2 border-blue-500/50 shadow-blue-500/20 shadow-lg ${getAnimationClass('', 'hover:border-blue-400/70 hover:shadow-blue-400/30 hover:shadow-xl')
       }`
@@ -438,7 +438,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
     }`;
 
   const cardStyle = useMemo(() => ({
-    animation: `fadeInUp 0.15s ease-out ${index * 0.02 + 0.1}s backwards`,
+    '--i': index,
     ...getAnimationStyle({})
   }), [index, getAnimationStyle]);
 
