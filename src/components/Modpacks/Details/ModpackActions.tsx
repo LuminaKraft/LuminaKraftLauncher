@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import type { Modpack, ModpackState, ProgressInfo } from '../../../types/launcher';
-import { useLauncher } from '../../../contexts/LauncherContext';
+import { useLauncherActions } from '../../../contexts/LauncherContext';
 import { useAnimation } from '../../../contexts/AnimationContext';
 import { ConfirmDialog } from '../../Common/ConfirmDialog';
 import LauncherService from '../../../services/launcherService';
@@ -56,7 +56,7 @@ const ModpackActions: React.FC<ModpackActionsProps> = ({
   onNavigate
 }) => {
   const { t } = useTranslation();
-  const { installModpack, updateModpack, launchModpack, repairModpack, removeModpack, stopInstance } = useLauncher();
+  const { installModpack, updateModpack, launchModpack, repairModpack, removeModpack, stopInstance } = useLauncherActions();
   const { getAnimationClass, getAnimationStyle } = useAnimation();
   const [showRemoveDialog, setShowRemoveDialog] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);

@@ -18,7 +18,16 @@ import { Button } from '../Common/Button';
 import { KnownErrorModal } from '../KnownErrorModal';
 import { matchImportError, type KnownError } from '../../utils/knownErrors';
 import LauncherService from '../../services/launcherService';
+import { useStableCallback } from '../../hooks/useStableCallback';
 import type { Modpack } from '../../types/launcher';
+
+// Shared by instances without a state yet: a new object per render would defeat ModpackCard's memo
+const INSTALLED_STATE = {
+  installed: true,
+  downloading: false,
+  progress: { percentage: 0 },
+  status: 'installed' as const
+};
 
 interface LocalInstance {
   id: string;
@@ -482,6 +491,12 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
     }
   };
 
+  // Fixed identities so the cards (memo) are not re-rendered by every progress update
+  const selectModpack = useStableCallback((modpackId: string) => handleModpackSelect(modpackId));
+  const updateModpackInfo = useStableCallback(
+    (modpackId: string, updates: { name?: string; logo?: string; backgroundImage?: string }) => handleModpackUpdated(modpackId, updates)
+  );
+
   /**
    * Handle import button click - open native file dialog
    */
@@ -921,10 +936,10 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
                   key={`installing-${id}`}
                   modpack={modpack}
                   state={state}
-                  onSelect={() => handleModpackSelect(id)}
+                  onSelect={selectModpack}
                   index={index}
                   hideServerBadges={true}
-                  onModpackUpdated={(updates) => handleModpackUpdated(id, updates)}
+                  onModpackUpdated={updateModpackInfo}
                 />
               );
             })}
@@ -932,12 +947,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
             {/* Installed modpacks */}
             {instances.map((instance, index) => {
               const cachedData = modpackDataMap.get(instance.id);
-              const state = modpackStates[instance.id] || {
-                installed: true,
-                downloading: false,
-                progress: { percentage: 0 },
-                status: 'installed' as const
-              };
+              const state = modpackStates[instance.id] || INSTALLED_STATE;
 
               let modpack: Modpack;
 
@@ -979,10 +989,10 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
                   key={instance.id}
                   modpack={modpack}
                   state={state}
-                  onSelect={() => handleModpackSelect(instance.id)}
+                  onSelect={selectModpack}
                   index={index + installingIds.length}
                   hideServerBadges={true}
-                  onModpackUpdated={(updates) => handleModpackUpdated(instance.id, updates)}
+                  onModpackUpdated={updateModpackInfo}
                 />
               );
             })}

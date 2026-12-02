@@ -1,4 +1,4 @@
-import { createContext, useContext, useReducer, useEffect, ReactNode, useState, useRef } from 'react';
+import { createContext, useContext, useReducer, useEffect, useLayoutEffect, useMemo, ReactNode, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   ModpacksData,
@@ -83,6 +83,12 @@ interface LauncherContextType {
   refreshPermissions: () => Promise<void>;
 }
 
+/** Functions exposed by the context; their identity never changes (see LauncherActionsContext). */
+type LauncherActions = Pick<LauncherContextType,
+  | 'updateUserSettings' | 'refreshData' | 'installModpack' | 'installModpackFromZip' | 'updateModpack'
+  | 'launchModpack' | 'repairModpack' | 'reinstallModpack' | 'stopInstance' | 'changeLanguage'
+  | 'removeModpack' | 'installModpackVersion' | 'refreshPermissions'>;
+
 type LauncherAction =
   | { type: 'SET_LOADING'; payload: boolean }
   | { type: 'SET_ERROR'; payload: string | null }
@@ -160,6 +166,9 @@ function launcherReducer(state: LauncherState, action: LauncherAction): Launcher
 }
 
 const LauncherContext = createContext<LauncherContextType | undefined>(undefined);
+// Only the actions: components that just trigger installs/launches subscribe here and
+// are not re-rendered by every progress update
+const LauncherActionsContext = createContext<LauncherActions | undefined>(undefined);
 
 // Helper function to create a complete ModpackState object
 const createModpackState = (
@@ -1981,6 +1990,56 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // The functions below close over `state`, so a fixed identity must still call the
+  // closure of the latest render, as they did when they were recreated on every render
+  const latestActions = useRef<LauncherActions>({
+    updateUserSettings,
+    refreshData,
+    installModpack,
+    installModpackFromZip,
+    updateModpack,
+    launchModpack,
+    repairModpack,
+    reinstallModpack,
+    stopInstance: (id: string) => performModpackAction('stop', id),
+    changeLanguage,
+    removeModpack,
+    installModpackVersion,
+    refreshPermissions,
+  });
+  useLayoutEffect(() => {
+    latestActions.current = {
+      updateUserSettings,
+      refreshData,
+      installModpack,
+      installModpackFromZip,
+      updateModpack,
+      launchModpack,
+      repairModpack,
+      reinstallModpack,
+      stopInstance: (id: string) => performModpackAction('stop', id),
+      changeLanguage,
+      removeModpack,
+      installModpackVersion,
+      refreshPermissions,
+    };
+  });
+  const actions = useMemo<LauncherActions>(() => ({
+    updateUserSettings: (settings) => latestActions.current.updateUserSettings(settings),
+    refreshData: () => latestActions.current.refreshData(),
+    installModpack: (id) => latestActions.current.installModpack(id),
+    installModpackFromZip: (filePath) => latestActions.current.installModpackFromZip(filePath),
+    updateModpack: (id) => latestActions.current.updateModpack(id),
+    launchModpack: (id) => latestActions.current.launchModpack(id),
+    repairModpack: (id) => latestActions.current.repairModpack(id),
+    reinstallModpack: (id) => latestActions.current.reinstallModpack(id),
+    stopInstance: (id) => latestActions.current.stopInstance(id),
+    changeLanguage: (language) => latestActions.current.changeLanguage(language),
+    removeModpack: (id) => latestActions.current.removeModpack(id),
+    installModpackVersion: (id, versionData) => latestActions.current.installModpackVersion(id, versionData),
+    refreshPermissions: () => latestActions.current.refreshPermissions(),
+  }), []);
+
   const contextValue: LauncherContextType = {
     modpacksData: state.modpacksData,
     modpackStates: state.modpackStates,
@@ -1991,23 +2050,11 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     isAuthenticating,
     hasActiveOperations,
     setIsAuthenticating,
-    updateUserSettings,
-    refreshData,
-    installModpack,
-    installModpackFromZip,
-    updateModpack,
-    launchModpack,
-    repairModpack,
-    reinstallModpack,
-    stopInstance: (id: string) => performModpackAction('stop', id), // Added stopInstance
-    changeLanguage,
-    removeModpack,
-    installModpackVersion,
     showUsernameDialog,
     setShowUsernameDialog,
     isOnline: state.isOnline,
     userPermissions: state.userPermissions,
-    refreshPermissions,
+    ...actions,
   };
 
   // Update ref with refreshData so the cache-clear listener can call it
@@ -2017,6 +2064,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
   return (
     <LauncherContext.Provider value={contextValue}>
+      <LauncherActionsContext.Provider value={actions}>
       {children}
       <FailedModsDialog
         isOpen={showFailedModsDialog}
@@ -2089,6 +2137,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           : undefined}
         originalError={knownErrorDialog.originalError}
       />
+      </LauncherActionsContext.Provider>
     </LauncherContext.Provider>
   );
 }
@@ -2099,4 +2148,13 @@ export function useLauncher() {
     throw new Error('useLauncher must be used within a LauncherProvider');
   }
   return context;
-} 
+}
+
+/** Same functions as useLauncher(), without re-rendering on state changes. */
+export function useLauncherActions() {
+  const actions = useContext(LauncherActionsContext);
+  if (actions === undefined) {
+    throw new Error('useLauncherActions must be used within a LauncherProvider');
+  }
+  return actions;
+}

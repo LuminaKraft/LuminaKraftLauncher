@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Download, Play, RefreshCw, Wrench, AlertTriangle, Loader2, Globe, Trash2, FolderOpen, StopCircle, Clock, Settings, Info } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import type { Modpack, ModpackState, ProgressInfo } from '../../types/launcher';
-import { useLauncher } from '../../contexts/LauncherContext';
+import { useLauncherActions } from '../../contexts/LauncherContext';
 import { useAnimation } from '../../contexts/AnimationContext';
 import { ConfirmDialog } from '../Common/ConfirmDialog';
 import ProfileOptionsModal from './ProfileOptionsModal';
@@ -15,18 +15,32 @@ interface ModpackCardProps {
   state: ModpackState & {
     progress?: ProgressInfo;
   };
-  onSelect: () => void;
+  onSelect: (_modpackId: string) => void;
   index?: number;
   hideServerBadges?: boolean; // Hide category and status badges for local modpacks
   isReadOnly?: boolean; // Home/Explore: no management menu; Install also navigates to My Modpacks
   onNavigateToMyModpacks?: () => void; // Callback to navigate to My Modpacks after install
-  onModpackUpdated?: (_updates: { name?: string; logo?: string; backgroundImage?: string }) => void; // Called when modpack is updated
+  onModpackUpdated?: (_modpackId: string, _updates: { name?: string; logo?: string; backgroundImage?: string }) => void; // Called when modpack is updated
 }
+
+// Pages build the `modpack` object again on every render, so it is compared by content
+// (the callbacks must have a stable identity: the pages use useStableCallback)
+const cardPropsEqual = (prev: ModpackCardProps, next: ModpackCardProps): boolean => {
+  const keys = Object.keys(next) as (keyof ModpackCardProps)[];
+  if (keys.length !== Object.keys(prev).length) return false;
+  return keys.every((key) => {
+    if (key !== 'modpack') return Object.is(prev[key], next[key]);
+    const a = prev.modpack as unknown as Record<string, unknown>;
+    const b = next.modpack as unknown as Record<string, unknown>;
+    const modpackKeys = Object.keys(b);
+    return modpackKeys.length === Object.keys(a).length && modpackKeys.every((k) => Object.is(a[k], b[k]));
+  });
+};
 
 const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect, index = 0, hideServerBadges = false, isReadOnly = false, onNavigateToMyModpacks, onModpackUpdated }) => {
   const { t } = useTranslation();
   const { getAnimationClass, getAnimationStyle } = useAnimation();
-  const { installModpack, updateModpack, launchModpack, repairModpack, removeModpack, stopInstance } = useLauncher();
+  const { installModpack, updateModpack, launchModpack, repairModpack, removeModpack, stopInstance } = useLauncherActions();
   const [showRemoveDialog, setShowRemoveDialog] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
   const [showProfileOptionsModal, setShowProfileOptionsModal] = useState(false);
@@ -500,7 +514,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
               }`}>
               <button
                 type="button"
-                onClick={onSelect}
+                onClick={() => onSelect(modpack.id)}
                 className="max-w-full truncate text-left focus-visible:outline-none after:absolute after:inset-0 after:rounded-xl after:content-['']"
               >
                 {displayName}
@@ -695,7 +709,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
           category: modpack.category,
         }}
         onSaveComplete={reloadInstanceMetadata}
-        onModpackUpdated={onModpackUpdated}
+        onModpackUpdated={onModpackUpdated ? (updates) => onModpackUpdated(modpack.id, updates) : undefined}
       />
 
       {/* Error Modal */}
@@ -707,7 +721,7 @@ const ModpackCard: React.FC<ModpackCardProps> = memo(({ modpack, state, onSelect
       />
     </div>
   );
-});
+}, cardPropsEqual);
 
 ModpackCard.displayName = 'ModpackCard';
 

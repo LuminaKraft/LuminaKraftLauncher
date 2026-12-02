@@ -9,8 +9,27 @@ import { IconButton } from '../Common/IconButton';
 import { ErrorMessage } from '../Common/ErrorMessage';
 import ModpackDetailsRefactored from './ModpackDetailsRefactored';
 import LauncherService from '../../services/launcherService';
+import { useStableCallback } from '../../hooks/useStableCallback';
 
 import type { Modpack } from '../../types/launcher';
+
+// Shared by every card without a state yet: a new object per render would defeat ModpackCard's memo
+const NOT_INSTALLED_STATE = {
+  status: 'not_installed' as const,
+  installed: false,
+  downloading: false,
+  progress: {
+    percentage: 0,
+    downloaded: 0,
+    total: 0,
+    speed: 0,
+    currentFile: '',
+    downloadSpeed: '',
+    eta: '',
+    phase: ''
+  },
+  features: []
+};
 
 interface ModpacksPageProps {
   initialModpackId?: string;
@@ -109,6 +128,12 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
       }, 50);
     }, 50);
   };
+
+  const selectModpackById = useStableCallback((modpackId: string) => {
+    const modpack = modpacksData?.modpacks.find(m => m.id === modpackId);
+    if (modpack) handleModpackSelect(modpack);
+  });
+  const goToMyModpacks = useStableCallback(() => onNavigate?.('my-modpacks'));
 
   const handleBackToList = () => {
     // 1. Clear local state with transition for instant feedback
@@ -321,22 +346,7 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
 
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     {categoryModpacks.map((modpack, index) => {
-                      const modpackState = modpackStates[modpack.id] || {
-                        status: 'not_installed' as const,
-                        installed: false,
-                        downloading: false,
-                        progress: {
-                          percentage: 0,
-                          downloaded: 0,
-                          total: 0,
-                          speed: 0,
-                          currentFile: '',
-                          downloadSpeed: '',
-                          eta: '',
-                          phase: ''
-                        },
-                        features: []
-                      };
+                      const modpackState = modpackStates[modpack.id] || NOT_INSTALLED_STATE;
 
                       return (
                         <div
@@ -349,10 +359,10 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
                           <ModpackCard
                             modpack={modpack}
                             state={modpackState}
-                            onSelect={() => handleModpackSelect(modpack)}
+                            onSelect={selectModpackById}
                             index={index}
                             isReadOnly={true}
-                            onNavigateToMyModpacks={() => onNavigate?.('my-modpacks')}
+                            onNavigateToMyModpacks={goToMyModpacks}
                           />
                         </div>
                       );

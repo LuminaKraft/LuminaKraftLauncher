@@ -6,6 +6,15 @@ import ModpackCard from '../Modpacks/ModpackCard';
 import { Modpack } from '../../types/launcher';
 import LauncherService from '../../services/launcherService';
 import { useLauncher } from '../../contexts/LauncherContext';
+import { useStableCallback } from '../../hooks/useStableCallback';
+
+// Shared by every card without a state yet: a new object per render would defeat ModpackCard's memo
+const NOT_INSTALLED_STATE = {
+  installed: false,
+  downloading: false,
+  progress: { percentage: 0 },
+  status: 'not_installed' as const
+};
 
 interface HomePageProps {
   onNavigate?: (_section: string, _modpackId?: string) => void;
@@ -19,6 +28,10 @@ export function HomePage({ onNavigate }: HomePageProps) {
   const [discoverModpacks, setDiscoverModpacks] = useState<Modpack[]>([]);
   const [localModpacksMap, setLocalModpacksMap] = useState<Map<string, Modpack>>(new Map());
   const [_loading, setLoading] = useState(true);
+
+  const openInMyModpacks = useStableCallback((modpackId: string) => onNavigate?.('my-modpacks', modpackId));
+  const openInExplore = useStableCallback((modpackId: string) => onNavigate?.('explore', modpackId));
+  const goToMyModpacks = useStableCallback(() => onNavigate?.('my-modpacks'));
 
   const displayName = useMemo(() => {
     // 1. Try Discord Global Name (LuminaKraft Profile)
@@ -210,22 +223,17 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
               if (!modpack) return null;
 
-              const state = modpackStates[modpack.id] || {
-                installed: false,
-                downloading: false,
-                progress: { percentage: 0 },
-                status: 'not_installed' as const
-              };
+              const state = modpackStates[modpack.id] || NOT_INSTALLED_STATE;
 
               return (
                 <ModpackCard
                   key={modpack.id}
                   modpack={modpack}
                   state={state}
-                  onSelect={() => onNavigate?.('my-modpacks', modpack.id)}
+                  onSelect={openInMyModpacks}
                   index={index}
                   isReadOnly={false}
-                  onNavigateToMyModpacks={() => onNavigate?.('my-modpacks')}
+                  onNavigateToMyModpacks={goToMyModpacks}
                 />
               );
             })}
@@ -244,21 +252,16 @@ export function HomePage({ onNavigate }: HomePageProps) {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {comingSoonModpacks.slice(0, 4).map((modpack, index) => {
-              const state = modpackStates[modpack.id] || {
-                installed: false,
-                downloading: false,
-                progress: { percentage: 0 },
-                status: 'not_installed' as const
-              };
+              const state = modpackStates[modpack.id] || NOT_INSTALLED_STATE;
               return (
                 <ModpackCard
                   key={modpack.id}
                   modpack={modpack}
                   state={state}
-                  onSelect={() => onNavigate?.('explore', modpack.id)}
+                  onSelect={openInExplore}
                   index={index}
                   isReadOnly={true}
-                  onNavigateToMyModpacks={() => onNavigate?.('my-modpacks')}
+                  onNavigateToMyModpacks={goToMyModpacks}
                 />
               );
             })}
@@ -284,21 +287,16 @@ export function HomePage({ onNavigate }: HomePageProps) {
         {featuredModpacks.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {featuredModpacks.slice(0, 6).map((modpack, index) => {
-              const state = modpackStates[modpack.id] || {
-                installed: false,
-                downloading: false,
-                progress: { percentage: 0 },
-                status: 'not_installed' as const
-              };
+              const state = modpackStates[modpack.id] || NOT_INSTALLED_STATE;
               return (
                 <ModpackCard
                   key={modpack.id}
                   modpack={modpack}
                   state={state}
-                  onSelect={() => onNavigate?.('explore', modpack.id)}
+                  onSelect={openInExplore}
                   index={index}
                   isReadOnly={true}
-                  onNavigateToMyModpacks={() => onNavigate?.('my-modpacks')}
+                  onNavigateToMyModpacks={goToMyModpacks}
                 />
               );
             })}
@@ -330,21 +328,16 @@ export function HomePage({ onNavigate }: HomePageProps) {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {discoverModpacks.map((modpack, index) => {
-              const state = modpackStates[modpack.id] || {
-                installed: false,
-                downloading: false,
-                progress: { percentage: 0 },
-                status: 'not_installed' as const
-              };
+              const state = modpackStates[modpack.id] || NOT_INSTALLED_STATE;
               return (
                 <ModpackCard
                   key={modpack.id}
                   modpack={modpack}
                   state={state}
-                  onSelect={() => onNavigate?.('explore', modpack.id)}
+                  onSelect={openInExplore}
                   index={index}
                   isReadOnly={true}
-                  onNavigateToMyModpacks={() => onNavigate?.('my-modpacks')}
+                  onNavigateToMyModpacks={goToMyModpacks}
                 />
               );
             })}
