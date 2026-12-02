@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import LogsSection from './Details/Sections/LogsSection';
 import ScreenshotsSection from './Details/Sections/ScreenshotsSection';
 import VersionsSection from './Details/Sections/VersionsSection';
+import { TierSelector } from './TierSelector';
 import { listen } from '@tauri-apps/api/event';
 import type { Modpack, ModpackState, ProgressInfo } from '../../types/launcher';
 import { useLauncher } from '../../contexts/LauncherContext';
@@ -466,7 +467,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
               </div>
 
               {/* Tab Content */}
-              <div className="min-h-[400px]">
+              <div className="min-h-[min(400px,50vh)]">
                 {activeTab === 'content' && renderContentTab()}
                 {activeTab === 'logs' && <LogsSection logs={logs} modpackId={modpack.id} />}
                 {activeTab === 'screenshots' && <ScreenshotsSection images={modpack.images} modpackName={displayName} />}
@@ -495,6 +496,12 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
                   showProfileOptions={showProfileOptions}
                   setShowProfileOptions={setShowProfileOptions}
                   onNavigate={onNavigate}
+                />
+                <TierSelector
+                  modpackId={modpack.id}
+                  installed={liveState.installed}
+                  reloadKey={instanceMetadata?.installedAt}
+                  disabled={liveState.status === 'running' || liveState.downloading}
                 />
                 <ModpackInfo modpack={modpack} />
                 {/* System Requirements - Only show in read-only mode */}

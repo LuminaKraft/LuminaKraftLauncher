@@ -93,6 +93,8 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
     }
   }, [selectedModpack]);
 
+  const latestDetailsRequest = useRef<string | null>(null);
+
   const handleModpackSelect = (modpack: Modpack, skipAnimation = false) => {
     if (listScrollRef.current) savedListScroll.current = listScrollRef.current.scrollTop;
     // Notify parent to sync state (important for consistent "Back" behavior)
@@ -101,15 +103,18 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
     }
 
     const loadDetails = async () => {
+      // Not awaited by callers, so a slow answer for a previous modpack must not win
+      latestDetailsRequest.current = modpack.id;
+      const isCurrent = () => latestDetailsRequest.current === modpack.id;
       setDetailsLoading(true);
       try {
         const launcherService = LauncherService.getInstance();
         const details = await launcherService.fetchModpackDetails(modpack.id);
-        setSelectedModpackDetails(details);
+        if (isCurrent()) setSelectedModpackDetails(details);
       } catch {
-        setSelectedModpackDetails(null);
+        if (isCurrent()) setSelectedModpackDetails(null);
       } finally {
-        setDetailsLoading(false);
+        if (isCurrent()) setDetailsLoading(false);
       }
     };
 
@@ -124,7 +129,8 @@ const ModpacksPage: React.FC<ModpacksPageProps> = ({ initialModpackId, onNavigat
     withDelay(async () => {
       setSelectedModpack(modpack);
       setShowingDetails(true);
-      await loadDetails();
+      // Not awaited: the page opens with the catalog data and fills in the details
+      loadDetails();
       withDelay(() => {
         setIsTransitioning(false);
       }, 50);

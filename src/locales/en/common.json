@@ -162,7 +162,6 @@
     "openFolderTooltip": "Open instance folder",
     "stop": "Stop Instance",
     "stopping": "Stopping Instance...",
-    "removing": "Removing...",
     "downloads": "Downloads",
     "playTime": "Play Time",
     "activePlayers": "Active Players",
@@ -1244,6 +1243,54 @@
       "comingSoonTitle": "Community Publishing Coming Soon",
       "comingSoonDesc": "Community modpack publishing is currently disabled while we finalize the feature.",
       "comingSoonNote": "Currently, only <strong>Partners</strong> and <strong>Admins</strong> can publish modpacks. Stay tuned for updates!"
+    },
+    "droppedFiles": {
+      "title": "Dropped files",
+      "selected": "{{count}} of {{total}} selected",
+      "hint": "You can also drop folders (mods, config, kubejs...) or .jar, .json, .toml and .cfg files.",
+      "addToPack": "They will be added to the modpack when you publish.",
+      "createZip": "Create modpack from selection",
+      "remove": "Remove all",
+      "scanSelected": "Scan with VirusTotal",
+      "scanAgain": "Retry",
+      "protectedNotice": "Protected mode: every file is scanned with VirusTotal before it is accepted. Blocked files cannot be included.",
+      "openNotice": "Open mode: nothing is blocked. Files have not been checked; you can scan them with VirusTotal if you want.",
+      "status": {
+        "pending": "Pending",
+        "scanning": "Scanning",
+        "clean": "Clean",
+        "suspicious": "Suspicious",
+        "blocked": "Blocked",
+        "error": "Error",
+        "skipped": "Not scanned"
+      },
+      "errors": {
+        "VT_NO_KEY": "VirusTotal key missing.",
+        "VT_INVALID_KEY": "The VirusTotal key is not valid.",
+        "VT_RATE_LIMIT": "VirusTotal rate limit reached. Wait a minute and retry.",
+        "VT_TOO_LARGE": "File too large for VirusTotal (32 MB max if it was not analysed before).",
+        "VT_NETWORK": "Cannot reach VirusTotal.",
+        "VT_ERROR": "VirusTotal could not analyse the file."
+      },
+      "key": {
+        "label": "VirusTotal API key",
+        "placeholder": "Paste your key (kept in the system credential store)",
+        "save": "Save",
+        "saved": "Key saved",
+        "remove": "Delete key",
+        "help": "It is free at virustotal.com. It is only stored on this computer."
+      },
+      "rejected": {
+        "unsafePath": "unsafe path",
+        "notAllowed": "folder or type not allowed",
+        "blockedType": "blocked file type",
+        "fileTooLarge": "file too large",
+        "tooManyFiles": "too many files",
+        "totalTooLarge": "total size exceeded"
+      },
+      "rejectedToast": "{{count}} files discarded (unsafe paths, disallowed types or size limits).",
+      "blockedPublish": "Some files are unscanned or failed. In protected mode they must be clean or suspicious to publish; untick them or retry.",
+      "dropAny": "Drop a ZIP/MrPack, or loose folders and files"
     }
   },
   "editModpack": {
@@ -1512,6 +1559,23 @@
     "downloadCorrupt": "Corrupted download",
     "connectionTitle": "Connection error",
     "connectionHelp": "Could not reach LuminaKraft. Check your internet connection and try again."
+  },
+  "tiers": {
+    "title": "Tier",
+    "description": "Pick how heavy the modpack runs. Changing it only switches mods on or off: nothing is downloaded and your worlds are not touched.",
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "disabledMods": "{{count}} mods off",
+    "allOn": "Everything on",
+    "suggested": "Suggested for your PC",
+    "current": "Current",
+    "changed": "Tier changed to {{tier}}",
+    "errors": {
+      "busy": "Close the game (or wait for the install to finish) to change the tier.",
+      "unavailable": "This tier is not available for this install.",
+      "generic": "Could not change the tier."
+    }
   },
   "worldBackups": {
     "title": "World backups",

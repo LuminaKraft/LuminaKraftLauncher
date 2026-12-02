@@ -2,6 +2,7 @@ pub mod curseforge;
 pub mod modrinth;
 pub mod extraction;
 pub mod integrity;
+pub mod tiers;
  
 pub use extraction::extract_zip;
 

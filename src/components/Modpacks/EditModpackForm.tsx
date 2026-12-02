@@ -20,6 +20,7 @@ import { ModpackValidationDialog } from './ModpackValidationDialog';
 import JSZip from 'jszip';
 import { classifyProtectedPath, normalizeProtectedPath } from '../../utils/protectedPaths';
 import { openExternal } from '../../utils/openExternal';
+import { compareVersions } from '../../utils/version';
 
 interface Feature {
   id?: string;
@@ -59,32 +60,6 @@ interface EditModpackFormProps {
   modpackId: string;
   onNavigate?: (_section: string) => void;
 }
-
-// Helper for semantic version comparison
-// Returns: 1 if v1 > v2, -1 if v1 < v2, 0 if equal
-const compareVersions = (v1: string, v2: string): number => {
-  const cleanV1 = v1.replace(/^[vV]/, '').split('-')[0]; // Remove 'v' prefix and prerelease tags for basic comparison
-  const cleanV2 = v2.replace(/^[vV]/, '').split('-')[0];
-
-  const parts1 = cleanV1.split('.').map(Number);
-  const parts2 = cleanV2.split('.').map(Number);
-
-  const maxLength = Math.max(parts1.length, parts2.length);
-
-  for (let i = 0; i < maxLength; i++) {
-    const p1 = parts1[i] || 0;
-    const p2 = parts2[i] || 0;
-
-    if (p1 > p2) return 1;
-    if (p1 < p2) return -1;
-  }
-
-  // If base versions are equal, compare original strings to handle prerelease tags simply
-  // detailed prerelease semver is hard without a library, but this catches basic "1.0.0" vs "1.0.0"
-  if (v1 === v2) return 0;
-
-  return v1.localeCompare(v2);
-};
 
 export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps) {
   const { t } = useTranslation();
@@ -217,8 +192,15 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
       });
       setTopProtectionMode((modpackData.allow_custom_mods ?? true) && (modpackData.allow_custom_resourcepacks ?? true) ? 'open' : 'protected');
 
-      // 2. Fetch Features
-      const featuresResult = await service.getModpackFeatures(modpackId);
+      // The form already has what it needs to render; features, images and
+      // versions are independent, so fetch them together instead of one by one
+      setLoading(false);
+      const [featuresResult, imagesResult, versionsResult] = await Promise.all([
+        service.getModpackFeatures(modpackId),
+        service.getModpackImages(modpackId),
+        service.getModpackVersions(modpackId),
+      ]);
+
       if (featuresResult.success && featuresResult.data) {
         setFeatures(featuresResult.data.map(f => ({
           id: f.id,
@@ -227,15 +209,9 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
           icon: f.icon
         })));
       }
-
-      // 3. Fetch Images
-      const imagesResult = await service.getModpackImages(modpackId);
       if (imagesResult.success && imagesResult.data) {
         setImages(imagesResult.data);
       }
-
-      // 4. Fetch Versions
-      const versionsResult = await service.getModpackVersions(modpackId);
       if (versionsResult.success && versionsResult.data) {
         setVersions(versionsResult.data);
       }
@@ -269,7 +245,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     if (!formData) return;
     setIsUpdating(true);
     try {
-      await authService.syncDiscordRoles();
+      await authService.ensureRolesFresh();
       const { success } = await service.updateModpack(modpackId, {
         name: formData.name,
         shortDescription: formData.shortDescription,
@@ -521,7 +497,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     setIsUpdating(true);
     const toastId = toast.loading(t('toast.uploadingVersion'));
     try {
-      await authService.syncDiscordRoles();
+      await authService.ensureRolesFresh();
 
       // 1. Update modpack version FIRST (so edge function uses correct version)
       const updatePayload: any = { version: newVersion };
@@ -648,31 +624,30 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
 
   // --- Settings Tab Handlers ---
 
+  // Optimistic: flip the switch right away and roll back if the server refuses
   const handleToggleVisibility = async () => {
     if (!formData) return;
     const newStatus = !formData.isActive;
-    setIsUpdating(true);
+    setFormData(prev => prev ? ({ ...prev, isActive: newStatus }) : null);
     try {
-      await service.updateModpack(modpackId, { isActive: newStatus });
-      setFormData(prev => prev ? ({ ...prev, isActive: newStatus }) : null);
+      const result = await service.updateModpack(modpackId, { isActive: newStatus });
+      if (!result.success) throw new Error(result.error);
     } catch {
+      setFormData(prev => prev ? ({ ...prev, isActive: !newStatus }) : null);
       toast.error(t('toast.visibilityFailed'));
-    } finally {
-      setIsUpdating(false);
     }
   };
 
   const handleToggleComingSoon = async () => {
     if (!formData) return;
     const newStatus = !formData.isComingSoon;
-    setIsUpdating(true);
+    setFormData(prev => prev ? ({ ...prev, isComingSoon: newStatus }) : null);
     try {
-      await service.updateModpack(modpackId, { isComingSoon: newStatus });
-      setFormData(prev => prev ? ({ ...prev, isComingSoon: newStatus }) : null);
+      const result = await service.updateModpack(modpackId, { isComingSoon: newStatus });
+      if (!result.success) throw new Error(result.error);
     } catch {
+      setFormData(prev => prev ? ({ ...prev, isComingSoon: !newStatus }) : null);
       toast.error(t('toast.comingSoonFailed'));
-    } finally {
-      setIsUpdating(false);
     }
   };
 

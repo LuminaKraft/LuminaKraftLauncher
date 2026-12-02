@@ -297,6 +297,23 @@ pub fn create_integrity_data_from_list(
     })
 }
 
+/// Bring the tracked hashes in line with a tier switch: files the tier switched off stop
+/// being tracked, files it switched back on are tracked again, and the data is re-signed.
+/// Without this, launching would report the renamed mods as missing.
+pub fn sync_tier_hashes(data: &mut IntegrityData, instance_dir: &Path, off: &[String], on: &[String]) -> Result<()> {
+    for rel in off {
+        data.file_hashes.remove(rel);
+    }
+    for rel in on {
+        let full = instance_dir.join(rel);
+        if full.is_file() {
+            data.file_hashes.insert(rel.clone(), hash_file(&full)?);
+        }
+    }
+    data.signature = sign_hashes(&data.file_hashes)?;
+    Ok(())
+}
+
 /// `verify_integrity` on the blocking thread pool. It hashes every mod (and can wait 1.5 s on
 /// a retry), which must not hold a thread of the async runtime that serves the whole UI.
 pub async fn verify_integrity_off_thread(
@@ -693,6 +710,24 @@ mod launch_verification_tests {
     }
     fn missing(r: &IntegrityResult, path: &str) -> bool {
         r.issues.iter().any(|i| matches!(i, IntegrityIssue::MissingFile { path: p } if p == path))
+    }
+
+    #[test]
+    fn switching_a_mod_off_and_on_keeps_the_instance_valid() {
+        let t = Instance::new("tier_sync", &[("mods/a.jar", "a"), ("mods/b.jar", "b")]);
+        let mut data = t.data(&["mods/a.jar", "mods/b.jar"]);
+
+        // Tier switches b.jar off: renamed on disk, so tracking must drop it
+        std::fs::rename(t.0.join("mods/b.jar"), t.0.join("mods/b.jar.disabled")).unwrap();
+        assert!(missing(&t.verify(&data, false, false, &[]), "mods/b.jar"), "stale data reports it missing");
+        sync_tier_hashes(&mut data, &t.0, &["mods/b.jar".to_string()], &[]).unwrap();
+        assert!(t.verify(&data, false, false, &[]).is_valid);
+
+        // ...and back on
+        std::fs::rename(t.0.join("mods/b.jar.disabled"), t.0.join("mods/b.jar")).unwrap();
+        sync_tier_hashes(&mut data, &t.0, &[], &["mods/b.jar".to_string()]).unwrap();
+        assert!(t.verify(&data, false, false, &[]).is_valid);
+        assert!(data.file_hashes.contains_key("mods/b.jar"));
     }
 
     #[test]

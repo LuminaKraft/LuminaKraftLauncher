@@ -14,6 +14,7 @@ mod modpack;
 mod utils;
 mod oauth;
 mod secure_store;
+mod virustotal;
 mod paths;
 mod preflight;
 mod parallel_download;
@@ -213,6 +214,15 @@ pub struct InstanceMetadata {
     /// Java distribution for this instance: "global", "mojang" or "temurin" (missing = global)
     #[serde(rename = "javaDistribution", default, skip_serializing_if = "Option::is_none")]
     pub java_distribution: Option<String>,
+    /// Installed tier ("gama": "low" | "medium" | "high") of a modpack that ships a
+    /// `luminakraft-tiers.json`; missing = the modpack has no tiers. Not the JVM profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<String>,
+    /// Mods the launcher itself switched off for the tier, as live paths (`mods/x.jar`; the
+    /// parked file is `x.jar.disabled`). Only these `.disabled` files are ever cleaned up or
+    /// switched back on. Missing (older instance.json) = nothing is known, nothing is deleted.
+    #[serde(rename = "tierParked", default, skip_serializing_if = "Option::is_none")]
+    pub tier_parked: Option<Vec<String>>,
 }
 
 #[tauri::command]
@@ -630,6 +640,94 @@ async fn list_world_backups(modpack_id: String) -> Result<Vec<world_backup::Worl
     tokio::task::spawn_blocking(move || world_backup::list_backups(&dir))
         .await
         .map_err(|e| e.to_string())
+}
+
+/// What the modpack page needs to show the tier selector
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstanceTiers {
+    tiers: Vec<modpack::tiers::TierInfo>,
+    current: Option<String>,
+    default: String,
+}
+
+/// Tiers of an installed modpack; `None` when it has none
+#[tauri::command]
+async fn get_instance_tiers(modpack_id: String) -> Result<Option<InstanceTiers>, String> {
+    validate_modpack_id(&modpack_id)?;
+    let Ok(instance_dir) = filesystem::get_instance_dir(&modpack_id) else { return Ok(None) };
+    let Some(descriptor) = modpack::tiers::read_instance_descriptor(&instance_dir) else { return Ok(None) };
+    let metadata = filesystem::get_instance_metadata(&modpack_id).await.map_err(|e| e.to_string())?;
+    let current = metadata.and_then(|m| m.tier);
+    Ok(Some(InstanceTiers {
+        tiers: descriptor.infos(),
+        default: descriptor.choose_tier(None),
+        current,
+    }))
+}
+
+/// Switch an installed modpack to another tier: renames mods, fixes the integrity data.
+/// No download, no reinstall; the player's own mods and worlds are never touched.
+#[tauri::command]
+async fn set_instance_tier(modpack_id: String, tier: String) -> Result<(), String> {
+    validate_modpack_id(&modpack_id)?;
+    if minecraft::any_game_running() {
+        return Err("TIER_BUSY".to_string());
+    }
+    // Same lock as installs: no install of this modpack while its files are renamed
+    let _lock = launcher::InstallGuard::acquire(&modpack_id).map_err(|_| "TIER_BUSY".to_string())?;
+    let instance_dir = filesystem::get_instance_dir(&modpack_id).map_err(|e| e.to_string())?;
+    let descriptor = modpack::tiers::read_instance_descriptor(&instance_dir).ok_or("TIER_UNAVAILABLE")?;
+    if !descriptor.has_tier(&tier) {
+        return Err("TIER_UNAVAILABLE".to_string());
+    }
+    let mut metadata = filesystem::get_instance_metadata(&modpack_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("TIER_UNAVAILABLE")?;
+    if metadata.tier.as_deref() == Some(tier.as_str()) {
+        return Ok(());
+    }
+    // Tier to go back to if something fails; an instance that never recorded one gets the default
+    let fallback_tier = metadata.tier.clone().unwrap_or_else(|| descriptor.choose_tier(None));
+
+    let dir = instance_dir.clone();
+    let wanted = tier.clone();
+    let previous_tier = fallback_tier.clone();
+    let desc = descriptor.clone();
+    let mut integrity = metadata.integrity.take();
+    let previous_marker = metadata.tier_parked.clone().unwrap_or_default();
+    let (integrity, marker) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Option<modpack::integrity::IntegrityData>, Vec<String>)> {
+        let parked_now = modpack::tiers::apply_tier(&dir, &desc, &wanted)?;
+        if let Some(data) = integrity.as_mut() {
+            if let Err(e) = modpack::integrity::sync_tier_hashes(data, &dir, &desc.paths_off(&wanted), &desc.paths_on(&wanted)) {
+                // Could not re-hash: put the files back so disk and instance.json agree
+                let _ = modpack::tiers::apply_tier(&dir, &desc, &previous_tier);
+                return Err(e);
+            }
+        }
+        let marker = modpack::tiers::next_marker(&desc, &wanted, &previous_marker, &parked_now);
+        Ok((integrity, marker))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+
+    // Hashing can take seconds: read instance.json again so a RAM or JVM change made
+    // meanwhile is not overwritten with the copy read before
+    let mut metadata = match filesystem::get_instance_metadata(&modpack_id).await {
+        Ok(Some(fresh)) => fresh,
+        _ => metadata,
+    };
+    metadata.integrity = integrity;
+    metadata.tier = Some(tier);
+    metadata.tier_parked = Some(marker);
+    if let Err(e) = filesystem::save_instance_metadata(&metadata).await {
+        // Metadata not saved: put the files back as they were so both agree
+        let _ = modpack::tiers::apply_tier(&instance_dir, &descriptor, &fallback_tier);
+        return Err(e.to_string());
+    }
+    Ok(())
 }
 
 /// Puts a backup back in saves/. The current worlds are kept as saves.before-restore-<date>.
@@ -1776,6 +1874,10 @@ fn main() {
             get_launcher_data_dir_path,
             secure_store::secure_store_get,
             secure_store::secure_store_delete,
+            virustotal::vt_has_key,
+            virustotal::vt_lookup,
+            virustotal::vt_upload,
+            virustotal::vt_poll,
 
             get_instance_metadata,
             get_cached_modpack_data,
@@ -1787,6 +1889,8 @@ fn main() {
             update_instance_java_settings,
             list_world_backups,
             restore_world_backup,
+            get_instance_tiers,
+            set_instance_tier,
             get_java_runtime_info,
             remove_java_runtimes,
             get_local_modpacks,
@@ -2030,6 +2134,19 @@ mod tests {
         assert_eq!(metadata.jvm_profile, None);
         let saved = serde_json::to_string(&metadata).unwrap();
         assert!(!saved.contains("jvmProfile"), "{}", saved);
+        // A modpack without tiers must keep producing the same instance.json
+        assert_eq!(metadata.tier, None);
+        assert!(!saved.contains("tier"), "{}", saved);
+    }
+
+    #[test]
+    fn instance_tier_round_trips() {
+        let mut metadata: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        metadata.tier = Some("low".into());
+        let saved = serde_json::to_value(&metadata).unwrap();
+        assert_eq!(saved["tier"], "low");
+        let back: super::InstanceMetadata = serde_json::from_value(saved).unwrap();
+        assert_eq!(back.tier.as_deref(), Some("low"));
     }
 
     #[test]
@@ -2040,6 +2157,18 @@ mod tests {
         assert_eq!(saved["jvmProfile"], "balanced");
         let back: super::InstanceMetadata = serde_json::from_value(saved).unwrap();
         assert_eq!(back.jvm_profile.as_deref(), Some("balanced"));
+    }
+
+    #[test]
+    fn an_old_instance_json_without_tier_parked_round_trips_without_writing_it() {
+        let old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        assert_eq!(old.tier_parked, None);
+        let saved = serde_json::to_string(&old).unwrap();
+        assert!(!saved.contains("tierParked"));
+        let mut with_marker = old;
+        with_marker.tier_parked = Some(vec!["mods/a.jar".into()]);
+        let back: super::InstanceMetadata = serde_json::from_str(&serde_json::to_string(&with_marker).unwrap()).unwrap();
+        assert_eq!(back.tier_parked, Some(vec!["mods/a.jar".to_string()]));
     }
 
     #[test]

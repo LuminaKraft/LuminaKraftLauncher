@@ -229,8 +229,8 @@ function AppContent() {
         setActiveSection(lastPublishedSection);
         withDelay(() => {
           setIsTransitioning(false);
-        }, 50);
-      }, 100);
+        }, 0);
+      }, 30);
       return;
     }
 
@@ -261,8 +261,8 @@ function AppContent() {
       }
       withDelay(() => {
         setIsTransitioning(false);
-      }, 50);
-    }, 100);
+      }, 0);
+    }, 30);
   };
 
   const handleModpackNavigation = (section: string, modpackId?: string) => {
@@ -308,8 +308,8 @@ function AppContent() {
 
       withDelay(() => {
         setIsTransitioning(false);
-      }, 50);
-    }, 100);
+      }, 0);
+    }, 30);
   };
 
   const renderContent = () => {

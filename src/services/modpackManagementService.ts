@@ -83,6 +83,15 @@ export class ModpackManagementService {
   }
 
   /**
+   * Drop only the cached list of the user's modpacks. Call after create, update
+   * or delete: that list is cached for 2 minutes and otherwise kept showing the
+   * old state right after saving. Permissions are untouched on purpose.
+   */
+  public invalidateUserModpacks(): void {
+    this.cache.delete('user_modpacks');
+  }
+
+  /**
    * Set the Microsoft account for the current session
    * This should be called after Microsoft authentication
    */
@@ -482,6 +491,7 @@ export class ModpackManagementService {
           } as any);
       }
 
+      this.invalidateUserModpacks();
       return { success: true, modpackId: data?.id || '' };
     } catch (error) {
       console.error('Error creating modpack:', error);
@@ -679,6 +689,8 @@ export class ModpackManagementService {
         console.error('Error updating modpack:', error);
         return { success: false, error: error.message };
       }
+
+      this.invalidateUserModpacks();
 
       // Clear launcher cache if modpack status changed (isActive or isComingSoon updated)
       if (updates.isActive !== undefined || updates.isComingSoon !== undefined) {
@@ -1285,6 +1297,7 @@ export class ModpackManagementService {
         return { success: false, error: deleteError.message };
       }
 
+      this.invalidateUserModpacks();
       return { success: true };
     } catch (error) {
       console.error('Error deleting modpack:', error);

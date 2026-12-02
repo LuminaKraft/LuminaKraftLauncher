@@ -152,13 +152,12 @@
     "removeConfirmTitle": "Confirmar eliminación",
     "removeConfirmMessage": "¿Estás seguro de que quieres eliminar {{name}}? Esta acción eliminará todos los archivos del modpack y no se puede deshacer.",
     "removeButton": "Eliminar",
-    "removing": "Eliminando...",
+    "removing": "Borrando...",
     "removeTooltip": "Eliminar modpack",
     "openFolder": "Instancia",
     "openFolderTooltip": "Abrir carpeta de la instancia",
     "stop": "Detener instancia",
     "stopping": "Deteniendo instancia...",
-    "removing": "Borrando...",
     "downloads": "Descargas",
     "playTime": "Tiempo de juego",
     "activePlayers": "Jugadores activos",
@@ -1037,7 +1036,7 @@
       "parsing": "Analizando manifest.json...",
       "parseSuccess": "Manifest analizado exitosamente",
       "dragDrop": "Suelta tu ZIP del modpack aquí",
-      "dragDropAlt": "Arrastra y suelta tu archivo ZIP o MrPack del modpack aquí, o haz clic para seleccionar",
+      "dragDropAlt": "Arrastra y suelta tu ZIP o MrPack, o carpetas y archivos sueltos, o haz clic para seleccionar un ZIP",
       "uploading": "Subiendo...",
       "remove": "Eliminar archivo",
       "formatInfo": "Soporta formatos CurseForge (.zip) y Modrinth (.mrpack)"
@@ -1255,6 +1254,54 @@
       "comingSoonTitle": "Publicación comunitaria próximamente",
       "comingSoonDesc": "La publicación comunitaria de modpacks está actualmente deshabilitada mientras finalizamos la función.",
       "comingSoonNote": "Actualmente, solo <strong>Partners</strong> y <strong>administradores</strong> pueden publicar modpacks. ¡Mantente atento para actualizaciones!"
+    },
+    "droppedFiles": {
+      "title": "Archivos arrastrados",
+      "selected": "{{count}} de {{total}} seleccionados",
+      "hint": "También puedes soltar carpetas (mods, config, kubejs...) o archivos .jar, .json, .toml y .cfg.",
+      "addToPack": "Se añadirán al modpack al publicar.",
+      "createZip": "Crear modpack con la selección",
+      "remove": "Quitar todo",
+      "scanSelected": "Escanear con VirusTotal",
+      "scanAgain": "Reintentar",
+      "protectedNotice": "Modo protegido: cada archivo se escanea con VirusTotal antes de aceptarlo. Los bloqueados no se pueden incluir.",
+      "openNotice": "Modo abierto: no se bloquea nada. Los archivos no se han revisado; puedes escanearlos con VirusTotal si quieres.",
+      "status": {
+        "pending": "Pendiente",
+        "scanning": "Escaneando",
+        "clean": "Limpio",
+        "suspicious": "Sospechoso",
+        "blocked": "Bloqueado",
+        "error": "Error",
+        "skipped": "Sin escanear"
+      },
+      "errors": {
+        "VT_NO_KEY": "Falta la clave de VirusTotal.",
+        "VT_INVALID_KEY": "La clave de VirusTotal no es válida.",
+        "VT_RATE_LIMIT": "Límite de peticiones de VirusTotal alcanzado. Espera un minuto y reintenta.",
+        "VT_TOO_LARGE": "Archivo demasiado grande para VirusTotal (máx. 32 MB si no estaba analizado).",
+        "VT_NETWORK": "Sin conexión con VirusTotal.",
+        "VT_ERROR": "VirusTotal no pudo analizar el archivo."
+      },
+      "key": {
+        "label": "Clave de API de VirusTotal",
+        "placeholder": "Pega tu clave (se guarda en el almacén seguro del sistema)",
+        "save": "Guardar",
+        "saved": "Clave guardada",
+        "remove": "Borrar clave",
+        "help": "Es gratuita en virustotal.com. Solo se guarda en tu equipo."
+      },
+      "rejected": {
+        "unsafePath": "ruta no segura",
+        "notAllowed": "carpeta o tipo no permitido",
+        "blockedType": "tipo de archivo bloqueado",
+        "fileTooLarge": "archivo demasiado grande",
+        "tooManyFiles": "demasiados archivos",
+        "totalTooLarge": "tamaño total excedido"
+      },
+      "rejectedToast": "{{count}} archivos descartados (rutas no seguras, tipos no permitidos o límites de tamaño).",
+      "blockedPublish": "Hay archivos sin escanear o con error. En modo protegido deben estar limpios o sospechosos para publicar; desmárcalos o reintenta.",
+      "dropAny": "Arrastra un ZIP/MrPack, o carpetas y archivos sueltos"
     }
   },
   "editModpack": {
@@ -1523,6 +1570,23 @@
     "downloadCorrupt": "Descarga dañada",
     "connectionTitle": "Error de conexión",
     "connectionHelp": "No se pudo conectar con LuminaKraft. Comprueba tu conexión a internet y vuelve a intentarlo."
+  },
+  "tiers": {
+    "title": "Gama",
+    "description": "Elige lo pesado que va el modpack. Cambiarla solo activa o desactiva mods: no se descarga nada y tus mundos no se tocan.",
+    "low": "Baja",
+    "medium": "Media",
+    "high": "Alta",
+    "disabledMods": "{{count}} mods desactivados",
+    "allOn": "Todo activado",
+    "suggested": "Sugerida para tu PC",
+    "current": "Actual",
+    "changed": "Gama cambiada a {{tier}}",
+    "errors": {
+      "busy": "Cierra el juego (o espera a que acabe la instalación) para cambiar la gama.",
+      "unavailable": "Esta gama no está disponible en esta instalación.",
+      "generic": "No se pudo cambiar la gama."
+    }
   },
   "worldBackups": {
     "title": "Copias de mundos",

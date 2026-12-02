@@ -5,6 +5,31 @@ All notable changes to the LuminaKraft Launcher will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.11-beta.5] - 2026-12-02
+
+### ✨ **New Features**
+- **Modpack tiers (low / medium / high)**: a modpack can now ship a `luminakraft-tiers.json` in the root of its ZIP listing, per tier, the mods or resource packs that tier switches off. Installed modpacks with tiers show a tier selector on their page, with a suggestion based on your RAM. Changing tier only renames files (`.jar.disabled`): nothing is downloaded, worlds and your own mods are not touched, and the tier is kept across updates. Modpacks without the file behave exactly as before.
+
+- **Drop folders and loose files when creating a modpack**: besides `.zip` and `.mrpack`, you can now drop `mods/`, `config/`, `defaultconfigs/`, `datapacks/`, `resourcepacks/`, `shaderpacks/`, `kubejs/`, `scripts/` and `emotes/` folders, or loose `.jar`, `.json`, `.toml` and `.cfg` files. They show in a tree with checkboxes, are added to the pack (or become a new ZIP if you have none), and unsafe paths (`..`, absolute paths), executables and oversized files are rejected.
+- **VirusTotal check for dropped files**: in protected mode every dropped file is checked by SHA-256 and uploaded only if VirusTotal does not know it (files over 32 MB included, up to 650 MB); malicious files (3 or more engines) are blocked and the pack cannot be published with unscanned files. In open mode nothing is blocked and scanning is optional. It uses your own free API key, kept in the system credential store.
+
+### 🐛 **Bug Fixes**
+- **The latest version of a modpack is now the highest version number**, not the most recently uploaded row, so re-uploading an older release no longer turns it into "the latest".
+- **Your published modpacks list no longer shows stale data for up to 2 minutes** after creating, editing or deleting a modpack.
+
+- **Updating a modpack with tiers cleans up only the mods the launcher itself switched off**: the launcher now remembers what it parked as `.disabled`, so it removes leftovers of mods the new version dropped, or switches them back on if the pack drops its tiers, and never touches a `.disabled` file you made by hand.
+
+### ⚡ **Performance**
+- **Instant catalog**: with a saved catalog the launcher shows it right away and refreshes it in the background (also when you come back to the window), instead of waiting for the network.
+- **Hide, show and delete a modpack instantly** from the published list and the editor; if the server refuses, the change is rolled back with a message.
+- **Editing a modpack opens faster**: its features, images and versions load together.
+- **Opening a modpack in Explore no longer leaves a blank screen** while its details load.
+- **Saving, publishing and deleting no longer wait for a fixed 500 ms** or repeat the Discord role sync done in the last 5 minutes.
+- **Faster section changes**: the transition between pages went from 150 ms to 30 ms.
+
+### 🎨 **Interface**
+- **The launcher adapts to small screens and high Windows scaling**: the minimum window size went from 1000x700 to 900x560, and the setup wizard, logs and modpack details no longer use fixed heights that got cut off.
+
 ## [0.1.11-beta.4] - 2026-12-02
 
 ### 🐛 **Bug Fixes**

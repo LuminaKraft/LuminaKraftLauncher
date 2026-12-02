@@ -474,6 +474,8 @@ pub fn create_instance_metadata(
         custom_protected_paths: None,
         jvm_profile: None,
         java_distribution: None,
+        tier: None,
+        tier_parked: None,
     }
 }
 

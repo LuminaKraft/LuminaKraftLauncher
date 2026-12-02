@@ -95,6 +95,12 @@ mod imp {
     pub fn get(_key: &str) -> Result<Option<String>, String> { Err(UNSUPPORTED.to_string()) }
 }
 
+/// Read a secret from Rust code (the VirusTotal key never has to travel back to the webview)
+pub fn read_secret(key: &str) -> Result<Option<String>, String> {
+    validate_key(key)?;
+    locked(|| imp::get(key))
+}
+
 #[tauri::command]
 pub async fn secure_store_set(key: String, value: String) -> Result<(), String> {
     validate_key(&key)?;
