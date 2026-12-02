@@ -282,7 +282,6 @@ async function fetchRemoteErrors(): Promise<KnownError[]> {
 
         const data = await response.json() as Partial<KnownErrorsData>;
         const merged = mergeKnownErrors(data?.errors, LOCAL_FALLBACK);
-        console.log(`✅ Loaded known errors from remote (v${data?.version}), ${merged.length} in use`);
         return merged;
     } catch (error) {
         console.warn('⚠️ Failed to fetch remote known errors, using local fallback:', error);

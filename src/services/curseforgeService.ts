@@ -45,7 +45,6 @@ export class CurseForgeService {
    */
   async getModInfo(modId: number): Promise<CurseForgeModInfo | null> {
     try {
-      console.log(`[CurseForgeService] Fetching mod info for: ${modId}`);
       const response = await this.invokeCurseForgeProxy(`/mods/${modId}`, 'GET');
 
       if (response && response.data) {
@@ -72,7 +71,6 @@ export class CurseForgeService {
 
         // La API de CurseForge devuelve información completa incluyendo hashes
         // fileName, downloadUrl, y hashes están disponibles directamente
-        console.log(`Información obtenida para archivo ${fileId}: ${fileInfo.fileName || fileInfo.displayName}`);
 
         return fileInfo;
       }
@@ -143,10 +141,8 @@ export class CurseForgeService {
    */
   async testAuthentication(): Promise<boolean> {
     try {
-      console.log('[CurseForgeService] Testing authentication with Supabase Edge Function');
       // Try to fetch a known mod to test the proxy
       const testMod = await this.getModInfo(32274); // JEI mod ID for testing
-      console.log('[CurseForgeService] Authentication test successful:', !!testMod);
       return !!testMod;
     } catch (error: any) {
       console.error('[CurseForgeService] Authentication test failed:', error);

@@ -156,7 +156,6 @@ class LauncherService {
           const oldValue = merged.allocatedRam;
           // Convert GB to MB and round to nearest integer
           merged.allocatedRam = Math.round(oldValue * 1024);
-          console.log(`🔄 RAM Migration: ${oldValue} GB → ${merged.allocatedRam} MB`);
         }
 
         // Save the merged settings with guaranteed clientToken and migrated RAM
@@ -180,7 +179,6 @@ class LauncherService {
       console.error('Error saving default settings to localStorage:', saveError);
     }
 
-    console.log('✅ Using default settings with generated clientToken');
     return defaultSettings;
   }
 
@@ -195,7 +193,6 @@ class LauncherService {
       const systemBytes = await safeInvoke<number>('get_system_memory');
       const ram = automaticRamMb(systemBytes);
       this.saveUserSettings({ allocatedRam: ram });
-      console.log(`🧠 Default RAM set to ${ram} MB for this PC`);
     } catch (error) {
       console.warn('Could not read system memory, keeping default RAM:', error);
     }
@@ -340,7 +337,6 @@ class LauncherService {
         this.cache.set(cacheKey, { data: persisted.data, timestamp: persisted.timestamp, expiresAt: persisted.timestamp + CACHE_TTL.MODPACKS });
         return persisted.data;
       }
-      console.log('Fetching modpacks data from Supabase...');
 
       // Fetch partners first to map names
       const partners = await this.fetchPartners();
@@ -364,31 +360,16 @@ class LauncherService {
         throw error;
       }
 
-      // Transform Supabase data to match launcher format
-      if (data && data.length > 0) {
-        console.log('📦 Raw modpack data sample:', data[0]);
-        console.log(`📦 Total modpacks returned by RPC: ${data.length}`);
-        data.forEach((m: any) => {
-          console.log(`  - ${m.name} (active: ${m.is_active}, coming_soon: ${m.is_coming_soon}, upload_status: ${m.upload_status})`);
-        });
-      } else {
-        console.log('⚠️ No modpacks returned by modpacks_i18n RPC');
-      }
-
       // Fetch stats for all modpacks in parallel
       const statsMap = new Map<string, any>();
       if (data && data.length > 0) {
-        console.log(`🔄 Fetching stats for ${data.length} modpacks...`);
         const statsPromises: Promise<null>[] = data.map((modpack: any) => {
-          console.log(`  Requesting stats for: ${modpack.name} (${modpack.id})`);
           return (supabase.rpc('get_modpack_aggregate_stats', { p_modpack_id: modpack.id } as any) as unknown as Promise<any>)
             .then((result: any) => {
-              console.log(`📊 Stats response for ${modpack.name}:`, { data: result.data, error: result.error });
               if (result.data) {
                 // RPC returns array, get first element
                 const stats = Array.isArray(result.data) ? result.data[0] : result.data;
                 statsMap.set(modpack.id, stats);
-                console.log(`✅ Stats stored for ${modpack.name}:`, stats);
               } else if (result.error) {
                 console.warn(`⚠️ Stats error for ${modpack.name}:`, result.error);
               }
@@ -399,9 +380,7 @@ class LauncherService {
               return null;
             })
         });
-        console.log(`⏳ Waiting for ${statsPromises.length} stat requests...`);
         await Promise.all(statsPromises);
-        console.log(`✨ Stats fetch complete. Stored ${statsMap.size} results`);
       }
 
       // Fetch author display names for community modpacks
@@ -424,7 +403,6 @@ class LauncherService {
               const displayName = a.display_name || a.discord_global_name || a.discord_username || 'Unknown';
               authorNameMap.set(a.id, displayName);
             });
-            console.log(`✅ Fetched ${authors.length} author names for community modpacks`);
           }
         } catch (error) {
           console.error('Error fetching author names:', error);
@@ -492,7 +470,6 @@ class LauncherService {
         expiresAt: now + CACHE_TTL.MODPACKS
       });
       this.writePersistentCache(cacheKey, this.modpacksData);
-      console.log(`✅ Loaded ${modpacks.length} modpacks from Supabase`);
       return this.modpacksData;
     } catch (error) {
       console.error('Error fetching modpacks data:', error);
@@ -679,7 +656,6 @@ class LauncherService {
     }
 
     try {
-      console.log('Fetching partners from Supabase...');
       const { data, error } = await supabase
         .from('partners')
         .select('id, name')
@@ -690,7 +666,6 @@ class LauncherService {
         return [];
       }
 
-      console.log(`✅ Loaded ${data?.length || 0} partners`);
       const partnersNow = Date.now();
       this.cache.set(cacheKey, { data: data || [], timestamp: partnersNow, expiresAt: partnersNow + CACHE_TTL.PARTNERS });
       this.writePersistentCache(cacheKey, data || []);
@@ -822,7 +797,6 @@ class LauncherService {
     // For official/partner modpacks, ALWAYS fetch fresh security flags (custom allowed, sha256)
     // This ensures that if an admin changes permissions in DB, it is respected immediately without app restart
     if (modpack && (modpack.category === 'official' || modpack.category === 'partner')) {
-      console.log(`🔒 verifying security flags for ${modpackId}...`);
       try {
         // We fetch full details to get fresh allow_custom_* and file_sha256
         const details = await this.fetchModpackDetails(modpackId);
@@ -832,7 +806,6 @@ class LauncherService {
           modpack.allowCustomResourcepacks = details.allowCustomResourcepacks;
           modpack.customProtectedPaths = details.customProtectedPaths;
           modpack.fileSha256 = details.fileSha256;
-          console.log(`✅ Security flags updated: mods=${modpack.allowCustomMods}, rp=${modpack.allowCustomResourcepacks}`);
         }
       } catch (e) {
         console.error(`Failed to refresh security flags`, e);
@@ -1036,7 +1009,6 @@ class LauncherService {
 
       // Verify integrity before launching (anti-cheat for official/partner modpacks)
       if (isTauriContext()) {
-        console.log('🔐 Verifying modpack integrity before launch...');
 
         // Verify integrity (passing authoritative flags from DB/Server)
         // This prevents users from bypassing restrictions by editing instance.json locally
@@ -1076,8 +1048,6 @@ class LauncherService {
             // Throw specific error for UI handling
             throw new IntegrityError(integrityResult.issues);
           }
-        } else {
-          console.log('✅ Integrity verification passed');
         }
       }
 
@@ -1089,7 +1059,6 @@ class LauncherService {
       const transformedModpack = this.transformModpackForBackend(modpackForLaunch);
       const transformedSettings = await this.transformUserSettingsForBackend(this.userSettings);
 
-      console.log('🚀 Launching modpack with payload:', JSON.stringify(transformedModpack, null, 2));
 
       await safeInvoke('launch_modpack_action', {
         modpack: transformedModpack,
@@ -1141,7 +1110,6 @@ class LauncherService {
     }
 
     try {
-      console.log(`🔧 Starting Minecraft repair for modpack: ${modpackId}`);
 
       if (_onProgress) {
         _onProgress({
@@ -1162,7 +1130,6 @@ class LauncherService {
         settings: transformedSettings
       });
 
-      console.log(`✅ Minecraft repair completed for modpack: ${modpackId}`);
       return []; // No failed mods since we don't touch mods
 
     } catch (error) {
@@ -1202,7 +1169,6 @@ class LauncherService {
    */
   async reinstallModpack(modpackId: string, _onProgress?: (_progress: ProgressInfo) => void): Promise<any[]> {
     try {
-      console.log(`🔄 Starting full reinstall for modpack: ${modpackId}`);
 
       if (_onProgress) {
         _onProgress({
@@ -1220,7 +1186,6 @@ class LauncherService {
       // Will remove ALL files not in the modpack manifest
       const failedMods = await this.installModpackWithFailedTracking(modpackId, _onProgress, true);
 
-      console.log(`✅ Full reinstall completed for modpack: ${modpackId}`, { failedMods: failedMods.length });
       return failedMods;
 
     } catch (error) {
@@ -1376,9 +1341,7 @@ class LauncherService {
 
   async removeModpack(modpackId: string): Promise<void> {
     try {
-      console.log('🔧 LauncherService: Removing modpack', modpackId);
       await safeInvoke('remove_modpack', { modpackId });
-      console.log('✅ LauncherService: Modpack removed successfully');
     } catch (error) {
       console.error('❌ LauncherService: Error removing modpack:', error);
       if (!isTauriContext()) {
@@ -1391,9 +1354,7 @@ class LauncherService {
 
   async openInstanceFolder(modpackId: string): Promise<void> {
     try {
-      console.log('📂 LauncherService: Opening instance folder for', modpackId);
       await safeInvoke('open_instance_folder', { modpackId });
-      console.log('✅ LauncherService: Instance folder opened successfully');
     } catch (error) {
       console.error('❌ LauncherService: Error opening instance folder:', error);
       if (!isTauriContext()) {
@@ -1513,7 +1474,6 @@ class LauncherService {
       };
     }
 
-    console.log('🔐 Rate limit check - clientToken:', clientToken ? `${clientToken.substring(0, 10)}...` : 'NULL/UNDEFINED');
 
     const { data, error } = await supabase.rpc('track_download_with_limit', {
       p_modpack_id: modpackId,
@@ -1535,7 +1495,6 @@ class LauncherService {
       message: data.message
     };
 
-    console.log('Rate limit check:', result.message);
     return result;
   }
 
@@ -1563,8 +1522,6 @@ class LauncherService {
 
       if (error) {
         console.error('Error updating playtime:', error);
-      } else {
-        console.log(`✅ Playtime updated for modpack: ${modpackId} (${hours}h)`);
       }
     } catch (error) {
       console.error('Error updating playtime:', error);
@@ -2032,12 +1989,9 @@ class LauncherService {
 
         if (error) {
           console.error('Error adding playtime to database:', error);
-        } else {
-          console.log(`Playtime added to database: ${hoursPlayed.toFixed(2)}h (${userId ? 'authenticated' : 'anonymous'})`);
         }
       }
 
-      console.log(`Playtime tracked: ${hoursPlayed.toFixed(2)}h for ${modpackId}`);
     } catch (error) {
       console.error('Error adding playtime:', error);
     }

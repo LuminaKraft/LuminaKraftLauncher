@@ -59,7 +59,6 @@ export class ModrinthService {
      * Get project info by slug or ID
      */
     async getProject(idOrSlug: string): Promise<ModrinthProject | null> {
-        console.log(`[ModrinthService] Fetching project: ${idOrSlug}`);
         return this.fetchApi<ModrinthProject>(`/project/${idOrSlug}`);
     }
 
@@ -67,7 +66,6 @@ export class ModrinthService {
      * Get version info by hash (sha1 or sha512)
      */
     async getVersionByHash(hash: string, algorithm: 'sha1' | 'sha512' = 'sha1'): Promise<ModrinthVersion | null> {
-        console.log(`[ModrinthService] Fetching version by hash: ${hash.substring(0, 16)}...`);
         return this.fetchApi<ModrinthVersion>(`/version_file/${hash}?algorithm=${algorithm}`);
     }
 
@@ -75,7 +73,6 @@ export class ModrinthService {
      * Batch get versions by hashes
      */
     async getVersionsByHashes(hashes: string[], algorithm: 'sha1' | 'sha512' = 'sha1'): Promise<Record<string, ModrinthVersion>> {
-        console.log(`[ModrinthService] Fetching ${hashes.length} versions by hashes`);
 
         const response = await this.fetchApi<Record<string, ModrinthVersion>>('/version_files', {
             method: 'POST',
@@ -95,7 +92,6 @@ export class ModrinthService {
      * Get a specific version by ID
      */
     async getVersion(versionId: string): Promise<ModrinthVersion | null> {
-        console.log(`[ModrinthService] Fetching version: ${versionId}`);
         return this.fetchApi<ModrinthVersion>(`/version/${versionId}`);
     }
 
@@ -103,7 +99,6 @@ export class ModrinthService {
      * Get all versions for a project
      */
     async getProjectVersions(projectId: string): Promise<ModrinthVersion[]> {
-        console.log(`[ModrinthService] Fetching versions for project: ${projectId}`);
         const response = await this.fetchApi<ModrinthVersion[]>(`/project/${projectId}/version`);
         return response || [];
     }
@@ -117,7 +112,6 @@ export class ModrinthService {
         offset?: number;
         limit?: number;
     }): Promise<ModrinthSearchResult | null> {
-        console.log(`[ModrinthService] Searching: ${query}`);
 
         const params = new URLSearchParams();
         params.set('query', query);
@@ -144,7 +138,6 @@ export class ModrinthService {
     async getProjects(ids: string[]): Promise<ModrinthProject[]> {
         if (ids.length === 0) return [];
 
-        console.log(`[ModrinthService] Fetching ${ids.length} projects`);
         const response = await this.fetchApi<ModrinthProject[]>(`/projects?ids=${JSON.stringify(ids)}`);
         return response || [];
     }
@@ -155,7 +148,6 @@ export class ModrinthService {
     async getVersions(ids: string[]): Promise<ModrinthVersion[]> {
         if (ids.length === 0) return [];
 
-        console.log(`[ModrinthService] Fetching ${ids.length} versions`);
         const response = await this.fetchApi<ModrinthVersion[]>(`/versions?ids=${JSON.stringify(ids)}`);
         return response || [];
     }
@@ -165,10 +157,8 @@ export class ModrinthService {
      */
     async testConnection(): Promise<boolean> {
         try {
-            console.log('[ModrinthService] Testing connection...');
             // Try to fetch a known project (Sodium)
             const testProject = await this.getProject('sodium');
-            console.log('[ModrinthService] Connection test successful:', !!testProject);
             return !!testProject;
         } catch (error) {
             console.error('[ModrinthService] Connection test failed:', error);

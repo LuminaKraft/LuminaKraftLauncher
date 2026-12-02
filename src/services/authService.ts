@@ -116,7 +116,6 @@ class AuthService {
    */
   public clearPermissionCache(): void {
     this.cache.clear();
-    console.log('🗑️ Auth permission cache cleared');
   }
 
   /**
@@ -128,11 +127,9 @@ class AuthService {
       const { data: { session } } = await supabase.auth.getSession();
 
       if (session) {
-        console.log('Active Supabase session:', session.user.is_anonymous ? 'anonymous' : 'authenticated');
         return true;
       }
 
-      console.log('No active Supabase session');
       return false;
     } catch (error) {
       console.error('Error checking session:', error);
@@ -168,7 +165,6 @@ class AuthService {
       // Clear cached permission data
       this.clearPermissionCache();
 
-      console.log('✅ Signed out from LuminaKraft Account');
     } catch (error) {
       console.error('Error signing out from Supabase:', error);
       throw error;
@@ -229,7 +225,6 @@ class AuthService {
       const isValid = await this.validateMicrosoftToken(account.exp);
 
       if (!isValid) {
-        console.log('Microsoft token expired, refreshing...');
         return await this.refreshMicrosoftToken(account.refreshToken);
       }
 
@@ -336,11 +331,9 @@ class AuthService {
    */
   async signUpLuminaKraftAccount(): Promise<boolean> {
     try {
-      console.log('Starting LuminaKraft Account sign up flow...');
 
       // 1. Start HTTP server and get port
       const port = await invoke<number>('start_oauth_server');
-      console.log(`OAuth server started on port ${port}`);
 
       // 2. Set up event listener for oauth callback
       const unlisten = await this.listenOAuthCallback<{
@@ -351,7 +344,6 @@ class AuthService {
       }>(
         'oauth-callback',
         async (event) => {
-          console.log('OAuth callback received (signup) - Raw Payload:', JSON.stringify(event.payload, null, 2));
           try {
             const { access_token, refresh_token, provider_token, provider_refresh_token } = event.payload;
 
@@ -365,14 +357,12 @@ class AuthService {
               refresh_token
             });
 
-            const { data, error } = await Promise.race([setSessionPromise, timeoutPromise]) as any;
+            const { error } = await Promise.race([setSessionPromise, timeoutPromise]) as any;
 
-            console.log('SetSession result (signup):', { error, hasSession: !!data?.session });
 
             if (error) {
               console.error('Failed to set Supabase session:', error);
             } else {
-              console.log('✅ LuminaKraft account created and authenticated');
 
               // Force refresh user
               const { data: { user } } = await supabase.auth.getUser();
@@ -384,14 +374,12 @@ class AuthService {
                 const currentProvider = user.app_metadata.provider;
 
                 if (currentProvider === 'discord' && provider_token) {
-                  console.log('Discord provider detected, auto-syncing data...');
                   try {
                     await this.syncDiscordData(provider_token, provider_refresh_token);
                   } catch (err) {
                     console.error('SyncDiscordData failed:', err);
                   }
                 } else if (discordIdentity) {
-                  console.log('Discord identity found (linked), attempting background sync...');
                   try {
                     await this.syncDiscordData();
                   } catch (err) {
@@ -406,7 +394,6 @@ class AuthService {
               // Focus the launcher window
               try {
                 await invoke('focus_window');
-                console.log('Launcher window focused');
               } catch (focusError) {
                 console.warn('Failed to focus window:', focusError);
               }
@@ -422,7 +409,6 @@ class AuthService {
       // 4. Open browser to sign up page
       const url = `https://luminakraft.com/auth/sign-up?launcher=true&port=${port}`;
       await invoke('open_url', { url });
-      console.log(`Opened browser to ${url}`);
 
       return true;
     } catch (error) {
@@ -441,7 +427,6 @@ class AuthService {
    */
   async syncMicrosoftData(microsoftAccount?: MicrosoftAccount): Promise<void> {
     try {
-      console.log('Attempting to sync LOCAL Minecraft data to LuminaKraft account...');
 
       // 1. Get Microsoft Data (either passed or from local storage)
       let account = microsoftAccount;
@@ -458,23 +443,15 @@ class AuthService {
       // Validate we have a valid Minecraft account structure (xuid is critical)
       // This ensures we are not using partial data or confusing it with Supabase provider data.
       if (!account || !account.xuid || !account.uuid) {
-        console.log('No valid local Minecraft account data found to sync (missing XUID/UUID).');
         return;
       }
 
       // 2. Get Supabase Session
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) {
-        console.log('No active LuminaKraft session. Skipping sync.');
         return;
       }
 
-      console.log('Syncing Minecraft profile data:', {
-        username: account.username,
-        uuid: account.uuid,
-        xuid: account.xuid,
-        userId: session.user.id
-      });
 
       // 3. Update Database
       // We use the Minecraft Profile UUID for minecraft_uuid
@@ -490,7 +467,6 @@ class AuthService {
       if (error) {
         console.error('Failed to sync Microsoft data to DB:', error);
       } else {
-        console.log('✅ Minecraft profile data synced to LuminaKraft account successfully');
         this.emitProfileUpdate();
       }
 
@@ -505,7 +481,6 @@ class AuthService {
    */
   async authenticateMicrosoftMinecraft(): Promise<MicrosoftAccount> {
     const account = await this.authenticateWithMicrosoftModal();
-    console.log('Microsoft account authenticated for Minecraft (local only)');
     // Data is stored in UserSettings by the caller, not in Supabase
     return account;
   }
@@ -542,7 +517,6 @@ class AuthService {
    */
   async linkDiscordAccount(): Promise<boolean> {
     try {
-      console.log('Linking/Signing in with Discord account...');
 
       // Check if user is already logged in
       const { data: { session } } = await supabase.auth.getSession();
@@ -553,7 +527,6 @@ class AuthService {
 
       // 1. Start HTTP server and get port
       const port = await invoke<number>('start_oauth_server');
-      console.log(`OAuth server started on port ${port}`);
 
       // Construct redirect URL with port
       const redirectUrl = `https://luminakraft.com/auth-callback?launcher=true&port=${port}`;
@@ -613,7 +586,6 @@ class AuthService {
       // 3. Initiate OAuth flow
       if (session) {
         // User logged in → Link identity
-        console.log('User logged in, linking Discord identity...');
         const result = await supabase.auth.linkIdentity({
           provider: 'discord',
           options: {
@@ -626,7 +598,6 @@ class AuthService {
         error = result.error;
       } else {
         // Fallback: No session → Sign in with OAuth
-        console.log('No active session, signing in with Discord...');
         const result = await supabase.auth.signInWithOAuth({
           provider: 'discord',
           options: {
@@ -647,7 +618,6 @@ class AuthService {
       // 4. Open OAuth URL in external browser
       await invoke('open_url', { url: data.url });
 
-      console.log(`Discord OAuth opened. Redirecting to: ${redirectUrl}`);
       return true;
     } catch (error) {
       console.error('Error linking Discord account:', error);
@@ -664,7 +634,6 @@ class AuthService {
   async syncDiscordData(providerToken?: string, providerRefreshToken?: string): Promise<boolean> {
     // Prevent concurrent syncs (race condition protection)
     if (this.isSyncingDiscord) {
-      console.log('Discord sync already in progress, skipping duplicate call');
       return false;
     }
 
@@ -686,20 +655,11 @@ class AuthService {
         return false;
       }
 
-      console.log('User data retrieved:', {
-        userId: user.id,
-        provider: user.app_metadata?.provider,
-        hasUserMetadata: !!user.user_metadata,
-        hasProviderMetadata: !!user.user_metadata?.provider_id,
-        hasProviderToken: !!providerToken,
-        hasProviderRefreshToken: !!providerRefreshToken
-      });
 
       // Fetch Discord user data from API using provider_token
       let discordUser: any = null;
 
       if (providerToken) {
-        console.log('Fetching Discord user data from API...');
         try {
           const response = await fetch('https://discord.com/api/users/@me', {
             headers: {
@@ -711,12 +671,6 @@ class AuthService {
             console.error('Failed to fetch Discord user data:', response.status);
           } else {
             discordUser = await response.json();
-            console.log('Discord user data fetched from API:', {
-              id: discordUser.id,
-              username: discordUser.username,
-              global_name: discordUser.global_name,
-              avatar: discordUser.avatar
-            });
           }
         } catch (error) {
           console.error('Error fetching Discord user data:', error);
@@ -728,7 +682,6 @@ class AuthService {
         // CRITICAL: Only use metadata if the current provider IS Discord.
         // Otherwise we risk using Microsoft metadata for Discord fields if logged in via Microsoft.
         if (user.app_metadata.provider === 'discord') {
-          console.log('Falling back to user metadata...');
           discordUser = {
             id: user.user_metadata?.provider_id,
             username: user.user_metadata?.username || user.user_metadata?.custom_claims?.username,
@@ -736,20 +689,10 @@ class AuthService {
             avatar_url: user.user_metadata?.avatar_url,
             avatar: user.user_metadata?.avatar
           };
-        } else {
-          console.log('Current provider is not Discord, and no API token provided. Skipping Discord profile update.');
         }
       }
 
-      if (!discordUser?.id) {
-        console.log('No Discord user data available to sync profile.');
-      } else {
-        console.log('Syncing Discord data from session...');
-        console.log('Discord user data:', {
-          provider_id: discordUser.id,
-          username: discordUser.username,
-          global_name: discordUser.global_name
-        });
+      if (discordUser?.id) {
 
         // Update users table with Discord data
         // Note: username is the actual Discord username, global_name is the display name
@@ -819,7 +762,6 @@ class AuthService {
           return false;
         }
 
-        console.log('Discord data updated in database');
       }
 
       // Capture anonymous username from localStorage if applicable
@@ -843,7 +785,6 @@ class AuthService {
         const savedUsername = this.getAnonymousUsernameFromLocalStorage();
 
         if (savedUsername && savedUsername !== 'Player') {
-          console.log('📝 Capturing anonymous username from localStorage:', savedUsername);
 
           const now = new Date().toISOString();
           const captureData = {
@@ -859,27 +800,20 @@ class AuthService {
 
           if (captureError) {
             console.error('Failed to capture anonymous username:', captureError);
-          } else {
-            console.log('✅ Anonymous username captured and history initialized');
           }
-        } else {
-          console.log('ℹ️ No anonymous username to capture (using default "Player")');
         }
       }
 
       // Save provider refresh token in localStorage for future syncs
       if (providerRefreshToken) {
         localStorage.setItem('discord_provider_refresh_token', providerRefreshToken);
-        console.log('Discord provider refresh token saved to localStorage');
       }
 
-      console.log('Now syncing Discord roles...');
 
       // Trigger role sync with provider token if available
       const rolesSuccess = await this.syncDiscordRoles(providerToken, providerRefreshToken);
 
       if (rolesSuccess) {
-        console.log('Discord data and roles synced successfully');
         // Note: syncDiscordRoles() already emits profile-updated event after successful sync
       } else {
         console.warn('Discord data synced but role sync failed');
@@ -904,14 +838,12 @@ class AuthService {
   async syncDiscordRoles(providerToken?: string, providerRefreshToken?: string): Promise<boolean> {
     // Prevent concurrent role syncs (race condition protection)
     if (this.isSyncingRoles) {
-      console.log('Discord role sync already in progress, skipping duplicate call');
       return false;
     }
 
     this.isSyncingRoles = true;
 
     try {
-      console.log('Syncing Discord roles...');
 
       const { data: { session } } = await supabase.auth.getSession();
 
@@ -928,28 +860,13 @@ class AuthService {
       // Get refresh token from parameter or localStorage
       const refreshToken = providerRefreshToken || localStorage.getItem('discord_provider_refresh_token');
 
-      console.log('Token Check:', {
-        hasParamToken: !!providerToken,
-        hasSessionToken: !!session.provider_token,
-        tokenPreview: discordAccessToken ? discordAccessToken.substring(0, 5) + '...' : 'none',
-        hasRefreshToken: !!refreshToken
-      });
-
-      if (!discordAccessToken) {
-        console.log('No access token available, will use refresh token in Edge Function');
-      }
 
       // If we don't have access token but have refresh token, Edge Function will handle it
       if (!discordAccessToken && !refreshToken) {
         console.error('No Discord access token or refresh token available');
-        console.log('Please re-link your Discord account');
         return false;
       }
 
-      console.log('=== Calling sync-discord-roles Edge Function ===');
-      console.log('  User ID:', session.user.id);
-      console.log('  Has Discord access token:', !!discordAccessToken);
-      console.log('  Has Discord refresh token:', !!refreshToken);
 
       // Call Edge Function with access token OR refresh token
       const { data, error } = await supabase.functions.invoke('sync-discord-roles', {
@@ -966,12 +883,10 @@ class AuthService {
         return false;
       }
 
-      console.log('Discord roles synced successfully:', data);
 
       // Update refresh token if a new one was returned (token rotation)
       if (data.newRefreshToken) {
         localStorage.setItem('discord_provider_refresh_token', data.newRefreshToken);
-        console.log('✅ New Discord refresh token saved for next sync');
       }
 
       // Wait a bit to ensure the edge function has finished writing to the database
@@ -980,7 +895,6 @@ class AuthService {
       if (data.success) {
         await new Promise(resolve => setTimeout(resolve, 500));
         this.emitProfileUpdate();
-        console.log('✅ Profile update event emitted (display_name updated by edge function)');
       }
 
       return data.success;
@@ -1117,36 +1031,28 @@ class AuthService {
 
       if (!user) return false;
 
-      console.log('Unlinking Discord account...');
 
       // Remove refresh token from localStorage
       localStorage.removeItem('discord_provider_refresh_token');
-      console.log('Removed Discord refresh token from localStorage');
 
       // Unlink Discord identity from Supabase Auth
       // Note: This may fail if manual linking is disabled in Supabase project settings
       // but we continue anyway to clean up the database
       try {
         const { data: identities } = await supabase.auth.getUserIdentities();
-        console.log('User identities:', identities);
 
         const discordIdentity = identities?.identities?.find(
           (identity) => identity.provider === 'discord'
         );
 
         if (discordIdentity) {
-          console.log('Attempting to unlink Discord identity:', discordIdentity.id);
           const { error: unlinkError } = await supabase.auth.unlinkIdentity(discordIdentity);
 
           if (unlinkError) {
             // Manual linking may be disabled in Supabase - this is not critical
             // The Discord data will still be cleaned from the database
             console.warn('Could not unlink Discord OAuth identity (manual linking may be disabled):', unlinkError.message);
-          } else {
-            console.log('Discord identity unlinked from Supabase Auth');
           }
-        } else {
-          console.log('No Discord identity found in Supabase Auth');
         }
       } catch (identityError) {
         console.warn('Error unlinking Discord identity (continuing with database cleanup):', identityError);
@@ -1183,7 +1089,6 @@ class AuthService {
         display_name: calculated_display_name
       };
 
-      console.log('Clearing Discord data from database and recalculating display_name...');
       const { error } = await updateUser(user.id, unlinkData);
 
       if (error) {
@@ -1191,7 +1096,6 @@ class AuthService {
         return false;
       }
 
-      console.log('Discord account unlinked successfully');
       return true;
     } catch (error) {
       console.error('Error unlinking Discord account:', error);
@@ -1204,7 +1108,6 @@ class AuthService {
    */
   async linkProvider(provider: 'github' | 'google' | 'azure'): Promise<boolean> {
     try {
-      console.log(`Linking ${provider} account...`);
 
       // Check if user is already logged in
       const { data: { session } } = await supabase.auth.getSession();
@@ -1216,7 +1119,6 @@ class AuthService {
 
       // 1. Start HTTP server and get port
       const port = await invoke<number>('start_oauth_server');
-      console.log(`OAuth server started on port ${port}`);
 
       // Construct redirect URL with port
       const redirectUrl = `https://luminakraft.com/auth-callback?launcher=true&port=${port}`;
@@ -1258,7 +1160,6 @@ class AuthService {
       );
 
       // 3. Link identity
-      console.log(`User logged in, linking ${provider} identity...`);
       const { data, error } = await supabase.auth.linkIdentity({
         provider: provider,
         options: {
@@ -1275,7 +1176,6 @@ class AuthService {
       // 4. Open OAuth URL in external browser
       await invoke('open_url', { url: data.url });
 
-      console.log(`${provider} OAuth opened. Redirecting to: ${redirectUrl}`);
       return true;
     } catch (error) {
       console.error(`Error linking ${provider} account:`, error);
@@ -1297,22 +1197,18 @@ class AuthService {
 
       if (!user) return false;
 
-      console.log(`Unlinking ${provider} account...`);
 
       // Get user identities
       const { data: identities } = await supabase.auth.getUserIdentities();
-      console.log('User identities:', identities);
 
       const identity = identities?.identities?.find(
         (id) => id.provider === provider
       );
 
       if (!identity) {
-        console.log(`No ${provider} identity found`);
         return false;
       }
 
-      console.log(`Attempting to unlink ${provider} identity:`, identity.id);
       const { error: unlinkError } = await supabase.auth.unlinkIdentity(identity);
 
       if (unlinkError) {
@@ -1320,7 +1216,6 @@ class AuthService {
         return false;
       }
 
-      console.log(`${provider} account unlinked successfully`);
       return true;
     } catch (error) {
       console.error(`Error unlinking ${provider} account:`, error);
@@ -1356,7 +1251,6 @@ class AuthService {
    */
   async deleteAccount(): Promise<boolean> {
     try {
-      console.log('Initiating account deletion...');
       const { data: { session } } = await supabase.auth.getSession();
 
       if (!session) {
@@ -1401,7 +1295,6 @@ class AuthService {
       }
 
       if (session.user.is_anonymous) {
-        console.log('Anonymous users cannot update username in database');
         return false;
       }
 
@@ -1424,7 +1317,6 @@ class AuthService {
 
       // If username hasn't changed, skip update
       if (currentUser?.minecraft_username === newUsername) {
-        console.log('Username unchanged, skipping update');
         return true;
       }
 
@@ -1478,7 +1370,6 @@ class AuthService {
         }
       }
 
-      console.log('Minecraft username updated with history:', newUsername);
       return true;
     } catch (error) {
       console.error('Error updating Minecraft username:', error);

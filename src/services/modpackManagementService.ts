@@ -80,7 +80,6 @@ export class ModpackManagementService {
    */
   public clearCache(): void {
     this.cache.clear();
-    console.log('🗑️ Modpack management cache cleared');
   }
 
   /**
@@ -244,7 +243,6 @@ export class ModpackManagementService {
     error?: string
   }> {
     try {
-      console.log('Parsing manifest from ZIP:', zipFile.name);
 
       // Load ZIP file
       const zip = new JSZip();
@@ -307,7 +305,6 @@ export class ModpackManagementService {
         files: manifest.files
       };
 
-      console.log('✅ CurseForge manifest parsed successfully:', parsedData);
       return { success: true, data: parsedData, source: 'curseforge' };
     } catch (error) {
       console.error('❌ Error parsing CurseForge manifest:', error);
@@ -372,7 +369,6 @@ export class ModpackManagementService {
         files: [] // Modrinth uses a different file format, not needed for validation
       };
 
-      console.log('✅ Modrinth manifest parsed successfully:', parsedData);
       return { success: true, data: parsedData, source: 'modrinth' };
     } catch (error) {
       console.error('❌ Error parsing Modrinth manifest:', error);
@@ -523,12 +519,9 @@ export class ModpackManagementService {
     onProgress?: (_progress: number) => void
   ): Promise<{ success: boolean; fileUrl?: string; filePath?: string; sha256?: string; error?: string }> {
     try {
-      console.log('📤 Starting file upload:', file.name, file.size, 'bytes');
 
       // Calculate SHA256 hash for integrity verification
-      console.log('🔐 Calculating SHA256 hash...');
       const sha256 = await this.calculateSHA256(file);
-      console.log('✅ SHA256:', sha256);
 
       // Create FormData with file and modpackId
       const formData = new FormData();
@@ -544,13 +537,10 @@ export class ModpackManagementService {
           if (e.lengthComputable && onProgress) {
             const percentComplete = (e.loaded / e.total) * 100;
             onProgress(percentComplete);
-            console.log(`📊 Upload progress: ${percentComplete.toFixed(1)}%`);
           }
         });
 
         xhr.addEventListener('load', async () => {
-          console.log('Upload response status:', xhr.status);
-          console.log('Upload response:', xhr.responseText);
 
           if (xhr.status === 200) {
             try {
@@ -588,7 +578,6 @@ export class ModpackManagementService {
         // Get Supabase session for authorization
         supabase.auth.getSession().then(({ data: { session } }) => {
           const functionUrl = `${supabaseUrl}/functions/v1/upload-modpack-file`;
-          console.log('📡 Uploading to:', functionUrl);
 
           xhr.open('POST', functionUrl);
           xhr.setRequestHeader('Authorization', `Bearer ${session?.access_token}`);
@@ -717,7 +706,6 @@ export class ModpackManagementService {
         return { success: false, error: permissionCheck.error || 'Insufficient permissions' };
       }
 
-      console.log(`📤 Uploading ${imageType}:`, file.name, file.size, 'bytes');
 
       // Create FormData with file and modpackId
       const formData = new FormData();
@@ -835,7 +823,6 @@ export class ModpackManagementService {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
 
-        console.log(`📤 Uploading screenshot ${i + 1}/${files.length}:`, file.name);
 
         // Create FormData
         const formData = new FormData();
@@ -1057,7 +1044,6 @@ export class ModpackManagementService {
    */
   async deleteModpackVersion(versionId: string, modpackId: string): Promise<{ success: boolean; error?: string }> {
     try {
-      console.log('🗑️ Deleting version:', versionId);
 
       // 0. Verify permissions first
       const permissionCheck = await this.verifyModpackOwnership(modpackId);
@@ -1098,8 +1084,6 @@ export class ModpackManagementService {
 
           if (!response.ok) {
             console.warn('⚠️ Failed to delete file from R2 (continuing anyway)');
-          } else {
-            console.log('✅ File deleted from R2');
           }
         } catch (r2Error) {
           console.warn('⚠️ Error deleting file from R2 (continuing anyway):', r2Error);
@@ -1117,7 +1101,6 @@ export class ModpackManagementService {
         return { success: false, error: deleteError.message };
       }
 
-      console.log('✅ Version deleted successfully');
       return { success: true };
     } catch (error) {
       console.error('Error deleting version:', error);
@@ -1130,7 +1113,6 @@ export class ModpackManagementService {
    */
   async deleteModpack(modpackId: string): Promise<{ success: boolean; error?: string }> {
     try {
-      console.log('🗑️ Deleting modpack:', modpackId);
 
       // Get authenticated user from Supabase
       const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
@@ -1139,7 +1121,6 @@ export class ModpackManagementService {
         return { success: false, error: 'User not authenticated' };
       }
 
-      console.log('📊 Fetching modpack details...');
 
       // Get modpack details to verify ownership and get file paths
       // Note: file_url is in modpack_versions, not modpacks table
@@ -1170,8 +1151,6 @@ export class ModpackManagementService {
         return { success: false, error: 'Modpack not found' };
       }
 
-      console.log('✅ Modpack found:', modpack.id);
-      console.log('📊 Fetching user data...');
 
       // Get user ID from users table
       const { data: userData, error: userError } = await supabase
@@ -1190,7 +1169,6 @@ export class ModpackManagementService {
         return { success: false, error: 'User profile not found' };
       }
 
-      console.log('✅ User data found:', userData.id, 'Role:', userData.role, 'Partner:', userData.partner_id);
 
       // partner_id is now sourced from modpacks.partner_id directly (set when modpack was created).
       // Avoids cross-user read of users.partner_id which RLS no longer permits.
@@ -1212,7 +1190,6 @@ export class ModpackManagementService {
         return { success: false, error: 'Insufficient permissions to delete this modpack' };
       }
 
-      console.log('✅ Permissions verified, fetching images...');
 
       // Get all screenshot paths
       const { data: images, error: imagesError } = await supabase
@@ -1224,7 +1201,6 @@ export class ModpackManagementService {
         console.warn('⚠️ Error fetching images (continuing anyway):', imagesError);
       }
 
-      console.log('📸 Images found:', images?.length || 0);
 
       // Collect all file paths to delete
       const filePaths: string[] = [];
@@ -1262,8 +1238,6 @@ export class ModpackManagementService {
         });
       }
 
-      console.log('📁 Files to delete:', filePaths);
-      console.log('📦 Modpack data:', { modpackId, versions_count: modpack.modpack_versions?.length || 0, logo_url: modpack.logo_url, banner_url: modpack.banner_url });
 
       // Delete files from R2 using Edge Function (only if there are files to delete)
       if (filePaths.length > 0) {
@@ -1276,8 +1250,6 @@ export class ModpackManagementService {
             filePaths
           };
 
-          console.log('🌐 Calling Edge Function:', functionUrl);
-          console.log('📤 Request body:', JSON.stringify(requestBody, null, 2));
 
           const response = await fetch(functionUrl, {
             method: 'POST',
@@ -1288,22 +1260,16 @@ export class ModpackManagementService {
             body: JSON.stringify(requestBody)
           });
 
-          console.log('📥 Response status:', response.status);
 
           if (!response.ok) {
             const errorText = await response.text();
             console.error('❌ Failed to delete files from R2:', response.status, errorText);
             // Continue with database deletion even if R2 deletion fails
-          } else {
-            const responseData = await response.json();
-            console.log('✅ Files deleted from R2:', responseData);
           }
         } catch (error) {
           console.error('❌ Error calling delete-modpack-files function:', error);
           // Continue with database deletion even if R2 deletion fails
         }
-      } else {
-        console.log('ℹ️ No files to delete from R2');
       }
 
       // Delete modpack from database (cascade will delete related records)
@@ -1317,7 +1283,6 @@ export class ModpackManagementService {
         return { success: false, error: deleteError.message };
       }
 
-      console.log('✅ Modpack deleted successfully');
       return { success: true };
     } catch (error) {
       console.error('Error deleting modpack:', error);

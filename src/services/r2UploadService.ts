@@ -50,7 +50,6 @@ export class R2UploadService {
     sortOrder?: number
   ): Promise<{ fileUrl: string; fileSize: number; fileSha256?: string }> {
     try {
-      console.log(`📤 Uploading ${fileType}:`, file.name, `(${(file.size / 1024 / 1024).toFixed(2)}MB)`);
 
       // Get auth session
       const { data: { session } } = await supabase.auth.getSession();
@@ -59,7 +58,6 @@ export class R2UploadService {
       }
 
       // Step 1: Get presigned URL from backend
-      console.log('🔗 Getting presigned URL from backend...');
       const presignedUrlResponse = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/get-r2-presigned-url`, {
         method: 'POST',
         headers: {
@@ -79,10 +77,8 @@ export class R2UploadService {
       }
 
       const { url, signedHeaders, publicUrl, fileKey } = await presignedUrlResponse.json();
-      console.log('✅ Signed request obtained');
 
       // Step 2: Upload file directly to R2 using signed headers
-      console.log('📤 Uploading file to R2...');
 
       // Report progress start
       if (onProgress) {
@@ -94,9 +90,7 @@ export class R2UploadService {
       // Calculate SHA256 for modpack files (useful for integrity verification)
       let fileSha256: string | undefined;
       if (fileType === 'modpack') {
-        console.log('🔐 Calculating SHA256...');
         fileSha256 = await this.calculateSha256(file);
-        console.log(`✅ SHA256: ${fileSha256}`);
       }
 
       const uploadResponse = await fetch(url, {
@@ -112,7 +106,6 @@ export class R2UploadService {
         throw new Error(`R2 upload failed: ${uploadResponse.statusText}`);
       }
 
-      console.log('✅ File uploaded to R2');
 
       // Report progress completion
       if (onProgress) {
@@ -120,7 +113,6 @@ export class R2UploadService {
       }
 
       // Step 3: Register upload in database
-      console.log('💾 Registering upload in database...');
       const registerBody: any = {
         modpackId,
         fileType,
@@ -136,9 +128,7 @@ export class R2UploadService {
       }
 
       // Step 4: Register upload in database with retry logic
-      console.log('💾 Registering upload in database...');
       const registerUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/register-modpack-upload`;
-      console.log('📍 Backend URL:', registerUrl);
 
       let registerResponse: Response | null = null;
       const maxRetries = 2;
@@ -146,7 +136,6 @@ export class R2UploadService {
       for (let retryCount = 0; retryCount <= maxRetries; retryCount++) {
         try {
           if (retryCount > 0) {
-            console.log(`🔄 Retry attempt ${retryCount}/${maxRetries}`);
             // Wait before retrying
             await new Promise(resolve => setTimeout(resolve, 1000 * retryCount));
           }
@@ -197,8 +186,6 @@ export class R2UploadService {
         throw new Error(errorMessage);
       }
 
-      console.log('✅ Upload registered in database');
-      console.log('✅ File uploaded to R2:', publicUrl);
 
       return {
         fileUrl: publicUrl,
