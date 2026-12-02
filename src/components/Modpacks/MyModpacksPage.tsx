@@ -52,6 +52,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   const launcherService = LauncherService.getInstance();
   const { installModpackFromZip, modpackStates, refreshData } = useLauncher();
   const lastProcessedStateRef = useRef<string>('');
+  const lastStatusesRef = useRef<Record<string, string>>({});
   const launcherDataDirRef = useRef<string | null>(null);
 
   // State management
@@ -180,11 +181,21 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
         setImportingModpackId(null);
       }
 
+      // A finished delete leaves the list of installs untouched, so it is detected on its own
+      const previousStatuses = lastStatusesRef.current;
+      lastStatusesRef.current = Object.fromEntries(
+        Object.entries(modpackStates).map(([id, state]) => [id, state.status])
+      );
+      const justRemoved = Object.entries(modpackStates).some(
+        ([id, state]) => previousStatuses[id] === 'removing' && state.status === 'not_installed'
+      );
+
       // Create a hash of current installing state to detect when installations complete
       const currentInstallingHash = JSON.stringify(installingIds.sort());
 
       // Only process if state has actually changed
       if (lastProcessedStateRef.current === currentInstallingHash) {
+        if (justRemoved) loadInstancesAndMetadata();
         return;
       }
 
