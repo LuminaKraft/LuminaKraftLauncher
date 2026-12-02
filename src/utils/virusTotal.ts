@@ -27,7 +27,9 @@ export const fromResult = (r: VtResult): ScanOutcome => ({
 });
 
 export async function sha256Hex(file: Blob): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  // As a view, not the bare buffer: Node 20 (CI) rejects an ArrayBuffer created in another
+  // realm, which is what jsdom hands out
+  const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(await file.arrayBuffer()));
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
