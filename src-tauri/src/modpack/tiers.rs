@@ -163,12 +163,13 @@ impl TierDescriptor {
     }
 }
 
-/// Switch everything the descriptor can switch off back on. Used when a new version of the
-/// modpack drops its tiers, so no mod stays parked as `.disabled` with nothing to manage it.
-pub fn enable_all(instance_dir: &Path, descriptor: &TierDescriptor) -> Result<()> {
-    let all: BTreeSet<&String> = descriptor.tiers.values().flat_map(|s| s.disable.iter()).collect();
-    for rel in all {
-        let live = instance_dir.join(rel);
+/// Switch back on the mods the launcher itself parked (the `tier_parked` marker of
+/// instance.json). Used when a new version of the modpack drops its tiers, so no mod stays
+/// parked as `.disabled` with nothing to manage it. A `.disabled` the player made by hand is
+/// not in the marker and is never touched.
+pub fn enable_marked(instance_dir: &Path, marked: &[String]) -> Result<()> {
+    for rel in marked.iter().filter_map(|p| sanitize_path(p)) {
+        let live = instance_dir.join(&rel);
         let parked = disabled_name(&live);
         if parked.is_file() {
             if live.is_file() {
@@ -187,9 +188,45 @@ fn disabled_name(live: &Path) -> PathBuf {
     live.with_file_name(name)
 }
 
+/// Delete the `.disabled` files the launcher parked (they are in `marked`) whose mod no tier
+/// manages any more, e.g. the new pack version removed it. Returns the marker entries that
+/// are still managed. Best effort: a failed delete is logged and never fails an install.
+/// A `.disabled` that is not in `marked` is never looked at.
+pub fn remove_orphans(instance_dir: &Path, descriptor: &TierDescriptor, marked: &[String]) -> Vec<String> {
+    let managed: BTreeSet<&String> = descriptor.tiers.values().flat_map(|s| s.disable.iter()).collect();
+    let mut kept = Vec::new();
+    for rel in marked.iter().filter_map(|p| sanitize_path(p)) {
+        if managed.contains(&rel) {
+            kept.push(rel);
+            continue;
+        }
+        let parked = disabled_name(&instance_dir.join(&rel));
+        if parked.is_file() {
+            if let Err(e) = std::fs::remove_file(&parked) {
+                eprintln!("⚠️ Could not remove orphaned {}: {}", parked.display(), e);
+            }
+        }
+    }
+    kept
+}
+
+/// The `tier_parked` marker after applying `tier`: what was already marked plus what was
+/// parked now, minus anything this tier leaves on (it was switched back on).
+pub fn next_marker(descriptor: &TierDescriptor, tier: &str, kept: &[String], parked_now: &[String]) -> Vec<String> {
+    let off: BTreeSet<String> = descriptor.paths_off(tier).into_iter().collect();
+    kept.iter()
+        .chain(parked_now)
+        .filter(|p| off.contains(*p))
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 /// Make the instance match `tier`: switch off what it disables, switch back on what any
 /// other tier disabled. Idempotent. If a rename fails, the ones already done are undone.
-pub fn apply_tier(instance_dir: &Path, descriptor: &TierDescriptor, tier: &str) -> Result<()> {
+/// Returns the paths (relative, live name) the launcher parked in this call.
+pub fn apply_tier(instance_dir: &Path, descriptor: &TierDescriptor, tier: &str) -> Result<Vec<String>> {
     if !descriptor.has_tier(tier) {
         return Err(anyhow!("Unknown tier '{}'", tier));
     }
@@ -197,6 +234,7 @@ pub fn apply_tier(instance_dir: &Path, descriptor: &TierDescriptor, tier: &str) 
     let on = descriptor.paths_on(tier);
 
     let mut done: Vec<(PathBuf, PathBuf)> = Vec::new(); // (from, to)
+    let mut parked_now: Vec<String> = Vec::new();
     let result = (|| -> Result<()> {
         for rel in descriptor.paths_off(tier) {
             let live = instance_dir.join(&rel);
@@ -206,6 +244,7 @@ pub fn apply_tier(instance_dir: &Path, descriptor: &TierDescriptor, tier: &str) 
                 // so a failure never leaves us without either file
                 std::fs::rename(&live, &parked)?;
                 done.push((live, parked));
+                parked_now.push(rel);
             }
         }
         for rel in on.iter().filter(|p| !off.contains(*p)) {
@@ -229,7 +268,7 @@ pub fn apply_tier(instance_dir: &Path, descriptor: &TierDescriptor, tier: &str) 
         }
         return Err(e);
     }
-    Ok(())
+    Ok(parked_now)
 }
 
 #[cfg(test)]
@@ -357,14 +396,59 @@ mod tests {
     }
 
     #[test]
-    fn enable_all_brings_every_parked_mod_back() {
-        let dir = TempDir::new("enable-all");
+    fn enable_marked_brings_back_only_the_marked_mods() {
+        let dir = TempDir::new("enable-marked");
         dir.write("mods/shader.jar.disabled");
         dir.write("mods/map.jar.disabled");
         dir.write("mods/map.jar"); // a fresh copy already exists: the parked one is stale
-        enable_all(&dir.0, &descriptor()).unwrap();
+        dir.write("resourcepacks/hd.zip.disabled"); // the player's own, not marked
+        let marked = ["mods/shader.jar".to_string(), "mods/map.jar".to_string(), "../evil.jar".to_string()];
+        enable_marked(&dir.0, &marked).unwrap();
         assert!(dir.exists("mods/shader.jar") && dir.exists("mods/map.jar"));
         assert!(!dir.exists("mods/shader.jar.disabled") && !dir.exists("mods/map.jar.disabled"));
+        assert!(dir.exists("resourcepacks/hd.zip.disabled"), "unmarked .disabled is left alone");
+    }
+
+    #[test]
+    fn marker_fills_on_low_and_empties_on_high() {
+        let dir = TempDir::new("marker");
+        for f in ["mods/shader.jar", "mods/map.jar", "resourcepacks/hd.zip"] {
+            dir.write(f);
+        }
+        let d = descriptor();
+        let parked = apply_tier(&dir.0, &d, "low").unwrap();
+        let marker = next_marker(&d, "low", &[], &parked);
+        assert_eq!(marker, ["mods/map.jar", "mods/shader.jar", "resourcepacks/hd.zip"]);
+
+        let parked = apply_tier(&dir.0, &d, "high").unwrap();
+        assert!(parked.is_empty());
+        assert!(next_marker(&d, "high", &marker, &parked).is_empty());
+    }
+
+    #[test]
+    fn a_mod_the_new_pack_removed_loses_its_parked_copy_and_marker_entry() {
+        let dir = TempDir::new("orphan");
+        dir.write("mods/gone.jar.disabled"); // parked by us, no tier mentions it any more
+        dir.write("mods/shader.jar.disabled");
+        let marked = ["mods/gone.jar".to_string(), "mods/shader.jar".to_string()];
+        let kept = remove_orphans(&dir.0, &descriptor(), &marked);
+        assert_eq!(kept, ["mods/shader.jar"]);
+        assert!(!dir.exists("mods/gone.jar.disabled"));
+        assert!(dir.exists("mods/shader.jar.disabled"));
+    }
+
+    #[test]
+    fn a_players_own_disabled_file_survives_the_cleanup() {
+        let dir = TempDir::new("player-disabled");
+        dir.write("mods/mine.jar.disabled"); // not in the marker
+        dir.write("mods/gone.jar.disabled"); // in the marker
+        let kept = remove_orphans(&dir.0, &descriptor(), &["mods/gone.jar".to_string()]);
+        assert!(kept.is_empty());
+        assert!(dir.exists("mods/mine.jar.disabled"));
+        assert!(!dir.exists("mods/gone.jar.disabled"));
+        // no marker at all: nothing is deleted
+        remove_orphans(&dir.0, &descriptor(), &[]);
+        assert!(dir.exists("mods/mine.jar.disabled"));
     }
 
     #[test]

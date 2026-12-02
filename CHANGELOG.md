@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The latest version of a modpack is now the highest version number**, not the most recently uploaded row, so re-uploading an older release no longer turns it into "the latest".
 - **Your published modpacks list no longer shows stale data for up to 2 minutes** after creating, editing or deleting a modpack.
 
+- **Updating a modpack with tiers cleans up only the mods the launcher itself switched off**: the launcher now remembers what it parked as `.disabled`, so it removes leftovers of mods the new version dropped, or switches them back on if the pack drops its tiers, and never touches a `.disabled` file you made by hand.
+
 ### ⚡ **Performance**
 - **Instant catalog**: with a saved catalog the launcher shows it right away and refreshes it in the background (also when you come back to the window), instead of waiting for the network.
 - **Hide, show and delete a modpack instantly** from the published list and the editor; if the server refuses, the change is rolled back with a message.

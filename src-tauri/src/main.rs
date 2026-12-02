@@ -217,6 +217,11 @@ pub struct InstanceMetadata {
     /// `luminakraft-tiers.json`; missing = the modpack has no tiers. Not the JVM profile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tier: Option<String>,
+    /// Mods the launcher itself switched off for the tier, as live paths (`mods/x.jar`; the
+    /// parked file is `x.jar.disabled`). Only these `.disabled` files are ever cleaned up or
+    /// switched back on. Missing (older instance.json) = nothing is known, nothing is deleted.
+    #[serde(rename = "tierParked", default, skip_serializing_if = "Option::is_none")]
+    pub tier_parked: Option<Vec<String>>,
 }
 
 #[tauri::command]
@@ -690,8 +695,9 @@ async fn set_instance_tier(modpack_id: String, tier: String) -> Result<(), Strin
     let previous_tier = fallback_tier.clone();
     let desc = descriptor.clone();
     let mut integrity = metadata.integrity.take();
-    let integrity = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<modpack::integrity::IntegrityData>> {
-        modpack::tiers::apply_tier(&dir, &desc, &wanted)?;
+    let previous_marker = metadata.tier_parked.clone().unwrap_or_default();
+    let (integrity, marker) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Option<modpack::integrity::IntegrityData>, Vec<String>)> {
+        let parked_now = modpack::tiers::apply_tier(&dir, &desc, &wanted)?;
         if let Some(data) = integrity.as_mut() {
             if let Err(e) = modpack::integrity::sync_tier_hashes(data, &dir, &desc.paths_off(&wanted), &desc.paths_on(&wanted)) {
                 // Could not re-hash: put the files back so disk and instance.json agree
@@ -699,7 +705,8 @@ async fn set_instance_tier(modpack_id: String, tier: String) -> Result<(), Strin
                 return Err(e);
             }
         }
-        Ok(integrity)
+        let marker = modpack::tiers::next_marker(&desc, &wanted, &previous_marker, &parked_now);
+        Ok((integrity, marker))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -713,6 +720,7 @@ async fn set_instance_tier(modpack_id: String, tier: String) -> Result<(), Strin
     };
     metadata.integrity = integrity;
     metadata.tier = Some(tier);
+    metadata.tier_parked = Some(marker);
     if let Err(e) = filesystem::save_instance_metadata(&metadata).await {
         // Metadata not saved: put the files back as they were so both agree
         let _ = modpack::tiers::apply_tier(&instance_dir, &descriptor, &fallback_tier);
@@ -2144,6 +2152,18 @@ mod tests {
         assert_eq!(saved["jvmProfile"], "balanced");
         let back: super::InstanceMetadata = serde_json::from_value(saved).unwrap();
         assert_eq!(back.jvm_profile.as_deref(), Some("balanced"));
+    }
+
+    #[test]
+    fn an_old_instance_json_without_tier_parked_round_trips_without_writing_it() {
+        let old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        assert_eq!(old.tier_parked, None);
+        let saved = serde_json::to_string(&old).unwrap();
+        assert!(!saved.contains("tierParked"));
+        let mut with_marker = old;
+        with_marker.tier_parked = Some(vec!["mods/a.jar".into()]);
+        let back: super::InstanceMetadata = serde_json::from_str(&serde_json::to_string(&with_marker).unwrap()).unwrap();
+        assert_eq!(back.tier_parked, Some(vec!["mods/a.jar".to_string()]));
     }
 
     #[test]

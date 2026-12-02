@@ -282,37 +282,49 @@ where
 }
 
 /// Stores the modpack's tier descriptor in the instance and applies the tier. Returns the
-/// tier now installed, or `None` when the modpack has no (valid) tiers.
-fn apply_installed_tier(instance_dir: &std::path::Path, descriptor_text: Option<&str>, previous: Option<&str>) -> Option<String> {
+/// tier now installed (`None` when the modpack has no valid tiers) and the `tier_parked`
+/// marker: the mods the launcher itself switched off. `previous_marker` is the one the
+/// instance had; only what it lists is ever cleaned up or switched back on.
+fn apply_installed_tier(
+    instance_dir: &std::path::Path,
+    descriptor_text: Option<&str>,
+    previous: Option<&str>,
+    previous_marker: Option<&[String]>,
+) -> (Option<String>, Option<Vec<String>>) {
     use crate::modpack::tiers;
     let stored = tiers::descriptor_path(instance_dir);
     let Some(text) = descriptor_text else {
-        // The new version of the pack dropped its tiers: switch parked mods back on first
-        if let Some(old) = tiers::read_instance_descriptor(instance_dir) {
-            if let Err(e) = tiers::enable_all(instance_dir, &old) {
+        // The new version of the pack dropped its tiers: switch back on what WE parked
+        if let Some(marked) = previous_marker {
+            if let Err(e) = tiers::enable_marked(instance_dir, marked) {
                 eprintln!("⚠️ Could not switch parked mods back on: {}", e);
             }
         }
         let _ = std::fs::remove_file(&stored);
-        return None;
+        return (None, None);
     };
     let descriptor = match tiers::parse_descriptor(text) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("⚠️ Ignoring the modpack's tiers: {}", e);
             let _ = std::fs::remove_file(&stored);
-            return None;
+            return (None, previous_marker.map(<[String]>::to_vec));
         }
     };
     let tier = descriptor.choose_tier(previous);
-    if let Err(e) = tiers::apply_tier(instance_dir, &descriptor, &tier) {
-        eprintln!("⚠️ Could not apply tier '{}': {}", tier, e);
-        return None;
-    }
+    let kept = tiers::remove_orphans(instance_dir, &descriptor, previous_marker.unwrap_or(&[]));
+    let parked_now = match tiers::apply_tier(instance_dir, &descriptor, &tier) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("⚠️ Could not apply tier '{}': {}", tier, e);
+            return (None, previous_marker.map(<[String]>::to_vec));
+        }
+    };
     if let Err(e) = std::fs::write(&stored, text) {
         eprintln!("⚠️ Could not store the tier descriptor: {}", e);
     }
-    Some(tier)
+    let marker = tiers::next_marker(&descriptor, &tier, &kept, &parked_now);
+    (Some(tier), Some(marker))
 }
 
 /// The install itself; the caller holds the `InstallGuard` for this modpack
@@ -735,10 +747,11 @@ where
 
     // Tiers: keep the player's tier across updates, otherwise start on the default one.
     // Applied BEFORE the integrity hashes so switched-off mods are not tracked as present.
-    let installed_tier = apply_installed_tier(
+    let (installed_tier, tier_parked) = apply_installed_tier(
         &instance_dirs.instance_dir,
         tier_descriptor_text.as_deref(),
         previous_metadata.as_ref().and_then(|m| m.tier.as_deref()),
+        previous_metadata.as_ref().and_then(|m| m.tier_parked.as_deref()),
     );
 
     // Calculate integrity data (using the zip hash we calculated earlier).
@@ -783,6 +796,7 @@ where
         jvm_profile: None,
         java_distribution: None,
         tier: installed_tier,
+        tier_parked,
     };
     if let Some(previous) = &previous_metadata {
         filesystem::carry_over_user_fields(previous, &mut metadata);
@@ -1018,44 +1032,82 @@ mod tier_install_tests {
         dir
     }
 
+    fn tier_of(r: (Option<String>, Option<Vec<String>>)) -> Option<String> {
+        r.0
+    }
+
     #[test]
     fn first_install_uses_the_default_tier_and_stores_the_descriptor() {
         let dir = instance("first");
-        assert_eq!(apply_installed_tier(&dir, Some(DESCRIPTOR), None).as_deref(), Some("high"));
+        let (tier, marker) = apply_installed_tier(&dir, Some(DESCRIPTOR), None, None);
+        assert_eq!(tier.as_deref(), Some("high"));
+        assert_eq!(marker, Some(vec![]));
         assert!(dir.join("mods/shader.jar").exists());
         assert!(dir.join(DESCRIPTOR_FILE).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn an_update_keeps_the_players_tier() {
+    fn an_update_keeps_the_players_tier_and_the_marker() {
         let dir = instance("keep");
-        assert_eq!(apply_installed_tier(&dir, Some(DESCRIPTOR), Some("low")).as_deref(), Some("low"));
+        let (tier, marker) = apply_installed_tier(&dir, Some(DESCRIPTOR), Some("low"), None);
+        assert_eq!(tier.as_deref(), Some("low"));
+        assert_eq!(marker, Some(vec!["mods/shader.jar".to_string()]));
         assert!(dir.join("mods/shader.jar.disabled").exists() && !dir.join("mods/shader.jar").exists());
         // The update re-extracts the mod; the tier is applied again over it
         std::fs::write(dir.join("mods/shader.jar"), "new").unwrap();
-        assert_eq!(apply_installed_tier(&dir, Some(DESCRIPTOR), Some("low")).as_deref(), Some("low"));
+        let (tier, marker2) = apply_installed_tier(&dir, Some(DESCRIPTOR), Some("low"), marker.as_deref());
+        assert_eq!(tier.as_deref(), Some("low"));
+        assert_eq!(marker2, marker);
         assert!(!dir.join("mods/shader.jar").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn an_update_that_drops_the_descriptor_switches_parked_mods_back_on() {
+    fn an_update_that_drops_the_descriptor_switches_only_marked_mods_back_on() {
         let dir = instance("drop");
-        apply_installed_tier(&dir, Some(DESCRIPTOR), Some("low"));
+        let (_, marker) = apply_installed_tier(&dir, Some(DESCRIPTOR), Some("low"), None);
+        std::fs::write(dir.join("mods/mine.jar.disabled"), "player").unwrap(); // not ours
         assert!(dir.join("mods/shader.jar.disabled").exists());
 
-        assert_eq!(apply_installed_tier(&dir, None, Some("low")), None);
+        let (tier, marker) = apply_installed_tier(&dir, None, Some("low"), marker.as_deref());
+        assert_eq!((tier, marker), (None, None));
         assert!(dir.join("mods/shader.jar").exists(), "the mod is live again");
         assert!(!dir.join("mods/shader.jar.disabled").exists());
+        assert!(dir.join("mods/mine.jar.disabled").exists(), "the player's own is untouched");
         assert!(!dir.join(DESCRIPTOR_FILE).exists(), "no descriptor left behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dropping_the_descriptor_without_a_marker_touches_nothing() {
+        let dir = instance("drop-legacy");
+        std::fs::write(dir.join("mods/shader.jar.disabled"), "x").unwrap();
+        assert_eq!(tier_of(apply_installed_tier(&dir, None, Some("low"), None)), None);
+        assert!(dir.join("mods/shader.jar.disabled").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_update_removes_our_orphaned_disabled_but_not_the_players() {
+        let dir = instance("orphan");
+        std::fs::write(dir.join("mods/gone.jar.disabled"), "x").unwrap(); // parked by us earlier
+        std::fs::write(dir.join("mods/mine.jar.disabled"), "x").unwrap(); // the player's
+        let marker = vec!["mods/gone.jar".to_string(), "mods/shader.jar".to_string()];
+        let (_, marker) = apply_installed_tier(&dir, Some(DESCRIPTOR), Some("low"), Some(&marker));
+        assert!(!dir.join("mods/gone.jar.disabled").exists());
+        assert!(dir.join("mods/mine.jar.disabled").exists());
+        assert_eq!(marker, Some(vec!["mods/shader.jar".to_string()]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_broken_descriptor_is_ignored_without_touching_mods() {
         let dir = instance("broken");
-        assert_eq!(apply_installed_tier(&dir, Some("{ not json"), Some("low")), None);
+        let marker = vec!["mods/shader.jar".to_string()];
+        let (tier, kept) = apply_installed_tier(&dir, Some("{ not json"), Some("low"), Some(&marker));
+        assert_eq!(tier, None);
+        assert_eq!(kept, Some(marker), "the marker survives so a later fix still knows what is ours");
         assert!(dir.join("mods/shader.jar").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }

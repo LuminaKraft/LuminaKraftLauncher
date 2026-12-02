@@ -101,6 +101,7 @@ export interface InstanceMetadata {
   jvmProfile?: JvmProfile;
   javaDistribution?: 'mojang' | 'temurin';
   tier?: Tier; // Installed gama of a modpack that ships tiers (not the JVM profile)
+  tierParked?: string[]; // Mods the launcher switched off for the tier (read-only)
 }
 
 export type Tier = 'low' | 'medium' | 'high';
