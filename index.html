@@ -9,13 +9,13 @@
     <style>
       /* Boot curtain ("bc"): rendered before React to avoid the initial white flash.
          #0f172a matches the native window background in tauri.conf.json.
-         State comes from html[data-intro] (see src/intro/bootIntro.ts); the 350 ms panel
+         State comes from html[data-intro] (see src/intro/bootIntro.ts); the 600 ms panel
          transition must stay below OPEN_MS there.
          The media query and data-motion="off" hide the curtain from the first paint,
          before bootIntro.ts runs. */
       html { background: #0f172a; }
       #boot-curtain { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-      .bc-panel { position: absolute; top: 0; bottom: 0; width: calc(50% + 1px); background: #0f172a; transition: transform 350ms cubic-bezier(0.2, 0, 0, 1); }
+      .bc-panel { position: absolute; top: 0; bottom: 0; width: calc(50% + 1px); background: #0f172a; transition: transform 600ms cubic-bezier(0.2, 0, 0, 1); }
       .bc-left { left: 0; }
       .bc-right { right: 0; }
       .bc-glow { position: absolute; width: 360px; height: 360px; border-radius: 50%; background: radial-gradient(circle, rgba(56, 189, 248, 0.28), rgba(56, 189, 248, 0) 65%); animation: bc-breathe 1.6s ease-in-out infinite; }
@@ -23,7 +23,7 @@
       .bc-logo { width: 128px; height: 128px; animation: bc-breathe 1.6s ease-in-out infinite; }
       .bc-name { margin: 0; font: 700 28px/1 system-ui, 'Segoe UI', sans-serif; letter-spacing: 0.12em; color: #f1f5f9; }
       .bc-name span { color: #38bdf8; }
-      .bc-brand { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; transition: opacity 150ms ease-out; }
+      .bc-brand { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; transition: opacity 250ms ease-out; }
       @keyframes bc-breathe { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
       html[data-intro="open"] .bc-left { transform: translateX(-100%); }
       html[data-intro="open"] .bc-right { transform: translateX(100%); }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BOOT_CAP_MS, OPEN_MS, WATCHDOG_MS, initBootIntro, markBootReady } from '../bootIntro';
+import { BOOT_CAP_MS, MIN_BRAND_MS, OPEN_MS, WATCHDOG_MS, initBootIntro, markBootReady } from '../bootIntro';
 
 const root = document.documentElement;
 const curtain = () => document.getElementById('boot-curtain');
@@ -29,8 +29,19 @@ describe('bootIntro', () => {
     expect(curtain()).not.toBeNull();
   });
 
-  it('opens right away when the app is ready, then removes the curtain', () => {
+  it('waits for the minimum brand time even when the app is ready at once', () => {
     initBootIntro();
+    markBootReady();
+    vi.advanceTimersByTime(MIN_BRAND_MS - 1);
+    expect(root.dataset.intro).toBe('wait');
+    vi.advanceTimersByTime(1);
+    expect(root.dataset.intro).toBe('open');
+  });
+
+  it('opens as soon as the app is ready once the minimum has passed, then removes the curtain', () => {
+    initBootIntro();
+    vi.advanceTimersByTime(MIN_BRAND_MS);
+    expect(root.dataset.intro).toBe('wait');
     markBootReady();
     expect(root.dataset.intro).toBe('open');
     vi.advanceTimersByTime(OPEN_MS);
