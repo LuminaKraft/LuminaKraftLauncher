@@ -1000,3 +1000,63 @@ mod zip_source_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+mod tier_install_tests {
+    use super::apply_installed_tier;
+    use crate::modpack::tiers::DESCRIPTOR_FILE;
+
+    const DESCRIPTOR: &str = r#"{ "schema": 1, "default": "high", "tiers": {
+        "low":  { "disable": ["mods/shader.jar"] },
+        "high": { "disable": [] } } }"#;
+
+    fn instance(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("lk-tier-install-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("mods")).unwrap();
+        std::fs::write(dir.join("mods/shader.jar"), "x").unwrap();
+        dir
+    }
+
+    #[test]
+    fn first_install_uses_the_default_tier_and_stores_the_descriptor() {
+        let dir = instance("first");
+        assert_eq!(apply_installed_tier(&dir, Some(DESCRIPTOR), None).as_deref(), Some("high"));
+        assert!(dir.join("mods/shader.jar").exists());
+        assert!(dir.join(DESCRIPTOR_FILE).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_update_keeps_the_players_tier() {
+        let dir = instance("keep");
+        assert_eq!(apply_installed_tier(&dir, Some(DESCRIPTOR), Some("low")).as_deref(), Some("low"));
+        assert!(dir.join("mods/shader.jar.disabled").exists() && !dir.join("mods/shader.jar").exists());
+        // The update re-extracts the mod; the tier is applied again over it
+        std::fs::write(dir.join("mods/shader.jar"), "new").unwrap();
+        assert_eq!(apply_installed_tier(&dir, Some(DESCRIPTOR), Some("low")).as_deref(), Some("low"));
+        assert!(!dir.join("mods/shader.jar").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_update_that_drops_the_descriptor_switches_parked_mods_back_on() {
+        let dir = instance("drop");
+        apply_installed_tier(&dir, Some(DESCRIPTOR), Some("low"));
+        assert!(dir.join("mods/shader.jar.disabled").exists());
+
+        assert_eq!(apply_installed_tier(&dir, None, Some("low")), None);
+        assert!(dir.join("mods/shader.jar").exists(), "the mod is live again");
+        assert!(!dir.join("mods/shader.jar.disabled").exists());
+        assert!(!dir.join(DESCRIPTOR_FILE).exists(), "no descriptor left behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_broken_descriptor_is_ignored_without_touching_mods() {
+        let dir = instance("broken");
+        assert_eq!(apply_installed_tier(&dir, Some("{ not json"), Some("low")), None);
+        assert!(dir.join("mods/shader.jar").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
