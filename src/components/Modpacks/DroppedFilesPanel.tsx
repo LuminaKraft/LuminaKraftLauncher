@@ -38,11 +38,17 @@ function Check({ state, onChange, disabled }: { state: 'all' | 'some' | 'none'; 
   );
 }
 
+const CONSENT_KEY = 'luminakraft:vt-privacy-accepted';
+const readConsent = () => { try { return localStorage.getItem(CONSENT_KEY) === '1'; } catch { return false; } };
+
 export default function DroppedFilesPanel({ files, onFilesChange, scans, onScansChange, protectedMode, hasArchive, onCreateZip, onClear }: Props) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [keyInput, setKeyInput] = useState('');
+  // Nothing is sent to VirusTotal until the player has read the privacy notice once
+  const [consented, setConsented] = useState(readConsent);
+  const accept = () => { try { localStorage.setItem(CONSENT_KEY, '1'); } catch { /* still accepted for this session */ } setConsented(true); };
   const queue = useRef<Promise<void>>(Promise.resolve());
   const started = useRef<Set<string>>(new Set());
   const tree = useMemo(() => buildTree(files), [files]);
@@ -72,7 +78,7 @@ export default function DroppedFilesPanel({ files, onFilesChange, scans, onScans
 
   // Protected mode: scan every new file right away
   useEffect(() => {
-    if (!protectedMode || hasKey === false) return;
+    if (!protectedMode || !consented || hasKey === false) return;
     if (hasKey === null) return;
     // Forget removed files, so dropping the same file again is scanned again
     const present = new Set(files.map((f) => f.path));
@@ -80,7 +86,7 @@ export default function DroppedFilesPanel({ files, onFilesChange, scans, onScans
     const fresh = files.filter((f) => !started.current.has(f.path));
     fresh.forEach((f) => started.current.add(f.path));
     if (fresh.length) scan(fresh);
-  }, [files, protectedMode, hasKey, scan]);
+  }, [files, protectedMode, consented, hasKey, scan]);
 
   const toggle = (node: TreeNode) => {
     // Blocked files can never be included, so they do not count when deciding the direction
@@ -127,7 +133,7 @@ export default function DroppedFilesPanel({ files, onFilesChange, scans, onScans
             </span>
           )}
           {file && status === 'error' && (
-            <button type="button" onClick={() => scan([file])} className="text-xs text-accent hover:underline flex-shrink-0">
+            <button type="button" disabled={!consented} onClick={() => scan([file])} className="text-xs text-accent hover:underline flex-shrink-0">
               {t('publishModpack.droppedFiles.scanAgain')}
             </button>
           )}
@@ -164,7 +170,7 @@ export default function DroppedFilesPanel({ files, onFilesChange, scans, onScans
 
       <div className="flex items-center gap-2 flex-wrap mt-3">
         {!protectedMode && (
-          <button type="button" disabled={selectedCount === 0 || hasKey === false}
+          <button type="button" disabled={selectedCount === 0 || hasKey === false || !consented}
             onClick={() => scan(files.filter((f) => f.selected))}
             className="px-3 py-1.5 text-sm rounded-lg bg-surface-raised border border-line-strong text-fg hover:border-blue-500 disabled:opacity-40">
             {t('publishModpack.droppedFiles.scanSelected')}
@@ -184,7 +190,12 @@ export default function DroppedFilesPanel({ files, onFilesChange, scans, onScans
         {/* Always shown, so it is read before any file can be sent to VirusTotal */}
         <p role="note" className="flex items-start gap-2 text-xs rounded-lg p-2 mt-1 bg-yellow-900/20 text-yellow-300">
           <ShieldAlert className="w-4 h-4 flex-shrink-0" />
-          <span>{t('publishModpack.droppedFiles.key.privacy')}</span>
+          <span className="flex-1">{t('publishModpack.droppedFiles.key.privacy')}</span>
+          {!consented && (
+            <button type="button" onClick={accept} className="px-2 py-1 rounded bg-yellow-700/40 text-yellow-100 hover:bg-yellow-700/60 flex-shrink-0">
+              {t('publishModpack.droppedFiles.key.privacyAccept')}
+            </button>
+          )}
         </p>
         {hasKey ? (
           <div className="flex items-center gap-3 mt-1 text-xs text-green-400">

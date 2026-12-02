@@ -1279,7 +1279,8 @@
         "saved": "Key saved",
         "remove": "Delete key",
         "help": "It is free at virustotal.com. It is only stored on this computer.",
-        "privacy": "Files VirusTotal does not already know are uploaded to VirusTotal, a third party, and may become accessible to its customers. Do not scan files you do not want to share."
+        "privacy": "Files VirusTotal does not already know are uploaded to VirusTotal, a third party, and may become accessible to its customers. Do not scan files you do not want to share.",
+        "privacyAccept": "Understood"
       },
       "rejected": {
         "unsafePath": "unsafe path",
