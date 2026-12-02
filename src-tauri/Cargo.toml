@@ -59,6 +59,13 @@ macos-no-sign = []
 # Test builds use production timings (waits, idle budget, shared HTTP client), to measure real downloads
 real-timings = []
 
+# Smaller executable for the releases, at the cost of a slower release build. `panic` stays
+# at its default (unwind): with "abort" a panic in one task would close the whole launcher
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
 
