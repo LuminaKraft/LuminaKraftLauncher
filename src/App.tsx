@@ -20,6 +20,7 @@ import LauncherService from './services/launcherService';
 import { updateService, UpdateInfo } from './services/updateService';
 import { isSupabaseConfigured } from './services/supabaseClient';
 import './App.css';
+import { markBootReady } from './intro/bootIntro';
 import toast, { Toaster } from 'react-hot-toast';
 import { useTranslation, Trans } from 'react-i18next';
 import { UsernameRequiredDialog } from './components/UsernameRequiredDialog';
@@ -50,7 +51,12 @@ function AppContent() {
   const [modpacksPageKey, setModpacksPageKey] = useState(0); // Key to force re-render of ModpacksPage
   const [showRestartModal, setShowRestartModal] = useState(false);
   const [isRestarting, setIsRestarting] = useState(false);
-  const { isLoading, error, modpacksData, isAuthenticating, setIsAuthenticating, refreshData, showUsernameDialog, userSettings, isOnline } = useLauncher();
+  const { isLoading, bootReady, error, modpacksData, isAuthenticating, setIsAuthenticating, refreshData, showUsernameDialog, userSettings, isOnline } = useLauncher();
+
+  // Open the boot curtain once startup has finished
+  useEffect(() => {
+    if (bootReady) markBootReady();
+  }, [bootReady]);
   const [showSetupWizard, setShowSetupWizard] = useState(false);
   const [setupChecked, setSetupChecked] = useState(false);
   const { withDelay } = useAnimation();

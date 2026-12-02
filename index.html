@@ -1,14 +1,37 @@
 <!doctype html>
-<html lang="es" class="dark">
+<html lang="es" class="dark" data-intro="wait">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>LuminaKraft Launcher</title>
     <meta name="description" content="Lanzador oficial de modpacks de LuminaKraft Studios" />
+    <style>
+      /* Boot curtain: painted before React so the window never shows white. */
+      html { background: #0f172a; }
+      #boot-curtain { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+      .bc-panel { position: absolute; top: 0; bottom: 0; width: 50%; background: #0f172a; transition: transform 350ms cubic-bezier(0.2, 0, 0, 1); }
+      .bc-left { left: 0; }
+      .bc-right { right: 0; }
+      .bc-glow { position: absolute; width: 360px; height: 360px; border-radius: 50%; background: radial-gradient(circle, rgba(56, 189, 248, 0.28), rgba(56, 189, 248, 0) 65%); animation: bc-breathe 1.6s ease-in-out infinite; }
+      .bc-logo { position: relative; width: 96px; height: 96px; image-rendering: pixelated; animation: bc-breathe 1.6s ease-in-out infinite; }
+      .bc-brand { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; transition: opacity 150ms ease-out; }
+      @keyframes bc-breathe { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
+      html[data-intro="open"] .bc-left { transform: translateX(-100%); }
+      html[data-intro="open"] .bc-right { transform: translateX(100%); }
+      html[data-intro="open"] .bc-brand { opacity: 0; }
+      html[data-intro="open"] #boot-curtain { pointer-events: none; }
+      html[data-motion="off"] #boot-curtain { display: none; }
+      @media (prefers-reduced-motion: reduce) { #boot-curtain { display: none; } }
+    </style>
   </head>
 
   <body>
+    <div id="boot-curtain" aria-hidden="true">
+      <div class="bc-panel bc-left"></div>
+      <div class="bc-panel bc-right"></div>
+      <div class="bc-brand"><div class="bc-glow"></div><img class="bc-logo" src="/luminakraft-logo.svg" alt="" /></div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
