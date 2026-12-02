@@ -254,7 +254,7 @@ const LogsSection: React.FC<LogsSectionProps> = ({ logs, modpackId }) => {
             <div
               ref={containerRef}
               onScroll={handleScroll}
-              className="bg-[#0d1117] font-mono text-sm p-4 rounded-lg h-[500px] overflow-y-auto overflow-x-auto scrollbar-thin scrollbar-thumb-dark-600 scrollbar-track-transparent border border-dark-700"
+              className="bg-[#0d1117] font-mono text-sm p-4 rounded-lg h-[min(500px,50vh)] overflow-y-auto overflow-x-auto scrollbar-thin scrollbar-thumb-dark-600 scrollbar-track-transparent border border-dark-700"
             >
               {filteredLogs.length === 0 ? (
                 <div className="text-dark-400 text-center py-8">

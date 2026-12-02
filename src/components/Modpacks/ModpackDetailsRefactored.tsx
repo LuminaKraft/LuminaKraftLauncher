@@ -467,7 +467,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
               </div>
 
               {/* Tab Content */}
-              <div className="min-h-[400px]">
+              <div className="min-h-[min(400px,50vh)]">
                 {activeTab === 'content' && renderContentTab()}
                 {activeTab === 'logs' && <LogsSection logs={logs} modpackId={modpack.id} />}
                 {activeTab === 'screenshots' && <ScreenshotsSection images={modpack.images} modpackName={displayName} />}

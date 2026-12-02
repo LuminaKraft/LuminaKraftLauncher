@@ -331,7 +331,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
             </div>
 
             <div
-                className={`w-full max-w-4xl h-[600px] bg-dark-900 rounded-3xl shadow-2xl overflow-hidden border border-dark-700 flex relative transition-all duration-300 ${animating ? 'opacity-0 scale-95' : 'opacity-100 scale-100'}`}
+                className={`w-full max-w-4xl h-[min(600px,92vh)] bg-dark-900 rounded-3xl shadow-2xl overflow-hidden border border-dark-700 flex relative transition-all duration-300 ${animating ? 'opacity-0 scale-95' : 'opacity-100 scale-100'}`}
             >
                 <div className="relative z-10 w-full h-full p-8 md:p-12">
                     {/* Language Switcher */}
