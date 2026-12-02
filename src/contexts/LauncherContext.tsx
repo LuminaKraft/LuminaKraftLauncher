@@ -240,6 +240,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const initializeApp = async () => {
       try {
+        // The catalog does not depend on the credential store or the language setup, so it
+        // starts now and overlaps with them. Its language comes from the settings already
+        // read from localStorage. It never rejects: refreshData handles its own errors.
+        const catalogLoad = refreshData();
         // Microsoft tokens live in the OS credential store: load them before anything uses them
         await launcherService.loadSecureSettings();
         // First start: size the default RAM to this PC before the settings are shown
@@ -262,8 +266,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           ModpackManagementService.getInstance().setMicrosoftAccount(settings.microsoftAccount);
         }
 
-        // Load initial data first - cache will be used if valid (TTL-based)
-        await refreshData();
+        // Cache is used if valid (TTL-based); wait for the load that started above
+        await catalogLoad;
 
         // Then sync Discord roles if needed (last sync > 6 hours ago). It used to run
         // before the catalog and delayed the first screen; the sync emits a profile
