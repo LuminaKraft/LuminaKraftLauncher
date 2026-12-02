@@ -2,12 +2,12 @@
 
 *Última versión en español más abajo / Spanish version below.*
 
-**Last updated:** [DATE]
+**Last updated:** December 1, 2026
 
 LuminaKraft Launcher ("the launcher") is a free, open-source (GPL-3.0) Minecraft launcher. This policy explains what
 information the launcher and the LuminaKraft account service handle, why, and what your choices are.
 
-**Who is responsible:** [LEGAL NAME / PROJECT NAME], contact: [CONTACT EMAIL].
+**Who is responsible:** LuminaKraft, contact: info@luminakraft.com.
 
 The launcher's source code is public at https://github.com/LuminaKraft/LuminaKraftLauncher, so everything described
 here can be checked in the code.
@@ -73,8 +73,10 @@ SDKs**.
 LuminaKraft uses these providers to operate the service:
 
 - **Supabase** — database, authentication and server functions for the account service.
-- **Cloudflare** — website hosting/CDN and file storage (R2) for modpacks and images. The LuminaKraft website uses
-  Cloudflare's privacy-friendly analytics and bot protection.
+- **Cloudflare** — website hosting/CDN and file storage (R2) for modpacks and images. The LuminaKraft website uses no analytics or
+  advertising trackers; its only cookie remembers your language choice. To display, the website loads fonts and icons
+  (Google Fonts, cdnjs), player avatars (mc-heads.net) and, on some pages, content from PayPal (donation button) and
+  TikTok (embedded video); those services can see your IP address.
 - **Microsoft / Mojang** and **Discord** — sign-in providers and sources of the profile data listed above.
 - **CurseForge and Modrinth** — modpack files and metadata. Requests for CurseForge data go through LuminaKraft's
   server so that the launcher does not need to hold an API key; those requests contain the file IDs you are installing
@@ -94,7 +96,7 @@ removed from the service, except what we must keep to prevent abuse or comply wi
 
 - **Use the launcher without an account.** Most features work offline.
 - **Unlink or delete**: ask us to delete your account and associated data, or to correct it, by writing to
-  [CONTACT EMAIL]. Depending on where you live (for example in the European Union or United Kingdom) you may also have
+  info@luminakraft.com. Depending on where you live (for example in the European Union or United Kingdom) you may also have
   rights to access, port, restrict or object to the processing of your data, and to complain to your data protection
   authority.
 - **Remove local data**: uninstalling the launcher and deleting its data folder removes everything stored on your computer.
@@ -118,7 +120,7 @@ the website.
 
 ## 10. Contact
 
-[CONTACT EMAIL] — or open an issue at https://github.com/LuminaKraft/LuminaKraftLauncher/issues.
+info@luminakraft.com — or open an issue at https://github.com/LuminaKraft/LuminaKraftLauncher/issues.
 
 ## 11. Code signing policy
 
@@ -130,12 +132,12 @@ by this repository's GitHub Actions workflow from tagged commits are signed.
 
 # Launcher de LuminaKraft — Política de privacidad (español)
 
-**Última actualización:** [FECHA]
+**Última actualización:** 1 de diciembre de 2026
 
 LuminaKraft Launcher ("el launcher") es un launcher de Minecraft gratuito y de código abierto (GPL-3.0). Esta política
 explica qué información tratan el launcher y el servicio de cuentas de LuminaKraft, para qué y qué puedes decidir.
 
-**Responsable:** [NOMBRE LEGAL / PROYECTO], contacto: [CORREO DE CONTACTO].
+**Responsable:** LuminaKraft, contacto: info@luminakraft.com.
 
 El código fuente es público en https://github.com/LuminaKraft/LuminaKraftLauncher, así que todo lo descrito aquí se
 puede comprobar en el código.
@@ -199,8 +201,10 @@ plano. Si no hay almacén de credenciales, se guardan en el almacenamiento local
 LuminaKraft usa estos proveedores para operar el servicio:
 
 - **Supabase** — base de datos, autenticación y funciones de servidor del servicio de cuentas.
-- **Cloudflare** — alojamiento/CDN de la web y almacenamiento (R2) de modpacks e imágenes. La web de LuminaKraft usa
-  analítica respetuosa con la privacidad y protección antibots de Cloudflare.
+- **Cloudflare** — alojamiento/CDN de la web y almacenamiento (R2) de modpacks e imágenes. La web de LuminaKraft no usa analítica ni
+  rastreadores publicitarios; su única cookie recuerda tu idioma. Para mostrarse, la web carga fuentes e iconos (Google
+  Fonts, cdnjs), avatares de jugadores (mc-heads.net) y, en algunas páginas, contenido de PayPal (botón de donación) y
+  TikTok (vídeo incrustado); esos servicios pueden ver tu IP.
 - **Microsoft / Mojang** y **Discord** — proveedores de inicio de sesión y origen de los datos de perfil indicados.
 - **CurseForge y Modrinth** — archivos y datos de los modpacks. Las peticiones de CurseForge pasan por el servidor de
   LuminaKraft para que el launcher no lleve una clave de API; incluyen los IDs de archivo que instalas y tu sesión
@@ -220,7 +224,7 @@ tus datos de perfil del servicio, salvo lo que debamos conservar para evitar abu
 
 - **Usar el launcher sin cuenta.** La mayoría de funciones van sin conexión a la cuenta.
 - **Eliminar o corregir**: pídenos que borremos tu cuenta y datos asociados, o que los corrijamos, escribiendo a
-  [CORREO DE CONTACTO]. Según dónde vivas (por ejemplo la Unión Europea o el Reino Unido) puedes tener también derechos
+  info@luminakraft.com. Según dónde vivas (por ejemplo la Unión Europea o el Reino Unido) puedes tener también derechos
   de acceso, portabilidad, limitación u oposición, y a reclamar ante tu autoridad de protección de datos.
 - **Borrar datos locales**: desinstalar el launcher y borrar su carpeta de datos elimina todo lo guardado en tu ordenador.
 - **Revocar acceso**: puedes quitar la aplicación de LuminaKraft en los ajustes de tu cuenta de Microsoft y de Discord.
@@ -242,7 +246,7 @@ Si cambiamos esta política, actualizaremos la fecha y, en cambios importantes, 
 
 ## 10. Contacto
 
-[CORREO DE CONTACTO] — o abre una incidencia en https://github.com/LuminaKraft/LuminaKraftLauncher/issues.
+info@luminakraft.com — o abre una incidencia en https://github.com/LuminaKraft/LuminaKraftLauncher/issues.
 
 ## 11. Política de firma de código
 
