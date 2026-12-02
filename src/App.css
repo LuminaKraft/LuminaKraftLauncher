@@ -385,8 +385,10 @@
   /* Safari and Chrome */
 }
 
-/* Entrance cascade: items get --i (their index) and wait for the boot curtain to open.
-   Delay is capped at 8 steps so long lists do not trail behind. */
+/* Entrance cascade. Components set --i (their list index, default 0) inline; the delay
+   is capped at 8 steps, so at most 500 ms (left) and 260 ms (up) after a 100 ms base.
+   Sidebar items step 50 ms with a 0.4 s slide; cards step 20 ms with a 0.15 s rise.
+   fadeInLeft and fadeInUp are shared with other components. */
 .enter-left {
   animation: fadeInLeft 0.4s ease-out backwards;
   animation-delay: calc(min(var(--i, 0), 8) * 50ms + 100ms);
@@ -397,6 +399,9 @@
   animation-delay: calc(min(var(--i, 0), 8) * 20ms + 100ms);
 }
 
+/* While the curtain is closed, a paused animation with fill-mode "backwards" holds the
+   element at its invisible first frame. It runs when data-intro leaves "wait". Without
+   a curtain (data-motion="off") nothing would ever unpause it, hence the :not(). */
 html[data-intro="wait"]:not([data-motion="off"]) :is(.enter-left, .enter-up) {
   animation-play-state: paused;
 }

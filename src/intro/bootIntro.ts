@@ -1,23 +1,28 @@
 /**
- * Startup intro: a brand curtain painted by index.html (before React exists) that
- * opens once the app has finished booting.
+ * Startup intro: a brand curtain rendered by index.html before React mounts. It
+ * opens once the app reports it has finished booting (`markBootReady`, called from
+ * App.tsx when LauncherContext sets `bootReady`).
  *
  * State lives in `<html data-intro>`: "wait" (curtain closed) -> "open" (panels
- * sliding out, entrance cascade runs) -> "done" (curtain removed from the DOM).
- * Removing the curtain is what makes the intro play once per process.
+ * sliding out, entrance cascade runs, see `.enter-*` in App.css) -> "done" (curtain
+ * removed from the DOM). `initBootIntro` runs once from main.tsx, so the intro plays
+ * once per page load; reloading the webview plays it again.
  */
 
 const SETTINGS_KEY = 'LuminaKraftLauncher_settings';
-/** Longest the curtain waits for the app before opening anyway. */
+/** Longest the curtain waits for `markBootReady` before opening anyway. */
 export const BOOT_CAP_MS = 1200;
-/** Must be a little longer than the panel transition in index.html (350 ms). */
+/** Panel transition in index.html is 350 ms; this adds a 50 ms margin before removal. */
 export const OPEN_MS = 400;
-/** Last resort: never leave the curtain over the app. */
+/** Hard limit: removes the curtain even if `open` or its timer failed. Keep above BOOT_CAP_MS + OPEN_MS. */
 export const WATCHDOG_MS = 3000;
 
 const SKIP_KEYS = new Set(['Escape', 'Enter', ' ']);
 
-/** Same rule as AnimationContext, but readable before React mounts. */
+/**
+ * Same rule as `animationsEnabled` in contexts/AnimationContext.tsx. It reads
+ * localStorage directly because React has not mounted yet.
+ */
 function motionEnabled(): boolean {
   try {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
@@ -80,11 +85,15 @@ export function initBootIntro(): BootIntro {
   current = instance;
 
   if (!curtain || !motionEnabled()) {
+    // index.html hides the curtain from the first paint when data-motion is "off"
     root.dataset.motion = 'off';
     finish();
     return instance;
   }
 
+  // Capture phase so a skip works even if the app stops propagation. Only Esc, Enter and
+  // Space skip, so typing or shortcuts do not. Hidden windows throttle timers, so they
+  // finish at once instead of freezing mid-animation.
   window.addEventListener('click', skip, true);
   window.addEventListener('keydown', onKey, true);
   document.addEventListener('visibilitychange', onVisibility);

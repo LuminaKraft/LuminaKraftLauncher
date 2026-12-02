@@ -22,7 +22,7 @@ interface LauncherState {
   userSettings: UserSettings;
   currentLanguage: string;
   isLoading: boolean;
-  /** True once the startup sequence has finished (data loaded, cached or failed). Drives the intro. */
+  /** True once startup finishes: catalog loaded (fresh or from cache) or failed. Opens the boot curtain. */
   bootReady: boolean;
   error: string | null;
   isOnline: boolean;

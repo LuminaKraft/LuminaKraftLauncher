@@ -7,7 +7,12 @@
     <title>LuminaKraft Launcher</title>
     <meta name="description" content="Lanzador oficial de modpacks de LuminaKraft Studios" />
     <style>
-      /* Boot curtain: painted before React so the window never shows white. */
+      /* Boot curtain ("bc"): rendered before React to avoid the initial white flash.
+         #0f172a matches the native window background in tauri.conf.json.
+         State comes from html[data-intro] (see src/intro/bootIntro.ts); the 350 ms panel
+         transition must stay below OPEN_MS there. The logo is pixel art, hence "pixelated".
+         The media query and data-motion="off" hide the curtain from the first paint,
+         before bootIntro.ts runs. */
       html { background: #0f172a; }
       #boot-curtain { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; overflow: hidden; }
       .bc-panel { position: absolute; top: 0; bottom: 0; width: 50%; background: #0f172a; transition: transform 350ms cubic-bezier(0.2, 0, 0, 1); }
