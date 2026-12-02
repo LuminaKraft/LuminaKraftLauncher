@@ -177,3 +177,27 @@ dist/
 
 # Local preview config for the Claude desktop app
 .claude/launch.json
+
+# Notas internas de trabajo: no se publican (seguridad, planes, revisiones, SQL de produccion).
+# Siguen en el disco de cada persona, pero git las ignora.
+docs/seguridad-ataques.md
+docs/sql/
+docs/revision-*.md
+docs/fallos-*.md
+docs/pruebas-produccion.md
+docs/prompt-*.md
+docs/estado-sesion.md
+docs/pendiente*.md
+docs/pendiente*.html
+docs/plan-mejoras-solapadas.md
+docs/mejora-*.md
+docs/mods-servidor.md
+docs/novedades-*.md
+docs/design/revision-*
+docs/design/java-jvm-logs-perf.md
+docs/design/capturas/
+SUPABASE_MIGRATION.md
+scripts/tasks.txt
+scripts/manage_tasks.*
+src-tauri/Cargo.lock.bak
+src-tauri/Cargo.lock.original

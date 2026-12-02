@@ -161,8 +161,7 @@ async fn e2e_cancel_install() {
     }
 }
 
-/// One install, timed, for measuring downloads on a bad network (see scripts/flaky-proxy.mjs and
-/// docs/revision-descargas.md). Prints one `MEASURE` line: ok=1 when every mod arrived with no
+/// One install, timed, for measuring downloads on a bad network (see scripts/flaky-proxy.mjs). Prints one `MEASURE` line: ok=1 when every mod arrived with no
 /// help, `failed` is the number of mods left for the player to retry. LK_E2E_CONCURRENCY sets
 /// the number of parallel downloads. Run it again after a first install so Minecraft is cached.
 #[tokio::test(flavor = "multi_thread")]
