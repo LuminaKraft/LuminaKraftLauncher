@@ -5,6 +5,7 @@ import AuthService from '../../services/authService';
 import type { MicrosoftAccount, UserSettings } from '../../types/launcher';
 import { ModpackManagementService } from '../../services/modpackManagementService';
 import { classifyMicrosoftAuthError } from '../../utils/microsoftAuthError';
+import { ConfirmDialog } from '../Common/ConfirmDialog';
 
 interface MicrosoftAuthProps {
   userSettings: UserSettings;
@@ -25,6 +26,7 @@ export default function MicrosoftAuth({
 }: MicrosoftAuthProps) {
   const { t } = useTranslation();
   const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
 
   const authService = AuthService.getInstance();
 
@@ -79,14 +81,7 @@ export default function MicrosoftAuth({
     }
   };
 
-  const handleSignOut = async () => {
-    // Confirm with user before signing out
-    const confirmSignOut = window.confirm(t('auth.confirmSignOutMicrosoft'));
-
-    if (!confirmSignOut) {
-      return;
-    }
-
+  const handleSignOut = () => {
     try {
       // Only forget the Microsoft account: the LuminaKraft/Discord session is separate
       // and must stay signed in (signing out of Supabase here logged the player out of both)
@@ -117,12 +112,22 @@ export default function MicrosoftAuth({
             </div>
           </div>
           <button
-            onClick={handleSignOut}
+            onClick={() => setShowSignOutConfirm(true)}
             className="px-3 py-1 text-sm bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-300 rounded hover:bg-red-200 dark:hover:bg-red-900/40 transition-colors"
           >
             {t('auth.signOut')}
           </button>
         </div>
+
+        <ConfirmDialog
+          open={showSignOutConfirm}
+          onCancel={() => setShowSignOutConfirm(false)}
+          onConfirm={() => { setShowSignOutConfirm(false); handleSignOut(); }}
+          title={t('auth.signOut')}
+          message={t('auth.confirmSignOutMicrosoft')}
+          confirmLabel={t('auth.signOut')}
+          variant="danger"
+        />
 
         {isTokenExpired && (
           <div className="flex items-center justify-between p-4 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg border border-yellow-200 dark:border-yellow-800">
