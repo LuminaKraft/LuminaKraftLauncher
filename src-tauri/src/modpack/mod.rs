@@ -129,6 +129,13 @@ pub(crate) fn is_plain_file_name(name: &str) -> bool {
         && !name.contains(['/', '\\', ':', '\0'])
 }
 
+/// `instance.json` is the launcher's own record of an instance (its id and the files the next
+/// update may delete), so a modpack must not provide it. Windows also opens it as
+/// `Instance.JSON` or `instance.json.`
+pub(crate) fn is_instance_metadata_name(path: &str) -> bool {
+    path.trim_end_matches(['.', ' ']).eq_ignore_ascii_case("instance.json")
+}
+
 /// Put the files of a modpack's `overrides/` folder into the instance (in parallel).
 ///
 /// They are MOVED, not copied: `src` is a temporary folder inside the instance (the same
@@ -155,6 +162,10 @@ pub fn move_dir_contents(src: &std::path::Path, dst: &std::path::Path) -> anyhow
                 return None;
             }
             let relative = src_path.strip_prefix(src).ok()?;
+            if relative.to_str().is_some_and(is_instance_metadata_name) {
+                println!("⚠️ Ignoring {} from the modpack overrides", relative.display());
+                return None;
+            }
             let dst_path = dst.join(relative);
             if dst_path.exists() && is_player_settings_file(relative) {
                 return None; // keep the player's own settings on updates
@@ -221,6 +232,21 @@ mod move_tests {
         assert_eq!(std::fs::read_to_string(dst.join("scripts/deep/b.zs")).unwrap(), "script");
         assert_eq!(std::fs::read_to_string(dst.join("options.txt")).unwrap(), "the player's own settings");
         assert!(!src.join("config/a.toml").exists(), "files are moved, not written twice");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn overrides_cannot_replace_the_instance_record() {
+        let root = temp("record");
+        let (src, dst) = (root.join("overrides"), root.join("instance"));
+        write(&src.join("Instance.JSON"), "planted");
+        write(&src.join("config/instance.json"), "a mod's own file");
+        write(&dst.join("instance.json"), "ours");
+
+        move_dir_contents(&src, &dst).unwrap();
+
+        assert_eq!(std::fs::read_to_string(dst.join("instance.json")).unwrap(), "ours");
+        assert!(dst.join("config/instance.json").exists(), "only the top-level one is reserved");
         let _ = std::fs::remove_dir_all(&root);
     }
 

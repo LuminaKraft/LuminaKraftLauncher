@@ -314,7 +314,13 @@ fn cleanup_old_vs_new(
         if new_expected_files.contains(old_file) {
             continue;
         }
-        
+
+        // The list is read back from instance.json: never delete outside the instance
+        if !crate::modpack::is_safe_relative_path(old_file) {
+            println!("⚠️ [Modrinth][Update] Ignoring unsafe path in the previous file list: {}", old_file);
+            continue;
+        }
+
         let file_path = instance_dir.join(old_file);
         if file_path.exists()
             && fs::remove_file(&file_path).is_ok() {
@@ -324,4 +330,28 @@ fn cleanup_old_vs_new(
     }
     
     removed
+}
+
+#[cfg(test)]
+mod cleanup_path_tests {
+    use super::cleanup_old_vs_new;
+    use std::collections::HashSet;
+
+    #[test]
+    fn a_tampered_file_list_cannot_delete_outside_the_instance() {
+        let tag = module_path!().replace("::", "-");
+        let root = std::env::temp_dir().join(format!("lk-cleanup-{}-{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let instance = root.join("instance");
+        std::fs::create_dir_all(instance.join("mods")).unwrap();
+        std::fs::write(instance.join("mods/old.jar"), b"o").unwrap();
+        std::fs::write(root.join("outside.txt"), b"x").unwrap();
+        let old: HashSet<String> = ["mods/old.jar", "../outside.txt"].iter().map(|s| s.to_string()).collect();
+
+        assert_eq!(cleanup_old_vs_new(&old, &HashSet::new(), &instance), 1);
+
+        assert!(root.join("outside.txt").exists());
+        assert!(!instance.join("mods/old.jar").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
