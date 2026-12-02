@@ -47,6 +47,29 @@ fn allow_origin_header(origin: Option<&str>) -> tiny_http::Header {
         .expect("static header name and an allowed origin are valid")
 }
 
+/// Two tokens and their provider counterparts take a few KB
+const MAX_CALLBACK_BODY: u64 = 64 * 1024;
+
+#[derive(Debug)]
+enum BodyError {
+    TooLarge,
+    Unreadable(String),
+}
+
+/// Reads a callback body without letting the sender decide how much memory it takes
+fn read_limited_body(reader: impl std::io::Read) -> Result<String, BodyError> {
+    use std::io::Read;
+    let mut content = Vec::new();
+    reader
+        .take(MAX_CALLBACK_BODY + 1)
+        .read_to_end(&mut content)
+        .map_err(|e| BodyError::Unreadable(e.to_string()))?;
+    if content.len() as u64 > MAX_CALLBACK_BODY {
+        return Err(BodyError::TooLarge);
+    }
+    String::from_utf8(content).map_err(|e| BodyError::Unreadable(e.to_string()))
+}
+
 fn handle_request(
     mut request: tiny_http::Request,
     app_handle: &AppHandle<Wry>,
@@ -89,13 +112,19 @@ fn handle_request(
     // --- Body Parsing ---
     // A malformed request is answered with 400 and ignored; it must not shut the server
     // down, or a single bad request would break the player's login.
-    let mut content = String::new();
-    if let Err(e) = request.as_reader().read_to_string(&mut content) {
-        eprintln!("⚠️ OAuth callback body unreadable: {}", e);
-        let response = tiny_http::Response::from_string("Bad Request").with_status_code(400);
-        request.respond(response).map_err(|e| e.to_string())?;
-        return Ok(false);
-    }
+    let content = match read_limited_body(request.as_reader()) {
+        Ok(content) => content,
+        Err(e) => {
+            let (status, reason) = match e {
+                BodyError::TooLarge => (413, "too large".to_string()),
+                BodyError::Unreadable(reason) => (400, reason),
+            };
+            eprintln!("⚠️ OAuth callback body rejected: {}", reason);
+            let response = tiny_http::Response::from_string("Bad Request").with_status_code(status);
+            request.respond(response).map_err(|e| e.to_string())?;
+            return Ok(false);
+        }
+    };
 
     // Parse JSON body expecting {"access_token": "...", "refresh_token": "..."}
     let payload: CallbackPayload = match serde_json::from_str(&content) {
@@ -203,7 +232,18 @@ pub fn stop_oauth_server(app_handle: AppHandle<Wry>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{cors_origin, is_allowed_origin};
+    use super::{cors_origin, is_allowed_origin, read_limited_body, BodyError, MAX_CALLBACK_BODY};
+
+    #[test]
+    fn callback_bodies_have_a_size_limit() {
+        assert_eq!(read_limited_body(&b"{}"[..]).unwrap(), "{}");
+        let at_limit = vec![b'a'; MAX_CALLBACK_BODY as usize];
+        assert_eq!(read_limited_body(&at_limit[..]).unwrap().len(), at_limit.len());
+        let over = vec![b'a'; MAX_CALLBACK_BODY as usize + 1];
+        assert!(matches!(read_limited_body(&over[..]), Err(BodyError::TooLarge)));
+        assert!(matches!(read_limited_body(std::io::repeat(b'a')), Err(BodyError::TooLarge)));
+        assert!(matches!(read_limited_body(&[0xff_u8][..]), Err(BodyError::Unreadable(_))));
+    }
 
     #[test]
     fn cors_answers_with_the_page_that_asked() {
