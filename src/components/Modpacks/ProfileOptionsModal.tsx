@@ -206,6 +206,17 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
     setCustomRamValue(Math.max(MIN_RAM, Math.min(maxAllocatableRam, snapped)));
   }, [snapToNearestPoint, maxAllocatableRam]);
 
+  // Esc closes the dialog (same as the X), except while saving
+  useEffect(() => {
+    if (!isOpen || isSaving) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isSaving, onClose]);
+
+
   if (!isOpen) return null;
 
   // Generate random ID for image filenames
@@ -353,12 +364,13 @@ const ProfileOptionsModal: React.FC<ProfileOptionsModalProps> = ({
 
   return createPortal(
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-8 overflow-hidden pointer-events-auto" onClick={(e) => e.stopPropagation()}>
-      <div className="bg-dark-800 rounded-lg p-6 max-w-2xl w-full border border-dark-600 max-h-[90vh] overflow-y-auto pointer-events-auto">
+      <div role="dialog" aria-modal="true" aria-label={t('profileOptions.title')} className="bg-dark-800 rounded-lg p-6 max-w-2xl w-full border border-dark-600 max-h-[90vh] overflow-y-auto pointer-events-auto">
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-xl font-semibold text-white">{t('profileOptions.title')}</h2>
           <button
             onClick={onClose}
+            aria-label={t('common.close')}
             className="text-dark-400 hover:text-white transition-colors"
             disabled={isSaving}
           >
