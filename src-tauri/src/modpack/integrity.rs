@@ -384,7 +384,7 @@ pub fn verify_integrity(
             // Determine if this is a mod, resourcepack, or custom protected path
             let is_mod = path.starts_with("mods/");
             let is_resourcepack = path.starts_with("resourcepacks/");
-            let is_custom_protected = protected.iter().any(|p| path.starts_with(&format!("{}/", p)));
+            let is_custom_protected = protected.iter().any(|p| path == p || path.starts_with(&format!("{}/", p)));
 
             let should_report = if is_mod {
                 !allow_custom_mods
@@ -832,6 +832,29 @@ mod launch_verification_tests {
         inst.write("config/mymod.json", "{\"cheat\":true}");
         let result = inst.verify(&data, false, false, &["config/mymod.json"]);
         assert!(modified(&result, "config/mymod.json"), "{:?}", result.issues);
+    }
+
+    #[test]
+    fn a_protected_single_file_the_player_adds_is_unauthorized() {
+        // The pack protects config/mymod.json but did not ship it: creating it later must be reported
+        let inst = Instance::new("filepath-added", &[("mods/a.jar", "a")]);
+        let data = inst.data(&["mods/a.jar"]);
+        let clean = inst.verify(&data, false, false, &["config/mymod.json"]);
+        assert!(clean.is_valid, "{:?}", clean.issues);
+
+        inst.write("config/mymod.json", "{}");
+        let result = inst.verify(&data, false, false, &["config/mymod.json"]);
+        assert!(unauthorized(&result, "config/mymod.json"), "{:?}", result.issues);
+    }
+
+    #[test]
+    fn a_file_next_to_a_protected_single_file_is_not_reported() {
+        let inst = Instance::new("filepath-sibling", &[("mods/a.jar", "a")]);
+        let data = inst.data(&["mods/a.jar"]);
+        inst.write("config/mymod.json.bak", "{}");
+        inst.write("config/other.json", "{}");
+        let result = inst.verify(&data, false, false, &["config/mymod.json"]);
+        assert!(result.is_valid, "{:?}", result.issues);
     }
 
     #[test]
