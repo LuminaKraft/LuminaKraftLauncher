@@ -400,15 +400,6 @@ pub(crate) async fn restore_world_backup(modpack_id: String, name: String) -> Re
     .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub(crate) async fn delete_instance(modpack_id: String) -> Result<(), String> {
-    validate_modpack_id(&modpack_id)?;
-    match filesystem::delete_instance(&modpack_id).await {
-        Ok(_) => Ok(()),
-        Err(e) => Err(format!("Failed to delete instance: {}", e)),
-    }
-}
-
 /// Manifest of a modpack file picked by the player, read without loading the whole file
 #[tauri::command]
 pub(crate) async fn read_modpack_manifest(file_path: String) -> Result<modpack::ManifestText, String> {
@@ -538,20 +529,6 @@ pub(crate) async fn stop_instance(app: tauri::AppHandle, instance_id: String) ->
             Ok(())
         },
         Err(e) => Err(e.to_string()),
-    }
-}
-
-#[tauri::command]
-pub(crate) async fn add_mods_to_instance(modpack_id: String, file_paths: Vec<String>) -> Result<(), String> {
-    validate_modpack_id(&modpack_id)?;
-    use std::path::PathBuf;
-
-    // Convert String paths to PathBuf
-    let paths: Vec<PathBuf> = file_paths.into_iter().map(PathBuf::from).collect();
-
-    match filesystem::add_mods_to_instance(&modpack_id, paths).await {
-        Ok(_) => Ok(()),
-        Err(e) => Err(format!("Failed to add mods to instance: {}", e)),
     }
 }
 

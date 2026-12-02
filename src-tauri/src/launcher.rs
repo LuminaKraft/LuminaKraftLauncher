@@ -855,13 +855,6 @@ pub async fn get_meta_storage_info() -> Result<serde_json::Value> {
     }))
 }
 
-/// Clean up meta storage by removing unused resources
-pub async fn cleanup_meta_storage() -> Result<Vec<String>> {
-    // This would require analyzing what's currently in use by active instances
-    // For now, just return an empty list (no cache to clear)
-    Ok(Vec::new())
-}
-
 /// Return list of Minecraft versions stored in meta
 pub async fn list_minecraft_versions() -> Result<Vec<String>> {
     let meta_dirs = MetaDirectories::init().await?;

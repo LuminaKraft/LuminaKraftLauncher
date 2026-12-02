@@ -1199,34 +1199,6 @@ fn newest_crash_report(instance_dir: &std::path::Path, since: std::time::SystemT
         .map(|(_, path)| path.to_string_lossy().into_owned())
 }
 
-/// Check if a modpack instance needs updating
-pub async fn check_instance_needs_update(
-    modpack: &Modpack,
-    instance_metadata: &crate::InstanceMetadata,
-) -> bool {
-    // Check if modpack version has changed
-    if modpack.version != instance_metadata.version {
-        return true;
-    }
-    
-    // Check if Minecraft version has changed
-    if modpack.minecraft_version != instance_metadata.minecraft_version {
-        return true;
-    }
-    
-    // Check if mod loader has changed
-    if modpack.modloader != instance_metadata.modloader {
-        return true;
-    }
-    
-    // Check if mod loader version has changed
-    if modpack.modloader_version != instance_metadata.modloader_version {
-        return true;
-    }
-    
-    false
-}
-
 /// Get supported mod loaders
 pub fn get_supported_loaders() -> Vec<&'static str> {
     vec!["forge", "fabric", "quilt", "neoforge"]

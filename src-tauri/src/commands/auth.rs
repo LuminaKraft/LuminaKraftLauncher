@@ -176,19 +176,3 @@ pub(crate) async fn open_microsoft_auth_modal(app: tauri::AppHandle) -> Result<S
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
-
-#[tauri::command]
-pub(crate) async fn update_refreshed_microsoft_token(app: tauri::AppHandle, refreshed_account: MicrosoftAccount) -> Result<(), String> {
-    // Emit an event to notify the frontend about the refreshed token
-    let _ = app.emit("microsoft-token-refreshed", serde_json::json!({
-        "xuid": refreshed_account.xuid,
-        "exp": refreshed_account.exp,
-        "uuid": refreshed_account.uuid,
-        "username": refreshed_account.username,
-        "accessToken": refreshed_account.access_token,
-        "refreshToken": refreshed_account.refresh_token,
-        "clientId": refreshed_account.client_id
-    }));
-
-    Ok(())
-}
