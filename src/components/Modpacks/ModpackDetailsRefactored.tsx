@@ -30,9 +30,11 @@ interface ModpackDetailsProps {
   onModpackUpdated?: (_updates: { name?: string; logo?: string; backgroundImage?: string }) => void; // Called when modpack is updated
   onNavigate?: (_section: string, _modpackId?: string) => void;
   isLoadingDetails?: boolean;
+  /** Shown next to a list (wide My Modpacks): no back button */
+  embedded?: boolean;
 }
 
-const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, state, onBack, isReadOnly = false, onModpackUpdated, onNavigate, isLoadingDetails = false }) => {
+const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, state, onBack, isReadOnly = false, onModpackUpdated, onNavigate, isLoadingDetails = false, embedded = false }) => {
   const { t } = useTranslation();
   const { modpackStates } = useLauncher();
   const { getAnimationClass, getAnimationStyle } = useAnimation();
@@ -257,7 +259,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
   return (
     <div className="h-full w-full bg-app flex flex-col relative">
       {/* Back button - Fixed position */}
-      <button
+      {!embedded && <button
         type="button"
         onClick={onBack}
         className={`absolute top-6 left-6 z-dropdown flex items-center space-x-2 px-3 py-2 bg-app/80 backdrop-blur-sm text-fg-secondary hover:text-fg rounded-lg border border-line ${getAnimationClass('transition-all duration-75', 'hover:scale-105 hover:bg-surface-raised')
@@ -266,7 +268,7 @@ const ModpackDetailsRefactored: React.FC<ModpackDetailsProps> = ({ modpack, stat
       >
         <ArrowLeft className="w-4 h-4" aria-hidden="true" />
         <span className="text-sm font-medium">{t('navigation.backToList')}</span>
-      </button>
+      </button>}
 
       {/* Scrollable content */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden">

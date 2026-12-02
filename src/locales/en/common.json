@@ -798,6 +798,12 @@
     "restarting": "Restarting..."
   },
   "myModpacks": {
+    "listStatus": {
+      "ready": "Ready to play",
+      "running": "Playing",
+      "outdated": "Update available",
+      "error": "Has an error"
+    },
     "title": "My Modpacks",
     "subtitle": "Manage your local modpack instances",
     "import": "Import Modpack",

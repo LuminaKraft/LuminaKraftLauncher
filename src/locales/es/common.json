@@ -802,6 +802,12 @@
     }
   },
   "myModpacks": {
+    "listStatus": {
+      "ready": "Listo para jugar",
+      "running": "En juego",
+      "outdated": "Actualización disponible",
+      "error": "Con error"
+    },
     "title": "Mis modpacks",
     "subtitle": "Gestiona tus instancias locales de modpacks",
     "import": "Importar modpack",

@@ -12,6 +12,7 @@ import ModpackValidationDialog from './ModpackValidationDialog';
 import ModpackCard from './ModpackCard';
 import ModpackDetailsRefactored from './ModpackDetailsRefactored';
 import { useLauncher } from '../../contexts/LauncherContext';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { LegacyConfirmDialog as ConfirmDialog } from '../Common/ConfirmDialog';
 import { Modal } from '../Common/Modal';
 import { Button } from '../Common/Button';
@@ -56,6 +57,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   const [instances, setInstances] = useState<LocalInstance[]>([]);
   const [modpackDataMap, setModpackDataMap] = useState<Map<string, Modpack>>(new Map());
   const [selectedModpackId, setSelectedModpackId] = useState<string | null>(initialModpackId || null);
+  const isWide = useMediaQuery('(min-width: 1280px)');
   const [loading, setLoading] = useState(true);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [validating, setValidating] = useState(false);
@@ -742,11 +744,11 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   // Note: No loading state shown for MyModpacksPage since local data loads instantly
   // Showing skeleton would cause an unpleasant flash
 
-  // Details view
-  if (selectedModpackId) {
-    let state = modpackStates[selectedModpackId];
-    const cachedData = modpackDataMap.get(selectedModpackId);
-    const instance = instances.find(i => i.id === selectedModpackId);
+  // Modpack and state to show for an id: an installed instance, one being installed, or a placeholder
+  const getDetailData = (detailId: string) => {
+    let state = modpackStates[detailId];
+    const cachedData = modpackDataMap.get(detailId);
+    const instance = instances.find(i => i.id === detailId);
 
     // Merge cached UI data (name, logo, backgroundImage) with instance technical data
     let modpack: Modpack;
@@ -777,7 +779,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
     } else {
       // Placeholder for unknown modpack
       modpack = {
-        id: selectedModpackId,
+        id: detailId,
         name: t('myModpacks.importing.name'),
         description: t('myModpacks.importing.description'),
         shortDescription: t('myModpacks.importing.shortDescription'),
@@ -806,6 +808,20 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       };
     }
 
+    return { modpack, state };
+  };
+
+  const installingIdList = Object.entries(modpackStates)
+    .filter(([id, state]) => state.status === 'installing' && !instances.some(i => i.id === id))
+    .map(([id]) => id);
+  // Wide window: the list stays on the left and the selected modpack opens on the right
+  const wideLayout = isWide && (instances.length > 0 || installingIdList.length > 0);
+  const listIds = [...installingIdList, ...instances.map(i => i.id)];
+  const activeId = selectedModpackId ?? listIds[0] ?? null;
+
+  // Details view (normal window: it replaces the list)
+  if (selectedModpackId && !wideLayout) {
+    const { modpack, state } = getDetailData(selectedModpackId);
     if (modpack && state) {
       return (
         <div
@@ -837,7 +853,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   // Main list view
   return (
     <div
-      className={`page transition-opacity duration-75 ease-out ${isTransitioning ? 'opacity-0' : 'opacity-100'
+      className={`${wideLayout ? 'h-full' : 'page'} transition-opacity duration-75 ease-out ${isTransitioning ? 'opacity-0' : 'opacity-100'
         }`}
     >
       {/* Validation Dialog */}
@@ -852,6 +868,86 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
         />
       )}
 
+      {wideLayout ? (
+        <div className="flex h-full min-h-0">
+          <aside className="flex w-80 flex-shrink-0 flex-col border-r border-line">
+            <div className="space-y-3 p-4">
+              <h1 className="text-xl font-bold text-fg">{t('myModpacks.title')}</h1>
+              <Button type="button" size="sm" fullWidth icon={Download} onClick={handleImportModpack} loading={validating}>
+                {validating ? t('myModpacks.validating') : t('myModpacks.import')}
+              </Button>
+            </div>
+            <ul className="flex-1 space-y-1 overflow-y-auto px-2 pb-4">
+              {listIds.map((id) => {
+                const { modpack: rowModpack, state: rowState } = getDetailData(id);
+                const isBusy = ['installing', 'updating', 'repairing', 'reinstalling', 'launching', 'removing'].includes(rowState.status);
+                const percent = Math.round(rowState.progress?.percentage ?? 0);
+                const statusLabel = isBusy ? `${percent}%`
+                  : rowState.status === 'running' ? t('myModpacks.listStatus.running')
+                    : rowState.status === 'outdated' ? t('myModpacks.listStatus.outdated')
+                      : rowState.status === 'error' ? t('myModpacks.listStatus.error')
+                        : t('myModpacks.listStatus.ready');
+                const isActive = id === activeId;
+                return (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      aria-current={isActive ? 'true' : undefined}
+                      onClick={() => {
+                        setSelectedModpackId(id);
+                        _onNavigate?.('my-modpacks', id);
+                      }}
+                      className={`flex w-full items-center gap-3 rounded-lg border p-2 text-left ${isActive ? 'border-lumina-400 bg-surface' : 'border-transparent hover:bg-surface'}`}
+                    >
+                      <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-raised font-bold text-fg-muted">
+                        {rowModpack.logo && rowModpack.logo.length > 1
+                          ? <img src={rowModpack.logo} alt="" className="h-full w-full object-contain" />
+                          : (rowModpack.name || '?').charAt(0).toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium text-fg">{rowModpack.name}</span>
+                        <span className={`block truncate text-xs ${rowState.status === 'outdated' ? 'text-warning' : rowState.status === 'error' ? 'text-danger' : rowState.status === 'running' ? 'text-success' : 'text-fg-secondary'}`}>
+                          {statusLabel}
+                        </span>
+                        {isBusy && (
+                          <span className="mt-1 block h-1 overflow-hidden rounded-full bg-surface-raised">
+                            <span className="block h-1 rounded-full bg-lumina-500 transition-all duration-200" style={{ width: `${percent}%` }} />
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </aside>
+          <div className="min-w-0 flex-1">
+            {activeId && (() => {
+              const { modpack: activeModpack, state: activeState } = getDetailData(activeId);
+              return (
+                <ModpackDetailsRefactored
+                  key={activeId}
+                  embedded
+                  modpack={activeModpack}
+                  state={activeState}
+                  onBack={handleBackToList}
+                  isReadOnly={false}
+                  onModpackUpdated={(updates) => handleModpackUpdated(activeId, updates)}
+                  onNavigate={(section, modpackId) => {
+                    if (section === 'my-modpacks' && !modpackId) {
+                      handleBackToList();
+                      return;
+                    }
+                    _onNavigate?.(section, modpackId);
+                  }}
+                  isLoadingDetails={loading}
+                />
+              );
+            })()}
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Header */}
       <div className="mb-6">
         <div className="flex justify-between items-center mb-2">
@@ -999,6 +1095,9 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
           </div>
         );
       })()}
+
+      </>
+      )}
 
       {/* Download Dialog */}
       <ConfirmDialog
