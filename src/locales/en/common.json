@@ -973,9 +973,14 @@
     "images": "Custom images"
   },
   "publishModpack": {
+    "preview": {
+      "title": "Preview",
+      "noName": "Untitled modpack"
+    },
     "title": "Publish Modpack",
     "checkingAccess": "Checking access permissions...",
     "steps": {
+      "ariaLabel": "Steps",
       "upload": "Upload",
       "uploadDesc": "Upload modpack ZIP",
       "basicInfo": "Basic Info",

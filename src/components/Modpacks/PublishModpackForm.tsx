@@ -18,6 +18,8 @@ import { ModpackValidationDialog } from './ModpackValidationDialog';
 import { LegacyConfirmDialog as ConfirmDialog } from '../Common/ConfirmDialog';
 import AuthService from '../../services/authService';
 import type { DiscordAccount } from '../../types/launcher';
+import { PublishStepper } from './Publish/PublishStepper';
+import { PublishPreviewCard } from './Publish/PublishPreviewCard';
 import { classifyProtectedPath, normalizeProtectedPath } from '../../utils/protectedPaths';
 
 interface Feature {
@@ -883,53 +885,33 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
   };
 
   return (
-    <div className="max-w-5xl mx-auto p-6">
-      <div className="mb-8">
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-3xl font-bold text-fg">
-            {t('publishModpack.title')}
-          </h1>
-          <button
-            onClick={handleClose}
-            className="p-2 text-fg-muted hover:text-fg-secondary rounded-lg hover:bg-surface transition-colors"
-          >
-            <X className="w-6 h-6" />
-          </button>
-        </div>
-        <div className="relative flex justify-between items-center w-full mb-8">
-          <div className="absolute top-1/2 left-0 w-full h-1 bg-surface-raised -z-10 rounded-full"></div>
-          <div
-            className="absolute top-1/2 left-0 h-1 bg-blue-600 -z-10 rounded-full transition-all duration-500 ease-in-out"
-            style={{ width: `${((currentStep - 1) / (effectiveSteps.length - 1)) * 100}%` }}
-          ></div>
-          <div className="flex items-center justify-between relative z-10 w-full">
-            {effectiveSteps.map((step) => {
-              const isCompleted = currentStep > step.id;
-              const isCurrent = currentStep === step.id;
-              return (
-                <div key={step.id} className="flex flex-col items-center gap-2 bg-app px-2">
-                  <div
-                    className={`
-                  w-10 h-10 rounded-full flex items-center justify-center border-2 transition-all duration-200
-                  ${isCurrent
-                        ? 'border-blue-600 bg-blue-600 text-fg scale-110 shadow-lg shadow-blue-500/30'
-                        : isCompleted
-                          ? 'border-blue-600 bg-blue-600 text-fg'
-                          : 'border-line-strong bg-surface text-fg-muted'
-                      }
-                `}
-                  >
-                    {isCompleted ? <Check className="w-6 h-6" /> : <step.icon className="w-5 h-5" />}
-                  </div>
-                  <span className={`text-xs font-medium ${isCurrent ? 'text-accent' : 'text-fg-muted'}`}>
-                    {step.title}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+    <div className="mx-auto w-full max-w-5xl p-4 lg:p-6 xl:max-w-[88rem]">
+      <div className="mb-6 flex items-center justify-between">
+        <h1 className="text-2xl font-bold text-fg">
+          {t('publishModpack.title')}
+        </h1>
+        <button
+          type="button"
+          onClick={handleClose}
+          aria-label={t('publishModpack.buttons.cancel')}
+          className="p-2 text-fg-muted hover:text-fg-secondary rounded-lg hover:bg-surface transition-colors"
+        >
+          <X className="w-6 h-6" aria-hidden="true" />
+        </button>
       </div>
+
+      {/* Maximized window: steps | form | live preview. Normal window: one column. */}
+      <div className="xl:grid xl:grid-cols-[13rem_minmax(0,1fr)_21rem] xl:gap-8">
+        <aside className="hidden xl:block">
+          <div className="sticky top-6">
+            <PublishStepper steps={effectiveSteps} currentStep={currentStep} />
+          </div>
+        </aside>
+
+        <div className="min-w-0">
+          <div className="mb-6 xl:hidden">
+            <PublishStepper steps={effectiveSteps} currentStep={currentStep} />
+          </div>
 
       {isCheckingAccess && (
         <div className="bg-surface rounded-lg p-8 shadow-md text-center mb-6">
@@ -1914,7 +1896,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
             </div>
           )}
 
-        <div className="flex justify-between pt-6 border-t border-line mt-8">
+        <div className="sticky bottom-0 z-sticky -mx-4 mt-8 flex justify-between border-t border-line bg-app/95 px-4 py-4 backdrop-blur lg:-mx-6 lg:px-6 xl:mx-0 xl:px-0">
           <button
             type="button"
             onClick={currentStep === 1 ? handleClose : prevStep}
@@ -2046,6 +2028,22 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
         )
       }
 
+        </div>
+
+        <aside className="hidden xl:block">
+          <div className="sticky top-6">
+            <PublishPreviewCard
+              name={formData.name[currentLang] || formData.name.en || formData.name.es}
+              shortDescription={formData.shortDescription[currentLang] || formData.shortDescription.en || formData.shortDescription.es}
+              minecraftVersion={formData.minecraftVersion}
+              modloader={formData.modloader}
+              modloaderVersion={formData.modloaderVersion}
+              logoFile={logoFile}
+              bannerFile={bannerFile}
+            />
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }

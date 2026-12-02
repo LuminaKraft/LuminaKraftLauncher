@@ -982,9 +982,14 @@
     "images": "Imágenes personalizadas"
   },
   "publishModpack": {
+    "preview": {
+      "title": "Vista previa",
+      "noName": "Modpack sin nombre"
+    },
     "title": "Publicar modpack",
     "checkingAccess": "Verificando permisos de acceso...",
     "steps": {
+      "ariaLabel": "Pasos",
       "upload": "Subir",
       "uploadDesc": "Subir ZIP del modpack",
       "basicInfo": "Información básica",
