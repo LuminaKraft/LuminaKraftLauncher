@@ -625,3 +625,231 @@ mod tests {
         assert!(formatted[3].to_lowercase().contains("integridad") || formatted[3].to_lowercase().contains("integrity"));
     }
 }
+
+/// What the launch check reports for the situations players really hit: it must block real
+/// changes and never block ordinary play.
+#[cfg(test)]
+mod launch_verification_tests {
+    use super::*;
+
+    /// Temp instance folder, removed when the test ends (even when it fails)
+    struct Instance(PathBuf);
+
+    impl Instance {
+        fn new(name: &str, files: &[(&str, &str)]) -> Self {
+            let dir = std::env::temp_dir().join(format!("lk-launch-{}-{}", name, std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let instance = Instance(dir);
+            for (path, content) in files {
+                instance.write(path, content);
+            }
+            instance
+        }
+
+        fn write(&self, path: &str, content: &str) {
+            let full = self.0.join(path);
+            std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+            std::fs::write(full, content).unwrap();
+        }
+
+        fn remove(&self, path: &str) {
+            std::fs::remove_file(self.0.join(path)).unwrap();
+        }
+
+        /// Integrity data as the install would save it for these managed files
+        fn data(&self, managed: &[&str]) -> IntegrityData {
+            let set: HashSet<String> = managed.iter().map(|m| m.to_string()).collect();
+            create_integrity_data_from_list(&self.0, &set, None).unwrap()
+        }
+
+        fn verify(&self, data: &IntegrityData, allow_mods: bool, allow_rp: bool, protected: &[&str]) -> IntegrityResult {
+            let paths = if protected.is_empty() {
+                None
+            } else {
+                Some(protected.iter().map(|p| p.to_string()).collect())
+            };
+            verify_integrity(&self.0, data, allow_mods, allow_rp, &paths)
+        }
+    }
+
+    impl Drop for Instance {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn modified(r: &IntegrityResult, path: &str) -> bool {
+        r.issues.iter().any(|i| matches!(i, IntegrityIssue::ModifiedFile { path: p, .. } if p == path))
+    }
+    fn unauthorized(r: &IntegrityResult, path: &str) -> bool {
+        r.issues.iter().any(|i| matches!(i, IntegrityIssue::UnauthorizedFile { path: p } if p == path))
+    }
+    fn missing(r: &IntegrityResult, path: &str) -> bool {
+        r.issues.iter().any(|i| matches!(i, IntegrityIssue::MissingFile { path: p } if p == path))
+    }
+
+    #[test]
+    fn an_untouched_instance_passes() {
+        let inst = Instance::new("clean", &[("mods/a.jar", "a"), ("resourcepacks/r.zip", "r")]);
+        let data = inst.data(&["mods/a.jar", "resourcepacks/r.zip"]);
+        let result = inst.verify(&data, false, false, &[]);
+        assert!(result.is_valid, "{:?}", result.issues);
+    }
+
+    #[test]
+    fn an_edited_mod_is_reported_as_modified() {
+        let inst = Instance::new("edited", &[("mods/a.jar", "original")]);
+        let data = inst.data(&["mods/a.jar"]);
+        inst.write("mods/a.jar", "changed");
+        let result = inst.verify(&data, false, false, &[]);
+        assert!(!result.is_valid);
+        assert!(modified(&result, "mods/a.jar"), "{:?}", result.issues);
+    }
+
+    #[test]
+    fn a_deleted_mod_is_reported_as_missing() {
+        let inst = Instance::new("deleted", &[("mods/a.jar", "a"), ("mods/b.jar", "b")]);
+        let data = inst.data(&["mods/a.jar", "mods/b.jar"]);
+        inst.remove("mods/b.jar");
+        let result = inst.verify(&data, false, false, &[]);
+        assert!(missing(&result, "mods/b.jar"), "{:?}", result.issues);
+        assert!(!missing(&result, "mods/a.jar"));
+    }
+
+    #[test]
+    fn an_extra_mod_is_blocked_only_when_the_pack_forbids_custom_mods() {
+        let inst = Instance::new("extra", &[("mods/a.jar", "a")]);
+        let data = inst.data(&["mods/a.jar"]);
+        inst.write("mods/cheat.jar", "x");
+
+        let strict = inst.verify(&data, false, false, &[]);
+        assert!(unauthorized(&strict, "mods/cheat.jar"), "{:?}", strict.issues);
+
+        let open = inst.verify(&data, true, true, &[]);
+        assert!(open.is_valid, "{:?}", open.issues);
+    }
+
+    #[test]
+    fn with_custom_mods_allowed_the_pack_mods_may_be_swapped_or_removed() {
+        // "Open" mode by design: the player may replace or delete mods, so neither an edited nor a
+        // missing pack mod blocks launch (verify_integrity skips the categories the player may change)
+        let inst = Instance::new("open", &[("mods/a.jar", "a"), ("mods/b.jar", "b")]);
+        let data = inst.data(&["mods/a.jar", "mods/b.jar"]);
+        inst.write("mods/a.jar", "replaced");
+        inst.remove("mods/b.jar");
+        let result = inst.verify(&data, true, false, &[]);
+        assert!(result.is_valid, "{:?}", result.issues);
+    }
+
+    #[test]
+    fn an_uppercase_jar_extension_is_still_checked() {
+        let inst = Instance::new("upper", &[("mods/a.jar", "a")]);
+        let data = inst.data(&["mods/a.jar"]);
+        inst.write("mods/Sneaky.JAR", "x");
+        let result = inst.verify(&data, false, false, &[]);
+        assert!(unauthorized(&result, "mods/Sneaky.JAR"), "{:?}", result.issues);
+    }
+
+    #[test]
+    fn files_that_are_not_jars_in_mods_do_not_block_launch() {
+        // A disabled mod and a readme dropped in mods/ never load as mods
+        let inst = Instance::new("notjars", &[("mods/a.jar", "a")]);
+        let data = inst.data(&["mods/a.jar"]);
+        inst.write("mods/b.jar.disabled", "x");
+        inst.write("mods/README.txt", "x");
+        let result = inst.verify(&data, false, false, &[]);
+        assert!(result.is_valid, "{:?}", result.issues);
+    }
+
+    #[test]
+    fn editing_configs_and_game_files_never_blocks_launch() {
+        let inst = Instance::new(
+            "gamefiles",
+            &[("mods/a.jar", "a"), ("config/mod.toml", "v1"), ("options.txt", "fov:70")],
+        );
+        let data = inst.data(&["mods/a.jar"]);
+        inst.write("config/mod.toml", "v2");
+        inst.write("options.txt", "fov:90");
+        inst.write("saves/world/level.dat", "x");
+        inst.write("logs/latest.log", "x");
+        let result = inst.verify(&data, false, false, &[]);
+        assert!(result.is_valid, "{:?}", result.issues);
+    }
+
+    #[test]
+    fn a_protected_path_the_game_rewrites_is_ignored_so_it_cannot_block_everyone() {
+        let inst = Instance::new("volatile", &[("mods/a.jar", "a"), ("config/mod.toml", "v1")]);
+        let data = inst.data(&["mods/a.jar", "config/mod.toml"]);
+        inst.write("config/mod.toml", "v2");
+        // "config" is on the never-protect list: even listed as protected it is not enforced
+        let result = inst.verify(&data, false, false, &["config"]);
+        assert!(result.is_valid, "{:?}", result.issues);
+    }
+
+    #[test]
+    fn protected_paths_are_enforced_even_when_custom_mods_are_allowed() {
+        let inst = Instance::new(
+            "protected",
+            &[("mods/a.jar", "a"), ("kubejs/server_scripts/rules.js", "ok")],
+        );
+        let data = inst.data(&["mods/a.jar", "kubejs/server_scripts/rules.js"]);
+        let protected = ["kubejs/server_scripts"];
+
+        let clean = inst.verify(&data, true, true, &protected);
+        assert!(clean.is_valid, "{:?}", clean.issues);
+
+        inst.write("kubejs/server_scripts/rules.js", "edited");
+        inst.write("kubejs/server_scripts/new.js", "added");
+        let result = inst.verify(&data, true, true, &protected);
+        assert!(modified(&result, "kubejs/server_scripts/rules.js"), "{:?}", result.issues);
+        assert!(unauthorized(&result, "kubejs/server_scripts/new.js"), "{:?}", result.issues);
+
+        inst.remove("kubejs/server_scripts/rules.js");
+        let gone = inst.verify(&data, true, true, &protected);
+        assert!(missing(&gone, "kubejs/server_scripts/rules.js"), "{:?}", gone.issues);
+    }
+
+    #[test]
+    fn mods_and_resourcepacks_in_subfolders_of_the_install_list_do_not_block_launch() {
+        let inst = Instance::new(
+            "nested",
+            &[("mods/a.jar", "a"), ("mods/sub/b.jar", "b"), ("resourcepacks/pack/r.zip", "r")],
+        );
+        let data = inst.data(&["mods/a.jar", "mods/sub/b.jar", "resourcepacks/pack/r.zip"]);
+        let result = inst.verify(&data, false, false, &[]);
+        assert!(result.is_valid, "{:?}", result.issues);
+    }
+
+    #[test]
+    fn an_uppercase_zip_extension_in_resourcepacks_is_still_checked() {
+        let inst = Instance::new("upperzip", &[("mods/a.jar", "a")]);
+        let data = inst.data(&["mods/a.jar"]);
+        inst.write("resourcepacks/Extra.ZIP", "x");
+        let result = inst.verify(&data, false, false, &[]);
+        assert!(unauthorized(&result, "resourcepacks/Extra.ZIP"), "{:?}", result.issues);
+    }
+
+    #[test]
+    fn edited_integrity_data_is_rejected_before_looking_at_files() {
+        let inst = Instance::new("signature", &[("mods/a.jar", "a")]);
+        let mut data = inst.data(&["mods/a.jar"]);
+        // Someone edits instance.json to approve a different hash without re-signing
+        data.file_hashes.insert("mods/a.jar".to_string(), "0".repeat(64));
+        let result = inst.verify(&data, false, false, &[]);
+        assert!(!result.is_valid);
+        assert!(matches!(result.issues.as_slice(), [IntegrityIssue::InvalidSignature]), "{:?}", result.issues);
+    }
+
+    #[test]
+    fn the_player_can_toggle_custom_resourcepacks_without_touching_mods_protection() {
+        let inst = Instance::new("rp", &[("mods/a.jar", "a"), ("resourcepacks/r.zip", "r")]);
+        let data = inst.data(&["mods/a.jar", "resourcepacks/r.zip"]);
+        inst.write("resourcepacks/extra.zip", "x");
+        inst.write("mods/extra.jar", "x");
+        // Resource packs open, mods locked: only the mod is reported
+        let result = inst.verify(&data, false, true, &[]);
+        assert!(unauthorized(&result, "mods/extra.jar"), "{:?}", result.issues);
+        assert!(!unauthorized(&result, "resourcepacks/extra.zip"), "{:?}", result.issues);
+    }
+}
