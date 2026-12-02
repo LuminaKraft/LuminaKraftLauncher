@@ -208,9 +208,12 @@ export function HomePage({ onNavigate }: HomePageProps) {
         </h1>
       </div>
 
+      {/* Wide window: sections on the left, "coming soon" as a side column */}
+      <div className={`grid gap-8 ${comingSoonModpacks.length > 0 ? 'xl:grid-cols-[minmax(0,1fr)_24rem]' : ''}`}>
+
       {/* Jump back in Section */}
       {recentInstances.length > 0 && (
-        <section>
+        <section className="xl:col-start-1">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-bold text-fg flex items-center gap-2">
               <Play className="w-5 h-5" />
@@ -243,7 +246,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
       {/* Coming Soon Section */}
       {comingSoonModpacks.length > 0 && (
-        <section>
+        <section className="xl:col-start-2 xl:row-start-1 xl:row-span-3">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-bold text-fg flex items-center gap-2">
               <Clock className="w-5 h-5" />
@@ -270,7 +273,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
       )}
 
       {/* Featured Section */}
-      <section>
+      <section className="xl:col-start-1">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-bold text-fg">
             {t('home.featured.title')}
@@ -312,7 +315,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
       {/* Discover Section */}
       {discoverModpacks.length > 0 && (
-        <section>
+        <section className="xl:col-start-1">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-bold text-fg">
               {t('home.discover.title')}
@@ -344,6 +347,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
           </div>
         </section>
       )}
+      </div>
     </div>
   );
 }
