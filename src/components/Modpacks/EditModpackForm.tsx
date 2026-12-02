@@ -440,41 +440,36 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
       return zipFile!;
     }
 
-    // Create updated ZIP with overrides using JSZip
-    try {
-      // Read original ZIP
-      const originalZipBuffer = await zipFile.arrayBuffer();
-      const originalZip = new JSZip();
-      await originalZip.loadAsync(originalZipBuffer);
+    // Create updated ZIP with overrides using JSZip. A failure goes up to the caller:
+    // uploading the original instead would publish the version without the added files
+    // Read original ZIP
+    const originalZipBuffer = await zipFile.arrayBuffer();
+    const originalZip = new JSZip();
+    await originalZip.loadAsync(originalZipBuffer);
 
-      // Add uploaded files to appropriate overrides folder based on file type
-      for (const file of pendingUploadedFiles.values()) {
-        const fileBuffer = await file.arrayBuffer();
+    // Add uploaded files to appropriate overrides folder based on file type
+    for (const file of pendingUploadedFiles.values()) {
+      const fileBuffer = await file.arrayBuffer();
 
-        // Determine target folder based on file extension
-        let filePath: string;
-        if (file.name.endsWith('.jar')) {
-          filePath = `overrides/mods/${file.name}`;
-        } else if (file.name.endsWith('.zip')) {
-          filePath = `overrides/resourcepacks/${file.name}`;
-        } else {
-          console.warn(`[ZIP] Unknown file extension, skipping: ${file.name}`);
-          continue;
-        }
-
-        originalZip.file(filePath, fileBuffer);
+      // Determine target folder based on file extension
+      let filePath: string;
+      if (file.name.endsWith('.jar')) {
+        filePath = `overrides/mods/${file.name}`;
+      } else if (file.name.endsWith('.zip')) {
+        filePath = `overrides/resourcepacks/${file.name}`;
+      } else {
+        console.warn(`[ZIP] Unknown file extension, skipping: ${file.name}`);
+        continue;
       }
 
-      // Generate new ZIP
-      const updatedZipBlob = await originalZip.generateAsync({ type: 'blob' });
-      const updatedFile = new File([updatedZipBlob], zipFile.name, { type: 'application/zip' });
-
-      return updatedFile;
-    } catch (error) {
-      console.error('[ZIP] Failed to create updated ZIP, using original:', error);
-      toast.error(t('errors.failedCreateZip'));
-      return zipFile!;
+      originalZip.file(filePath, fileBuffer);
     }
+
+    // Generate new ZIP
+    const updatedZipBlob = await originalZip.generateAsync({ type: 'blob' });
+    const updatedFile = new File([updatedZipBlob], zipFile.name, { type: 'application/zip' });
+
+    return updatedFile;
   };
 
   const handleUploadNewVersion = async () => {
