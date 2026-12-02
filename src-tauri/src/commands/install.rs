@@ -98,8 +98,21 @@ pub(crate) async fn backup_worlds_before_install(app: &tauri::AppHandle, modpack
     }
 }
 
+/// The catalog commands only download: any other value would be read as a local file, and a
+/// network path (`\\host\share`) would also hand the player's Windows credentials to that host.
+/// Files from disk go through `install_modpack_from_local_zip`. Empty means no ZIP at all.
+fn require_web_url(url: &str) -> Result<(), String> {
+    // Same test as launcher::zip_source, which is what decides between downloading and reading
+    if url.is_empty() || url.starts_with("http://") || url.starts_with("https://") {
+        Ok(())
+    } else {
+        Err(format!("INVALID_URL: the modpack address is not a web address: {}", url))
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn install_modpack_with_minecraft(app: tauri::AppHandle, modpack: Modpack, settings: UserSettings) -> Result<(), String> {
+    require_web_url(&modpack.url_modpack_zip)?;
     run_install(app, modpack, settings, false, ProgressEvent::WithRawMessage)
         .await
         .map(|_| ())
@@ -108,6 +121,7 @@ pub(crate) async fn install_modpack_with_minecraft(app: tauri::AppHandle, modpac
 
 #[tauri::command]
 pub(crate) async fn install_modpack_with_failed_tracking(app: tauri::AppHandle, modpack: Modpack, settings: UserSettings, force_clean_install: Option<bool>) -> Result<Vec<serde_json::Value>, String> {
+    require_web_url(&modpack.url_modpack_zip)?;
     run_install(app, modpack, settings, force_clean_install.unwrap_or(false), ProgressEvent::MessagesOnly)
         .await
         .map_err(|e| format!("Failed to install modpack: {}", e))
@@ -461,4 +475,19 @@ pub(crate) async fn create_modpack_with_overrides(
     .await
     .map_err(|e| format!("Task join error: {}", e))?
     .map_err(|e| format!("Failed to create modpack with overrides: {}", e))
+}
+
+#[cfg(test)]
+mod web_url_tests {
+    use super::require_web_url;
+
+    #[test]
+    fn catalog_installs_only_take_web_addresses_or_none() {
+        for url in ["", "https://cdn.example.com/pack.zip", "http://127.0.0.1:54321/pack.mrpack"] {
+            assert!(require_web_url(url).is_ok(), "{url:?}");
+        }
+        for url in [r"\\attacker\share\pack.zip", r"C:\Users\me\pack.zip", "/etc/pack.zip", "file:///C:/pack.zip", "HTTPS://x/p.zip", " https://x/p.zip"] {
+            assert!(require_web_url(url).unwrap_err().starts_with("INVALID_URL"), "{url:?}");
+        }
+    }
 }
