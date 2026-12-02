@@ -5,6 +5,23 @@ All notable changes to the LuminaKraft Launcher will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.11-beta.4] - 2026-12-02
+
+### 🐛 **Bug Fixes**
+- **Microsoft login no longer hangs without a network**: sign-in and token refresh now give up when the connection stalls (10 s to connect, 30 s without data) and show an error instead of staying stuck.
+- **Modpacks with a protected path that is a file** no longer block the launch.
+- **The launcher window always comes back after the game closes**, even if hiding it to the tray or updating Discord status hit an error.
+
+### ⚡ **Performance**
+- **Lighter start-up**: the ZIP library is no longer loaded when the launcher opens, only when a page that needs it is used.
+
+### 🌍 **Translations**
+- Image descriptions and form placeholders that were hardcoded now follow the selected language (Spanish and English).
+
+### 🔧 **UX Improvements**
+- The Minecraft versions card in Settings can be opened and used with the keyboard.
+- External links (Discord, About and dialogs) now all open in your default browser in the same way.
+
 ## [0.1.11] - 2026-12-01
 
 ### ✨ **New Features**
