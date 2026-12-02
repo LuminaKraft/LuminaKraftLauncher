@@ -107,6 +107,19 @@ const readAll = (entry: FsEntry): Promise<FsEntry[]> =>
     next();
   });
 
+/**
+ * Whether a dropped DIRECTORY can hold anything the pack accepts. A whole `.minecraft` has
+ * `saves/`, `versions/`, `logs/`... with thousands of files that would eat the file budget
+ * before `mods/` is reached, so those are not even opened. The dropped folder itself may be a
+ * wrapper (`MyPack/mods`), hence the one level of tolerance.
+ */
+export function shouldWalkDir(fullPath: string): boolean {
+  const parts = fullPath.replace(/\\/g, '/').split('/').filter(Boolean);
+  const isDir = (p: string) => (ALLOWED_DIRS as readonly string[]).includes(p);
+  if (parts.length <= 1) return true;
+  return isDir(parts[0]) || isDir(parts[1]);
+}
+
 async function walk(entry: FsEntry, out: { rawPath: string; file: File }[], budget: { left: number }): Promise<void> {
   if (budget.left <= 0) return;
   if (entry.isFile && entry.file) {
@@ -114,6 +127,7 @@ async function walk(entry: FsEntry, out: { rawPath: string; file: File }[], budg
     budget.left -= 1;
     out.push({ rawPath: entry.fullPath, file });
   } else if (entry.isDirectory && entry.createReader) {
+    if (!shouldWalkDir(entry.fullPath)) return;
     for (const child of await readAll(entry)) await walk(child, out, budget);
   }
 }

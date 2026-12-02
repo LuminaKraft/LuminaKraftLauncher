@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import JSZip from 'jszip';
 import {
-  sanitizeRelPath, classifyDroppedPath, admit, buildTree, checkState, addSelectedToZip,
+  sanitizeRelPath, classifyDroppedPath, admit, buildTree, checkState, addSelectedToZip, shouldWalkDir,
   MAX_FILE_BYTES, type DroppedFile,
 } from '../droppedFiles';
 
@@ -73,5 +73,23 @@ describe('tree and zip', () => {
     const zip = new JSZip();
     await addSelectedToZip(zip, [{ path: '../evil.jar', file: file('e.jar'), selected: true }], 'overrides/');
     expect(Object.keys(zip.files)).toEqual([]);
+  });
+});
+
+describe('shouldWalkDir', () => {
+  it('opens the dropped folder, allowed folders and wrapper/allowed pairs', () => {
+    expect(shouldWalkDir('/MyPack')).toBe(true);
+    expect(shouldWalkDir('/mods')).toBe(true);
+    expect(shouldWalkDir('/mods/client')).toBe(true);
+    expect(shouldWalkDir('/MyPack/config')).toBe(true);
+    expect(shouldWalkDir('/MyPack/config/jei')).toBe(true);
+  });
+
+  it('does not open the heavy folders of a whole .minecraft', () => {
+    expect(shouldWalkDir('/.minecraft/saves')).toBe(false);
+    expect(shouldWalkDir('/.minecraft/versions')).toBe(false);
+    expect(shouldWalkDir('/.minecraft/logs')).toBe(false);
+    expect(shouldWalkDir('/saves/world/region')).toBe(false);
+    expect(shouldWalkDir(String.raw`\saves\world\region`)).toBe(false); // Windows separators
   });
 });
