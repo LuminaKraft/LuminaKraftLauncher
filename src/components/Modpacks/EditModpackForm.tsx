@@ -719,10 +719,10 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
   };
 
   return (
-    <div className="max-w-6xl mx-auto p-6">
+    <div className="mx-auto w-full max-w-6xl p-4 lg:p-6 xl:max-w-[88rem]">
       <div className="flex justify-between items-center mb-8">
         <div>
-          <h1 className="text-3xl font-bold text-fg flex items-center gap-3">
+          <h1 className="text-2xl font-bold text-fg flex items-center gap-3">
             {formData.name.en}
             <span className={`text-sm px-3 py-1 rounded-full border ${formData.isActive
               ? 'bg-green-900/30 text-green-400 border-green-800'
@@ -734,16 +734,18 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
           <p className="text-fg-muted mt-1">v{formData.version} • {formData.modloader} {formData.modloaderVersion}</p>
         </div>
         <button
+          type="button"
           onClick={handleClose}
+          aria-label={t('app.close')}
           className="p-2 text-fg-muted hover:text-fg-secondary rounded-lg hover:bg-surface transition-colors"
         >
-          <X className="w-6 h-6" />
+          <X className="w-6 h-6" aria-hidden="true" />
         </button>
       </div>
 
       <div className="flex flex-col md:flex-row gap-8">
         {/* Sidebar Navigation */}
-        <div className="w-full md:w-64 flex-shrink-0">
+        <div className="w-full md:w-52 xl:w-64 flex-shrink-0">
           <div className="bg-surface rounded-lg shadow-sm overflow-hidden sticky top-6">
             {tabs.map((tab) => (
               <button
@@ -897,7 +899,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                 </div>
               </div>
 
-              <div className="flex justify-end">
+              <div className="sticky bottom-0 z-sticky -mx-4 flex justify-end border-t border-line bg-app/95 px-4 py-3 backdrop-blur lg:-mx-6 lg:px-6 xl:mx-0 xl:px-0">
                 <button
                   onClick={handleSaveGeneral}
                   disabled={isUpdating}
@@ -1129,7 +1131,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                   </div>
                 )}
 
-                <div className="flex justify-end mt-6">
+                <div className="mt-6 sticky bottom-0 z-sticky -mx-4 flex justify-end border-t border-line bg-app/95 px-4 py-3 backdrop-blur lg:-mx-6 lg:px-6 xl:mx-0 xl:px-0">
                   <button
                     onClick={handleSaveFeatures}
                     disabled={isUpdating}
