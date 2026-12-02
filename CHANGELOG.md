@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### 🐛 **Bug Fixes**
 - **Microsoft login no longer hangs without a network**: sign-in and token refresh now give up when the connection stalls (10 s to connect, 30 s without data) and show an error instead of staying stuck.
 - **Modpacks with a protected path that is a file** no longer block the launch.
+- **Protected files added by hand are now detected**: if a modpack protects a single file it does not include, creating that file yourself now shows up in the integrity check as an unauthorized file, the same as files added to protected folders.
 - **The launcher window always comes back after the game closes**, even if hiding it to the tray or updating Discord status hit an error.
 
 ### ⚡ **Performance**
