@@ -1,0 +1,53 @@
+/** What the catalog shows for a modpack, written before its new file is uploaded */
+export interface PublishedState {
+  version: string;
+  /** Left out when the new file says nothing about RAM */
+  recommendedRam?: number | null;
+}
+
+export type PublishVersionResult<T> =
+  | { status: 'uploaded'; upload: T }
+  /** Nothing was changed */
+  | { status: 'not-started'; error: unknown }
+  /** The upload failed; `reverted` or `revert-failed` says what the catalog shows now */
+  | { status: 'reverted' | 'revert-failed'; error: unknown };
+
+export interface PublishVersionSteps<T> {
+  readCurrent: () => Promise<PublishedState>;
+  save: (_state: PublishedState) => Promise<{ success: boolean; error?: string }>;
+  upload: () => Promise<T>;
+}
+
+/**
+ * The edge function creates the version entry from `modpacks.version`, so the number has to
+ * be saved before the upload. If the upload then fails, the previous one is put back:
+ * otherwise players were offered an update that had no file.
+ */
+export async function publishVersion<T>(steps: PublishVersionSteps<T>, next: PublishedState): Promise<PublishVersionResult<T>> {
+  const save = async (state: PublishedState) => {
+    const { success, error } = await steps.save(state);
+    if (!success) throw new Error(error || 'Failed to update modpack');
+  };
+
+  let previous: PublishedState;
+  try {
+    previous = await steps.readCurrent();
+    await save(next);
+  } catch (error) {
+    return { status: 'not-started', error };
+  }
+
+  try {
+    return { status: 'uploaded', upload: await steps.upload() };
+  } catch (error) {
+    const restore: PublishedState = { version: previous.version };
+    if (next.recommendedRam !== undefined) restore.recommendedRam = previous.recommendedRam ?? null;
+    try {
+      await save(restore);
+      return { status: 'reverted', error };
+    } catch (revertError) {
+      console.error('Could not restore the previous version:', revertError);
+      return { status: 'revert-failed', error };
+    }
+  }
+}
