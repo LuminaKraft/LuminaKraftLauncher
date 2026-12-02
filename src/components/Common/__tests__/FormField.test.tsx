@@ -45,6 +45,12 @@ describe('FormField', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Required');
   });
 
+  it('lets a form replace the label classes', () => {
+    render(<FormField label="Name" labelClassName="block mb-2">{(field) => <input {...field} />}</FormField>);
+    expect(screen.getByText('Name')).toHaveClass('block', 'mb-2');
+    expect(screen.getByText('Name')).not.toHaveClass('text-sm');
+  });
+
   it('applies the wrapper class', () => {
     const { container } = render(
       <FormField label="Icon" className="md:col-span-2">{(field) => <input {...field} />}</FormField>,

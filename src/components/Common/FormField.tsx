@@ -20,6 +20,8 @@ export interface FormFieldProps {
   size?: 'md' | 'sm';
   /** Classes of the wrapper, e.g. `md:col-span-2` */
   className?: string;
+  /** Replaces the label classes when a form needs another size or spacing */
+  labelClassName?: string;
 }
 
 const LABEL_SIZES = {
@@ -32,7 +34,7 @@ const LABEL_SIZES = {
  * announce the field and clicking the label does not focus it (accessibility audit, P1).
  * Usage: <FormField label={name}>{(field) => <input {...field} className="..." />}</FormField>
  */
-export function FormField({ label, children, hint, error, size = 'md', className }: FormFieldProps) {
+export function FormField({ label, children, hint, error, size = 'md', className, labelClassName }: FormFieldProps) {
   const id = React.useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
@@ -44,7 +46,7 @@ export function FormField({ label, children, hint, error, size = 'md', className
 
   return (
     <div className={className}>
-      <label htmlFor={id} className={`block font-medium mb-1 ${LABEL_SIZES[size]}`}>{label}</label>
+      <label htmlFor={id} className={labelClassName ?? `block font-medium mb-1 ${LABEL_SIZES[size]}`}>{label}</label>
       {children(control)}
       {hint && <p id={hintId} className="text-xs text-fg-muted mt-1">{hint}</p>}
       {error && <p id={errorId} role="alert" className="text-xs text-danger mt-1">{error}</p>}
