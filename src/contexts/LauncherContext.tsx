@@ -14,6 +14,7 @@ import { IntegrityErrorModal } from '../components/Modpacks/IntegrityErrorModal'
 import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
 import { reduceModpackProgress } from '../utils/progressEta';
+import { shouldApplyDiskState } from '../utils/modpackStateRefresh';
 
 // Define LauncherState here since it is missing from types
 interface LauncherState {
@@ -100,6 +101,7 @@ type LauncherAction =
   | { type: 'SET_LANGUAGE'; payload: string }
   | { type: 'SET_USER_SETTINGS'; payload: UserSettings }
   | { type: 'SET_MODPACK_STATE'; payload: { id: string; state: ModpackState } }
+  | { type: 'SYNC_MODPACK_STATE'; payload: { id: string; state: ModpackState } }
   | { type: 'UPDATE_MODPACK_PROGRESS'; payload: { id: string; progress: ProgressInfo } }
   | { type: 'SET_ONLINE'; payload: boolean }
   | { type: 'SET_USER_PERMISSIONS'; payload: UserPermissions | null };
@@ -138,6 +140,16 @@ function launcherReducer(state: LauncherState, action: LauncherAction): Launcher
     case 'SET_USER_SETTINGS':
       return { ...state, userSettings: action.payload };
     case 'SET_MODPACK_STATE':
+      return {
+        ...state,
+        modpackStates: {
+          ...state.modpackStates,
+          [action.payload.id]: action.payload.state,
+        },
+      };
+    case 'SYNC_MODPACK_STATE':
+      // Decided here because the reducer sees the latest status; the caller may not
+      if (!shouldApplyDiskState(state.modpackStates[action.payload.id]?.status)) return state;
       return {
         ...state,
         modpackStates: {
@@ -675,6 +687,12 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // A status read from disk. Never applied over a card another action is working on
+  const syncModpackState = (id: string, modpackState: ModpackState) => {
+    if (busyModpacksRef.current.has(id) || backgroundInstallsRef.current.has(id)) return;
+    dispatch({ type: 'SYNC_MODPACK_STATE', payload: { id, state: modpackState } });
+  };
+
   const loadModpackStates = async () => {
     // 1. Load local modpacks that are not in server data (or if server data not loaded yet)
     try {
@@ -686,13 +704,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         // If server data is not yet loaded, we treat all local modpacks as "installed"
         // If server data IS loaded, we only add if not already handled by server data loop
         if (!state.modpacksData || !serverModpackIds.has(localModpack.id)) {
-          dispatch({
-            type: 'SET_MODPACK_STATE',
-            payload: {
-              id: localModpack.id,
-              state: createModpackState('installed'),
-            },
-          });
+          syncModpackState(localModpack.id, createModpackState('installed'));
         }
       }
     } catch (error) {
@@ -707,24 +719,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       state.modpacksData.modpacks.map(async (modpack) => {
         try {
           const status = await launcherService.getModpackStatus(modpack.id);
-          dispatch({
-            type: 'SET_MODPACK_STATE',
-            payload: {
-              id: modpack.id,
-              state: createModpackState(status),
-            },
-          });
+          syncModpackState(modpack.id, createModpackState(status));
         } catch (error) {
           console.error(`Error loading state for modpack ${modpack.id}:`, error);
-          dispatch({
-            type: 'SET_MODPACK_STATE',
-            payload: {
-              id: modpack.id,
-              state: createModpackState('error', {
-                error: 'Error loading state'
-              }),
-            },
-          });
+          syncModpackState(modpack.id, createModpackState('error', { error: 'Error loading state' }));
         }
       })
     );
@@ -788,24 +786,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           for (const modpack of modpacksData.modpacks) {
             try {
               const status = await launcherService.getModpackStatus(modpack.id);
-              dispatch({
-                type: 'SET_MODPACK_STATE',
-                payload: {
-                  id: modpack.id,
-                  state: createModpackState(status),
-                },
-              });
+              syncModpackState(modpack.id, createModpackState(status));
             } catch (modpackError) {
               console.warn(`Error loading data for modpack ${modpack.id}:`, modpackError);
-              dispatch({
-                type: 'SET_MODPACK_STATE',
-                payload: {
-                  id: modpack.id,
-                  state: createModpackState('error', {
-                    error: 'Error loading modpack data'
-                  }),
-                },
-              });
+              syncModpackState(modpack.id, createModpackState('error', { error: 'Error loading modpack data' }));
             }
           }
         }
@@ -2012,6 +1996,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           type: 'SET_MODPACK_STATE',
           payload: { id: safeName, state: createModpackState('not_installed') },
         });
+        busyModpacksRef.current.delete(safeName);
+        claimedImportId = null;
         await loadModpackStates();
         throw installError;
       } finally {
@@ -2035,6 +2021,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       }
 
       // Reload instance states to reflect the new installation
+      busyModpacksRef.current.delete(safeName);
+      claimedImportId = null;
       await loadModpackStates();
     } catch (error) {
       // A cancel asked for by the player is not an error; the caller reports it
