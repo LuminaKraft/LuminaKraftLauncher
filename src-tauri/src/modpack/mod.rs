@@ -13,6 +13,8 @@ pub struct ManifestText {
     /// `modrinth.index.json` (a `.mrpack`) rather than CurseForge's `manifest.json`
     pub is_modrinth: bool,
     pub manifest: String,
+    /// Files the pack already brings in `overrides/mods/` and `overrides/resourcepacks/`
+    pub override_files: Vec<String>,
 }
 
 /// Biggest manifest accepted. A pack with hundreds of mods is well under 2 MB.
@@ -28,6 +30,13 @@ pub fn read_manifest_text(zip_path: &std::path::Path) -> anyhow::Result<Manifest
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|e| anyhow::anyhow!("Not a valid ZIP file ({}): {}", zip_path.display(), e))?;
 
+    let override_files: Vec<String> = archive
+        .file_names()
+        .filter(|name| name.starts_with("overrides/mods/") || name.starts_with("overrides/resourcepacks/"))
+        .filter(|name| !name.ends_with('/'))
+        .map(str::to_owned)
+        .collect();
+
     for (name, is_modrinth) in [("modrinth.index.json", true), ("manifest.json", false)] {
         let Ok(entry) = archive.by_name(name) else { continue };
         if entry.size() > MAX_MANIFEST_BYTES {
@@ -38,7 +47,7 @@ pub fn read_manifest_text(zip_path: &std::path::Path) -> anyhow::Result<Manifest
             .take(MAX_MANIFEST_BYTES)
             .read_to_string(&mut manifest)
             .map_err(|e| anyhow::anyhow!("Could not read {} from the ZIP: {}", name, e))?;
-        return Ok(ManifestText { is_modrinth, manifest });
+        return Ok(ManifestText { is_modrinth, manifest, override_files });
     }
     Err(anyhow::anyhow!("No manifest found in ZIP file (expected manifest.json or modrinth.index.json)"))
 }
@@ -70,7 +79,23 @@ mod manifest_tests {
     fn reads_a_modrinth_manifest_before_a_curseforge_one() {
         let dir = temp("mr");
         let path = zip_with(&dir, "pack.mrpack", &[("overrides/x.txt", "x"), ("modrinth.index.json", "{\"name\":\"A\"}")]);
-        assert_eq!(read_manifest_text(&path).unwrap(), ManifestText { is_modrinth: true, manifest: "{\"name\":\"A\"}".into() });
+        assert_eq!(read_manifest_text(&path).unwrap(), ManifestText { is_modrinth: true, manifest: "{\"name\":\"A\"}".into(), override_files: vec![] });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lists_the_mods_and_resourcepacks_the_pack_brings() {
+        let dir = temp("overrides");
+        let path = zip_with(&dir, "pack.zip", &[
+            ("manifest.json", "{}"),
+            ("overrides/mods/a.jar", "a"),
+            ("overrides/resourcepacks/b.zip", "b"),
+            ("overrides/config/c.toml", "c"),
+            ("mods/d.jar", "d"),
+        ]);
+        let mut files = read_manifest_text(&path).unwrap().override_files;
+        files.sort();
+        assert_eq!(files, ["overrides/mods/a.jar", "overrides/resourcepacks/b.zip"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

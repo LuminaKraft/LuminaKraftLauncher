@@ -38,7 +38,7 @@ export function importedModpackId(manifestName: unknown, filePath: string): stri
  * Manifest of a modpack file. The backend reads just that entry from the ZIP: reading the
  * whole file here (it can be hundreds of MB) used to fill the web view's memory.
  */
-export async function readModpackManifest(filePath: string): Promise<{ manifest: any; isModrinth: boolean }> {
-  const result = await invoke<{ manifest: string; isModrinth: boolean }>('read_modpack_manifest', { filePath });
-  return { manifest: JSON.parse(result.manifest), isModrinth: result.isModrinth };
+export async function readModpackManifest(filePath: string): Promise<{ manifest: any; isModrinth: boolean; overrideFiles: string[] }> {
+  const result = await invoke<{ manifest: string; isModrinth: boolean; overrideFiles: string[] }>('read_modpack_manifest', { filePath });
+  return { manifest: JSON.parse(result.manifest), isModrinth: result.isModrinth, overrideFiles: result.overrideFiles };
 }

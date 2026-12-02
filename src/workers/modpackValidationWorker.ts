@@ -1,5 +1,6 @@
 // Web Worker for processing large ZIP files without blocking the UI
 import JSZip from 'jszip';
+import { modsInOverrides } from '../utils/modsInOverrides';
 
 interface ModpackManifest {
   name: string;
@@ -112,14 +113,7 @@ self.onmessage = async (event: MessageEvent<ValidationRequest>) => {
       const modsWithoutUrl = modsInfo.filter((mod: ModFileInfo) => !mod.downloadUrl || mod.downloadUrl === '');
 
       // Check which mods and resourcepacks are in overrides/
-      const modsInOverridesList: string[] = [];
-      for (const mod of modsWithoutUrl) {
-        const modsFilePath = `overrides/mods/${mod.fileName}`;
-        const resourcepackFilePath = `overrides/resourcepacks/${mod.fileName}`;
-        if (zip.file(modsFilePath) || zip.file(resourcepackFilePath)) {
-          modsInOverridesList.push(mod.fileName);
-        }
-      }
+      const modsInOverridesList = modsInOverrides(modsWithoutUrl, (path) => !!zip.file(path));
 
       // Send result back to main thread
       self.postMessage({
