@@ -16,6 +16,7 @@ describe('classifyMicrosoftAuthError', () => {
 
   it('separates network problems and falls back to a generic message', () => {
     expect(classifyMicrosoftAuthError('error sending request for url (https://login.live.com)')).toBe('auth.authNetwork');
+    expect(classifyMicrosoftAuthError('error decoding response body')).toBe('auth.authNetwork');
     expect(classifyMicrosoftAuthError('something unexpected')).toBe('auth.authFailed');
     expect(classifyMicrosoftAuthError(undefined)).toBe('auth.authFailed');
   });

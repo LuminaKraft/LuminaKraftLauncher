@@ -37,6 +37,8 @@ export function classifyMicrosoftAuthError(error: unknown): MicrosoftAuthErrorKe
   }
   if (
     message.includes('error sending request') ||
+    // reqwest's text when the connection goes silent while the body is being read (read timeout)
+    message.includes('error decoding response body') ||
     message.includes('network') ||
     message.includes('dns') ||
     message.includes('connection')

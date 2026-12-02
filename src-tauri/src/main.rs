@@ -1140,9 +1140,27 @@ async fn create_microsoft_auth_link() -> Result<String, String> {
     }
 }
 
+/// HTTP client for the Microsoft sign-in calls. `Client::new()` has no timeouts at all, so a
+/// network that accepts the connection and then goes silent left the login waiting forever.
+/// The read timeout is per read (idle), not a cap on the whole sign-in chain.
+/// Not covered: lyceris builds its own client for the last profile request
+/// (`get_profile`), which keeps having no timeout.
+fn auth_client() -> reqwest::Client {
+    auth_client_with(std::time::Duration::from_secs(10), std::time::Duration::from_secs(30))
+}
+
+fn auth_client_with(connect: std::time::Duration, read: std::time::Duration) -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(connect)
+        .read_timeout(read)
+        .build()
+        // Only fails when the TLS backend cannot start; fall back to the old behaviour
+        .unwrap_or_else(|_| reqwest::Client::new())
+}
+
 #[tauri::command]
 async fn authenticate_microsoft(code: String) -> Result<MicrosoftAccount, String> {
-    let client = reqwest::Client::new();
+    let client = auth_client();
     match lyceris::auth::microsoft::authenticate(code, &client).await {
         Ok(account) => Ok(MicrosoftAccount {
             xuid: account.xuid,
@@ -1159,7 +1177,7 @@ async fn authenticate_microsoft(code: String) -> Result<MicrosoftAccount, String
 
 #[tauri::command]
 async fn refresh_microsoft_token(refresh_token: String) -> Result<MicrosoftAccount, String> {
-    let client = reqwest::Client::new();
+    let client = auth_client();
     match lyceris::auth::microsoft::refresh(refresh_token, &client).await {
         Ok(account) => Ok(MicrosoftAccount {
             xuid: account.xuid,
@@ -1894,6 +1912,30 @@ fn log_panics_with_time() {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn auth_client_gives_up_on_a_server_that_never_answers() {
+        use tokio::io::AsyncReadExt;
+        use crate::auth_client_with;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        // Accepts the connection, reads the request and then stays silent
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = sock.read(&mut buf).await;
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        });
+        let client = auth_client_with(
+            std::time::Duration::from_secs(2),
+            std::time::Duration::from_millis(300),
+        );
+        let started = std::time::Instant::now();
+        let result = client.get(format!("http://{}/", addr)).send().await;
+        let err = result.expect_err("a silent server must end in an error");
+        assert!(err.is_timeout(), "expected a timeout, got: {err}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
     use super::validate_modpack_id;
 
     #[test]
