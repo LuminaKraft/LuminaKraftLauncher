@@ -281,6 +281,35 @@ where
     install_with_lock_held(modpack, settings, emit_progress, force_clean_install).await
 }
 
+/// Stores the modpack's tier descriptor in the instance and applies the tier. Returns the
+/// tier now installed, or `None` when the modpack has no (valid) tiers.
+fn apply_installed_tier(instance_dir: &std::path::Path, descriptor_text: Option<&str>, previous: Option<&str>) -> Option<String> {
+    use crate::modpack::tiers;
+    let stored = tiers::descriptor_path(instance_dir);
+    let Some(text) = descriptor_text else {
+        // The new version of the pack dropped its tiers
+        let _ = std::fs::remove_file(&stored);
+        return None;
+    };
+    let descriptor = match tiers::parse_descriptor(text) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("⚠️ Ignoring the modpack's tiers: {}", e);
+            let _ = std::fs::remove_file(&stored);
+            return None;
+        }
+    };
+    let tier = descriptor.choose_tier(previous);
+    if let Err(e) = tiers::apply_tier(instance_dir, &descriptor, &tier) {
+        eprintln!("⚠️ Could not apply tier '{}': {}", tier, e);
+        return None;
+    }
+    if let Err(e) = std::fs::write(&stored, text) {
+        eprintln!("⚠️ Could not store the tier descriptor: {}", e);
+    }
+    Some(tier)
+}
+
 /// The install itself; the caller holds the `InstallGuard` for this modpack
 async fn install_with_lock_held<F>(
     modpack: Modpack,
@@ -433,6 +462,8 @@ where
     // Variables to store modpack processing results
     let mut zip_hash_calculated: Option<String> = None;
     let mut managed_files_set = HashSet::new();
+    // Raw `luminakraft-tiers.json` from the ZIP root, if the modpack ships tiers
+    let mut tier_descriptor_text: Option<String> = None;
     let (failed_mods, zip_hash) = if !modpack.url_modpack_zip.is_empty() {
         // Download and extract modpack
         let temp_zip_path = app_data_dir.join("temp").join(format!("{}.zip", modpack.id));
@@ -684,6 +715,8 @@ where
             Vec::new()
         };
         
+        tier_descriptor_text = crate::modpack::tiers::read_descriptor_text_from_zip(&zip_source);
+
         // Cleanup strictly AFTER processing and hashing
         cleanup_temp_file(&temp_zip_path);
         
@@ -694,6 +727,14 @@ where
 
     // Finalization steps after modpack processing
     emit_progress("progress.savingInstanceConfig".to_string(), 96.0, "saving_instance_config".to_string());
+
+    // Tiers: keep the player's tier across updates, otherwise start on the default one.
+    // Applied BEFORE the integrity hashes so switched-off mods are not tracked as present.
+    let installed_tier = apply_installed_tier(
+        &instance_dirs.instance_dir,
+        tier_descriptor_text.as_deref(),
+        previous_metadata.as_ref().and_then(|m| m.tier.as_deref()),
+    );
 
     // Calculate integrity data (using the zip hash we calculated earlier).
     // Saved for EVERY modpack, protected or not: the file list is what the next update
@@ -736,7 +777,7 @@ where
         custom_protected_paths: modpack.custom_protected_paths.clone(),
         jvm_profile: None,
         java_distribution: None,
-        tier: None,
+        tier: installed_tier,
     };
     if let Some(previous) = &previous_metadata {
         filesystem::carry_over_user_fields(previous, &mut metadata);
