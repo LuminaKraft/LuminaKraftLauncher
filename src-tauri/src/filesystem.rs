@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::io::{BufReader, BufWriter};
+use std::path::{Path, PathBuf};
 use std::fs;
 use std::io::Write;
 use anyhow::{Result, anyhow};
@@ -6,7 +7,6 @@ use chrono::{DateTime, Utc};
 use crate::InstanceMetadata;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
-use tauri::Emitter;
 
 /// Get the path to the launcher data directory
 pub fn get_launcher_data_dir() -> Result<PathBuf> {
@@ -68,6 +68,9 @@ pub fn migrate_caches_to_meta() -> Result<()> {
 /// Get the path to a specific instance directory by modpack ID
 /// This function now looks up instances by their metadata to find the correct folder
 pub fn get_instance_dir(modpack_id: &str) -> Result<PathBuf> {
+    // Every command that touches an instance goes through here, and the fallback below
+    // joins the id as a folder name: an id with a path in it would leave the instances folder
+    crate::validate_modpack_id(modpack_id).map_err(anyhow::Error::msg)?;
     let instances_dir = get_instances_dir()?;
 
     // Look for an instance with this ID
@@ -526,232 +529,97 @@ pub async fn get_instance_last_modified(modpack_id: &str) -> Result<Option<DateT
     Ok(Some(datetime))
 }
 
-/// Add mod and resourcepack files to an existing instance
-///
-/// This function copies files from a temporary location to the instance's appropriate folder:
-/// - .jar files go to mods/ folder (mods)
-/// - .zip files go to resourcepacks/ folder (texture packs/resource packs)
-///
-/// # Arguments
-/// * `modpack_id` - The ID of the modpack instance
-/// * `file_paths` - Vector of paths to the files to copy
-///
-/// # Returns
-/// * `Ok(())` if all files were copied successfully
-/// * `Err` if the instance doesn't exist or copying fails
-pub async fn add_mods_to_instance(modpack_id: &str, file_paths: Vec<PathBuf>) -> Result<()> {
-    let instance_dir = get_instance_dir(modpack_id)?;
-
-    if !instance_dir.exists() {
-        return Err(anyhow!("Instance directory does not exist: {}", modpack_id));
+/// Folder of `overrides/` that a file added by hand goes into, by its extension
+fn override_folder(path: &Path) -> Option<&'static str> {
+    match path.extension().and_then(|s| s.to_str()) {
+        Some("jar") => Some("overrides/mods"),
+        Some("zip") => Some("overrides/resourcepacks"),
+        _ => None,
     }
-
-    // Get or create the mods and resourcepacks folders
-    // The game runs with the instance folder itself as game dir (no .minecraft subfolder)
-    let mods_dir = instance_dir.join("mods");
-    let resourcepacks_dir = instance_dir.join("resourcepacks");
-    fs::create_dir_all(&mods_dir)?;
-    fs::create_dir_all(&resourcepacks_dir)?;
-
-    println!("📦 Adding {} file(s) to instance: {}", file_paths.len(), modpack_id);
-
-    // Copy each file to the appropriate directory based on extension
-    for file_path in file_paths {
-        if !file_path.exists() {
-            println!("⚠️ File does not exist, skipping: {:?}", file_path);
-            continue;
-        }
-
-        let file_name = file_path.file_name()
-            .ok_or_else(|| anyhow!("Invalid file path: {:?}", file_path))?;
-
-        // Determine destination based on file extension
-        let dest_dir = if file_path.extension().and_then(|s| s.to_str()) == Some("jar") {
-            &mods_dir
-        } else if file_path.extension().and_then(|s| s.to_str()) == Some("zip") {
-            &resourcepacks_dir
-        } else {
-            println!("⚠️ Unknown file extension, skipping: {:?}", file_path);
-            continue;
-        };
-
-        let dest_path = dest_dir.join(file_name);
-
-        println!("📁 Copying {:?} to {:?}", file_path, dest_path);
-
-        match fs::copy(&file_path, &dest_path) {
-            Ok(bytes) => {
-                println!("✅ Copied {} bytes successfully", bytes);
-            }
-            Err(e) => {
-                println!("❌ Failed to copy file: {}", e);
-                return Err(anyhow!("Failed to copy file {:?}: {}", file_name, e));
-            }
-        }
-    }
-
-    println!("✅ All files added successfully to instance: {}", modpack_id);
-    Ok(())
 }
 
-/// Create a new modpack ZIP with uploaded files added to overrides
+/// Create a new modpack ZIP with files added to its overrides
 ///
-/// This function takes an existing modpack ZIP file and creates a new ZIP
-/// with additional files added to the overrides/mods/ or overrides/resourcepacks/ folders.
-/// - .jar files are added to overrides/mods/
-/// - .zip files are added to overrides/resourcepacks/
+/// `.jar` files go to `overrides/mods/` and `.zip` files to `overrides/resourcepacks/`,
+/// replacing an entry with the same path; other extensions are ignored.
+/// Everything is streamed from disk: the original entries are copied as they are,
+/// without decompressing them. The output only appears once it is complete, so it may
+/// be the original file itself. Blocking: call it from a blocking thread.
 ///
-/// # Arguments
-/// * `original_zip_path` - Path to the original modpack ZIP file
-/// * `uploaded_files` - Vector of paths to files to add to overrides
-/// * `output_zip_path` - Path where the new ZIP file will be created
-///
-/// # Returns
-/// * `Ok(())` if the ZIP was created successfully
-/// * `Err` if reading/writing fails
-pub async fn create_modpack_with_overrides(
-    original_zip_path: PathBuf,
-    uploaded_files: Vec<PathBuf>,
-    output_zip_path: PathBuf,
-    app_handle: Option<tauri::AppHandle>,
+/// `progress` receives `(stage, message, current, total)`.
+pub fn create_modpack_with_overrides(
+    original_zip_path: &Path,
+    added_files: &[PathBuf],
+    output_zip_path: &Path,
+    progress: impl Fn(&str, &str, usize, usize),
 ) -> Result<()> {
-    use std::io::BufReader;
-    use serde::Serialize;
+    let mut partial = output_zip_path.as_os_str().to_owned();
+    partial.push(".partial");
+    let partial = PathBuf::from(partial);
 
-    #[derive(Clone, Serialize)]
-    struct ZipProgress {
-        current: usize,
-        total: usize,
-        stage: String,
-        message: String,
+    let result = write_zip_with_overrides(original_zip_path, added_files, &partial, &progress)
+        .and_then(|total| {
+            fs::rename(&partial, output_zip_path)?;
+            progress("complete", "ZIP file created successfully!", total, total);
+            Ok(())
+        });
+    if result.is_err() {
+        let _ = fs::remove_file(&partial);
     }
+    result
+}
 
-    let emit_progress = |stage: &str, message: &str, current: usize, total: usize| {
-        if let Some(ref handle) = app_handle {
-            let _ = handle.emit("zip-progress", ZipProgress {
-                current,
-                total,
-                stage: stage.to_string(),
-                message: message.to_string(),
-            });
-        }
-    };
-
-    println!("📦 Creating new modpack ZIP with overrides...");
-    println!("   Original: {:?}", original_zip_path);
-    println!("   Output: {:?}", output_zip_path);
-    println!("   Files to add: {}", uploaded_files.len());
-
-    // Open original ZIP for reading
-    let original_file = fs::File::open(&original_zip_path)?;
-    let original_file_buffered = BufReader::new(original_file);
-    let mut original_archive = ZipArchive::new(original_file_buffered)?;
-
-    // Create new ZIP for writing with buffered writer
-    let output_file = fs::File::create(&output_zip_path)?;
-    let output_file_buffered = std::io::BufWriter::new(output_file);
-    let mut output_zip = ZipWriter::new(output_file_buffered);
-
-    // Build a set of files that will be added from uploaded files (to skip duplicates)
-    let mut files_to_replace = std::collections::HashSet::new();
-    for file_path in &uploaded_files {
-        if let Some(file_name) = file_path.file_name().and_then(|n| n.to_str()) {
-            let target_folder = if file_path.extension().and_then(|s| s.to_str()) == Some("jar") {
-                "overrides/mods"
-            } else if file_path.extension().and_then(|s| s.to_str()) == Some("zip") {
-                "overrides/resourcepacks"
-            } else {
-                continue;
-            };
-            let zip_path = format!("{}/{}", target_folder, file_name);
-            files_to_replace.insert(zip_path);
+/// Writes the merged ZIP to `target` and returns the number of progress steps.
+/// Both archives are closed on return, which Windows needs before the rename.
+fn write_zip_with_overrides(
+    original_zip_path: &Path,
+    added_files: &[PathBuf],
+    target: &Path,
+    progress: &impl Fn(&str, &str, usize, usize),
+) -> Result<usize> {
+    // Keyed by path inside the ZIP: a repeated name keeps the last file
+    let mut additions = std::collections::BTreeMap::new();
+    for path in added_files {
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| anyhow!("Invalid file name: {:?}", path))?;
+        if let Some(folder) = override_folder(path) {
+            additions.insert(format!("{}/{}", folder, name), path);
         }
     }
 
-    // Copy all files from original ZIP to new ZIP, skipping files that will be replaced
-    let total_files = original_archive.len();
-    let total_steps = total_files + uploaded_files.len() + 1; // +1 for finalization
+    let mut original = ZipArchive::new(BufReader::new(fs::File::open(original_zip_path)?))?;
+    let mut output = ZipWriter::new(BufWriter::new(fs::File::create(target)?));
 
-    emit_progress("copying", &format!("Copying {} files from original ZIP", total_files), 0, total_steps);
-    println!("📁 Copying {} entries from original ZIP...", total_files);
+    let entries = original.len();
+    let total = entries + additions.len() + 1; // +1 for finalization
 
-    let mut skipped_count = 0;
-    for i in 0..total_files {
-        let mut file = original_archive.by_index(i)?;
-        let file_name = file.name().to_string();
-
-        // Skip directories
-        if file.is_dir() {
-            continue;
+    for i in 0..entries {
+        let entry = original.by_index_raw(i)?;
+        if !additions.contains_key(entry.name()) {
+            output.raw_copy_file(entry)?;
         }
-
-        // Skip files that will be replaced by uploaded files
-        if files_to_replace.contains(&file_name) {
-            println!("⏭️ Skipping {} (will be replaced by uploaded file)", file_name);
-            skipped_count += 1;
-            continue;
+        if i % 10 == 0 || i + 1 == entries {
+            progress("copying", &format!("Copying files... ({}/{})", i + 1, entries), i + 1, total);
         }
+    }
 
-        // Use stored (no compression) for faster copying
+    for (idx, (zip_path, path)) in additions.iter().enumerate() {
+        progress("adding", &format!("Adding {}", zip_path), entries + idx + 1, total);
+        // A file that cannot be read fails the whole ZIP: never produce one without it
+        let mut file = fs::File::open(path)?;
+        // Stored: jars and resource packs are already compressed
         let options = SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
-
-        output_zip.start_file(&file_name, options)?;
-        std::io::copy(&mut file, &mut output_zip)?;
-
-        // Emit progress every 10 files or on last file
-        if i % 10 == 0 || i == total_files - 1 {
-            emit_progress("copying", &format!("Copying files... ({}/{})", i + 1, total_files), i + 1, total_steps);
-        }
-    }
-    println!("✅ Finished copying original files ({} skipped for replacement)", skipped_count);
-
-    // Add uploaded files to overrides folder
-    emit_progress("adding", &format!("Adding {} uploaded files to overrides", uploaded_files.len()), total_files, total_steps);
-    println!("📁 Adding {} uploaded files to overrides...", uploaded_files.len());
-
-    for (idx, file_path) in uploaded_files.iter().enumerate() {
-        if !file_path.exists() {
-            println!("⚠️ File does not exist, skipping: {:?}", file_path);
-            continue;
-        }
-
-        let file_name = file_path.file_name()
-            .ok_or_else(|| anyhow!("Invalid file path: {:?}", file_path))?
-            .to_str()
-            .ok_or_else(|| anyhow!("Invalid UTF-8 in file name: {:?}", file_path))?;
-
-        // Determine the target folder in overrides
-        let target_folder = if file_path.extension().and_then(|s| s.to_str()) == Some("jar") {
-            "overrides/mods"
-        } else if file_path.extension().and_then(|s| s.to_str()) == Some("zip") {
-            "overrides/resourcepacks"
-        } else {
-            println!("⚠️ Unknown file extension, skipping: {:?}", file_path);
-            continue;
-        };
-
-        let zip_path = format!("{}/{}", target_folder, file_name);
-        emit_progress("adding", &format!("Adding {} ({}/{})", file_name, idx + 1, uploaded_files.len()), total_files + idx + 1, total_steps);
-
-        // Use stored compression for user files too (faster)
-        let options = SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
-
-        output_zip.start_file(&zip_path, options)?;
-
-        let mut file = fs::File::open(file_path)?;
-        std::io::copy(&mut file, &mut output_zip)?;
+            .compression_method(zip::CompressionMethod::Stored)
+            .large_file(file.metadata()?.len() >= u64::from(u32::MAX));
+        output.start_file(zip_path.as_str(), options)?;
+        std::io::copy(&mut file, &mut output)?;
     }
 
-    // Finalize the ZIP
-    emit_progress("finalizing", "Finalizing ZIP file...", total_steps - 1, total_steps);
-    println!("📁 Finalizing ZIP file...");
-    output_zip.finish()?;
-
-    emit_progress("complete", "ZIP file created successfully!", total_steps, total_steps);
-    println!("✅ New modpack ZIP created successfully: {:?}", output_zip_path);
-    Ok(())
+    progress("finalizing", "Finalizing ZIP file...", total - 1, total);
+    output.finish()?.flush()?;
+    Ok(total)
 }
 
 /// Save modpack image (logo or banner) to cache
@@ -813,4 +681,110 @@ pub async fn save_modpack_image(
     }
 
     Ok(())
-} 
+}
+
+#[cfg(test)]
+mod instance_dir_tests {
+    use super::get_instance_dir;
+
+    #[test]
+    fn rejects_ids_that_are_paths() {
+        for id in [r"..\x", "../x", "C:x", "a/b", ".hidden", ""] {
+            assert!(get_instance_dir(id).is_err(), "{id:?} was accepted");
+        }
+    }
+
+    // Only the check itself: resolving a good id would read the real launcher folder
+    #[test]
+    fn accepts_catalog_and_imported_ids() {
+        for id in ["0b9e6a52-5f0e-4f0a-9d3c-1c2b3a4d5e6f", "imported_My_Pack-1_20"] {
+            assert!(crate::validate_modpack_id(id).is_ok(), "{id:?} was rejected");
+        }
+    }
+}
+
+#[cfg(test)]
+mod overrides_zip_tests {
+    use super::create_modpack_with_overrides;
+    use std::fs;
+    use std::io::{Read, Write};
+    use std::path::{Path, PathBuf};
+    use zip::write::SimpleFileOptions;
+    use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+    fn test_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lk-overrides-{}-{}", name, std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn original_zip(path: &Path) {
+        let mut zip = ZipWriter::new(fs::File::create(path).unwrap());
+        let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        zip.add_directory("overrides/config", deflated).unwrap();
+        for (name, body) in [("manifest.json", "{}".repeat(200)), ("overrides/mods/a.jar", "old".to_string())] {
+            zip.start_file(name, deflated).unwrap();
+            zip.write_all(body.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    fn read(zip: &Path, name: &str) -> String {
+        let mut archive = ZipArchive::new(fs::File::open(zip).unwrap()).unwrap();
+        let mut body = String::new();
+        archive.by_name(name).unwrap().read_to_string(&mut body).unwrap();
+        body
+    }
+
+    fn file(dir: &Path, name: &str, body: &str) -> PathBuf {
+        let path = dir.join(name);
+        fs::write(&path, body).unwrap();
+        path
+    }
+
+    #[test]
+    fn adds_and_replaces_files_and_keeps_the_rest_as_it_was() {
+        let dir = test_dir("merge");
+        let (original, output) = (dir.join("pack.zip"), dir.join("out.zip"));
+        original_zip(&original);
+        let added = [file(&dir, "a.jar", "new"), file(&dir, "b.zip", "textures"), file(&dir, "notes.txt", "x")];
+
+        create_modpack_with_overrides(&original, &added, &output, |_, _, _, _| {}).unwrap();
+
+        assert_eq!(read(&output, "manifest.json"), "{}".repeat(200));
+        assert_eq!(read(&output, "overrides/mods/a.jar"), "new");
+        assert_eq!(read(&output, "overrides/resourcepacks/b.zip"), "textures");
+        let mut archive = ZipArchive::new(fs::File::open(&output).unwrap()).unwrap();
+        assert_eq!(archive.len(), 4);
+        assert!(archive.by_name("overrides/config/").unwrap().is_dir());
+        assert_eq!(archive.by_name("manifest.json").unwrap().compression(), CompressionMethod::Deflated);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_output_can_be_the_original_file() {
+        let dir = test_dir("same");
+        let original = dir.join("pack.zip");
+        original_zip(&original);
+
+        create_modpack_with_overrides(&original, &[file(&dir, "c.jar", "c")], &original, |_, _, _, _| {}).unwrap();
+
+        assert_eq!(read(&original, "overrides/mods/a.jar"), "old");
+        assert_eq!(read(&original, "overrides/mods/c.jar"), "c");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_file_fails_without_leaving_a_zip() {
+        let dir = test_dir("missing");
+        let (original, output) = (dir.join("pack.zip"), dir.join("out.zip"));
+        original_zip(&original);
+
+        assert!(create_modpack_with_overrides(&original, &[dir.join("gone.jar")], &output, |_, _, _, _| {}).is_err());
+
+        assert!(!output.exists());
+        assert!(!dir.join("out.zip.partial").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

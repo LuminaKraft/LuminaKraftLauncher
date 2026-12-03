@@ -31,30 +31,6 @@ pub(crate) fn total_memory_bytes() -> u64 {
     sys.total_memory()
 }
 
-#[tauri::command]
-pub(crate) async fn get_supported_loaders() -> Result<Vec<String>, String> {
-    Ok(minecraft::get_supported_loaders().iter().map(|s| s.to_string()).collect())
-}
-
-#[tauri::command]
-pub(crate) async fn validate_modpack_config(modpack: Modpack) -> Result<bool, String> {
-    match launcher::validate_modpack(&modpack) {
-        Ok(_) => Ok(true),
-        Err(_) => Ok(false), // Return false instead of error for validation check
-    }
-}
-
-#[tauri::command]
-pub(crate) async fn check_instance_needs_update(modpack: Modpack) -> Result<bool, String> {
-    match filesystem::get_instance_metadata(&modpack.id).await {
-        Ok(Some(metadata)) => {
-            Ok(minecraft::check_instance_needs_update(&modpack, &metadata).await)
-        }
-        Ok(None) => Ok(true), // No instance exists, needs "update" (install)
-        Err(e) => Err(format!("Failed to check instance metadata: {}", e)),
-    }
-}
-
 /// Open the folder with launcher.log / launcher.old.log so players can send them to support
 #[tauri::command]
 pub(crate) async fn open_logs_folder(app: tauri::AppHandle) -> Result<(), String> {
@@ -134,14 +110,6 @@ pub(crate) async fn get_meta_storage_info() -> Result<String, String> {
     match launcher::get_meta_storage_info().await {
         Ok(info) => Ok(serde_json::to_string(&info).unwrap()),
         Err(e) => Err(format!("Failed to get meta storage info: {}", e)),
-    }
-}
-
-#[tauri::command]
-pub(crate) async fn cleanup_meta_storage() -> Result<Vec<String>, String> {
-    match launcher::cleanup_meta_storage().await {
-        Ok(items) => Ok(items),
-        Err(e) => Err(format!("Failed to cleanup meta storage: {}", e)),
     }
 }
 

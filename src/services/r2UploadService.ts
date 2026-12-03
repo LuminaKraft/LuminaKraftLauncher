@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient';
+import { announceCatalogChange } from './catalogEvents';
 
 interface UploadProgress {
   loaded: number;
@@ -173,6 +174,8 @@ export class R2UploadService {
       if (!registerResponse) {
         throw new Error('Failed to get response from backend after retries');
       }
+      // The edge function writes the catalog on the server: nothing else reports it
+      if (registerResponse.ok) announceCatalogChange();
 
       if (!registerResponse.ok) {
         let errorMessage = 'Failed to register upload';

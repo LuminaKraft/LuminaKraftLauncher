@@ -28,8 +28,10 @@ pub fn read_manifest(temp_dir: &Path) -> Result<ModrinthManifest> {
         return Err(anyhow!("INVALID_MODPACK: this modpack is not for Minecraft (game: {})", manifest.game));
     }
 
-    // Every file must stay inside the instance folder
-    if let Some(bad) = manifest.files.iter().find(|f| !crate::modpack::is_safe_relative_path(&f.path)) {
+    // Every file must stay inside the instance folder, and none may be the instance record
+    if let Some(bad) = manifest.files.iter().find(|f| {
+        !crate::modpack::is_safe_relative_path(&f.path) || crate::modpack::is_instance_metadata_name(&f.path)
+    }) {
         return Err(anyhow!("INVALID_MODPACK: unsafe file path in modrinth.index.json: {}", bad.path));
     }
     
@@ -149,4 +151,24 @@ pub fn get_override_relative_paths(temp_dir: &Path) -> std::collections::HashSet
     }
     
     paths
+}
+
+#[cfg(test)]
+mod reserved_path_tests {
+    use super::read_manifest;
+
+    #[test]
+    fn a_pack_cannot_download_over_the_instance_record() {
+        let dir = std::env::temp_dir().join(format!("lk-mr-record-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = serde_json::json!({
+            "formatVersion": 1, "game": "minecraft", "versionId": "1", "name": "t",
+            "dependencies": { "minecraft": "1.20.1" },
+            "files": [{ "path": "Instance.json", "hashes": { "sha1": "a", "sha512": "b" }, "downloads": [], "fileSize": 1 }]
+        });
+        std::fs::write(dir.join("modrinth.index.json"), manifest.to_string()).unwrap();
+        let error = read_manifest(&dir).unwrap_err().to_string();
+        assert!(error.starts_with("INVALID_MODPACK"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

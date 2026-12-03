@@ -1,12 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
+import { RemoteImage } from '../Common/RemoteImage';
 import { useTranslation } from 'react-i18next';
 import { Download, FolderOpen, Loader } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
-import { tempDir } from '@tauri-apps/api/path';
-import { remove, readFile, writeFile } from '@tauri-apps/plugin-fs';
+import { remove } from '@tauri-apps/plugin-fs';
 import { open } from '@tauri-apps/plugin-dialog';
-import JSZip from 'jszip';
 import ModpackValidationService, { ModFileInfo } from '../../services/modpackValidationService';
 import ModpackValidationDialog from './ModpackValidationDialog';
 import ModpackCard from './ModpackCard';
@@ -18,9 +17,12 @@ import { Modal } from '../Common/Modal';
 import { Button } from '../Common/Button';
 import { KnownErrorModal } from '../KnownErrorModal';
 import { matchImportError, type KnownError } from '../../utils/knownErrors';
+import { overlayCatalog } from '../../utils/catalogOverlay';
 import LauncherService from '../../services/launcherService';
 import { useStableCallback } from '../../hooks/useStableCallback';
 import type { Modpack } from '../../types/launcher';
+import { fileNameOf } from '../../utils/tempZip';
+import { createZipWithOverrides } from '../../utils/modpackOverridesZip';
 
 // Shared by instances without a state yet: a new object per render would defeat ModpackCard's memo
 const INSTALLED_STATE = {
@@ -49,8 +51,9 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   const { t } = useTranslation();
   const validationService = ModpackValidationService.getInstance();
   const launcherService = LauncherService.getInstance();
-  const { installModpackFromZip, modpackStates, refreshData } = useLauncher();
+  const { installModpackFromZip, modpackStates, modpacksData, refreshData } = useLauncher();
   const lastProcessedStateRef = useRef<string>('');
+  const lastStatusesRef = useRef<Record<string, string>>({});
   const launcherDataDirRef = useRef<string | null>(null);
 
   // State management
@@ -75,7 +78,6 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   const [showValidationProgress, setShowValidationProgress] = useState(false);
   const [_validationProgressMessage, setValidationProgressMessage] = useState('');
   const [importingModpackId, setImportingModpackId] = useState<string | null>(null);
-  const [tempZipPath, setTempZipPath] = useState<string | null>(null); // Track temp ZIP for cleanup
 
   /**
    * Resolve relative image paths to data URLs via Tauri
@@ -180,11 +182,21 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
         setImportingModpackId(null);
       }
 
+      // A finished delete leaves the list of installs untouched, so it is detected on its own
+      const previousStatuses = lastStatusesRef.current;
+      lastStatusesRef.current = Object.fromEntries(
+        Object.entries(modpackStates).map(([id, state]) => [id, state.status])
+      );
+      const justRemoved = Object.entries(modpackStates).some(
+        ([id, state]) => previousStatuses[id] === 'removing' && state.status === 'not_installed'
+      );
+
       // Create a hash of current installing state to detect when installations complete
       const currentInstallingHash = JSON.stringify(installingIds.sort());
 
       // Only process if state has actually changed
       if (lastProcessedStateRef.current === currentInstallingHash) {
+        if (justRemoved) loadInstancesAndMetadata();
         return;
       }
 
@@ -564,7 +576,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       if (result.modsWithoutUrl && result.modsWithoutUrl.length > 0 && missingMods.length > 0) {
         // Show validation dialog for missing files
         setValidationData({
-          modpackName: result.manifest?.name || filePath.split('/').pop() || 'Modpack',
+          modpackName: result.manifest?.name || fileNameOf(filePath),
           modsWithoutUrl: result.modsWithoutUrl,
           modsInOverrides: result.modsInOverrides || [],
           filePath
@@ -587,7 +599,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   /**
    * Perform the actual import
    */
-  const performImport = async (filePath: string) => {
+  const performImport = async (filePath: string, tempToDelete?: string) => {
     try {
       await installModpackFromZip(filePath);
 
@@ -608,15 +620,13 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       }
     } finally {
       // Clean up temp ZIP file if it was created
-      if (tempZipPath) {
+      if (tempToDelete) {
         try {
-          // const { remove } = await import('@tauri-apps/plugin-fs');
-          await remove(tempZipPath);
+          await remove(tempToDelete);
         } catch (cleanupError) {
-          console.warn(`[Cleanup] Failed to delete temp ZIP ${tempZipPath}:`, cleanupError);
           // Don't throw - cleanup failure shouldn't block the import success
+          console.warn(`[Cleanup] Failed to delete temp ZIP ${tempToDelete}:`, cleanupError);
         }
-        setTempZipPath(null);
       }
     }
   };
@@ -644,78 +654,29 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
     if (validationData) {
       try {
         // If there are pending uploaded files, prepare the ZIP with overrides
-        let zipToImport = validationData.filePath;
         if (pendingUploadedFiles && pendingUploadedFiles.size > 0) {
-          zipToImport = await prepareZipWithOverrides(validationData.filePath, pendingUploadedFiles);
+          const updatedZip = await prepareZipWithOverrides(validationData.filePath, pendingUploadedFiles);
+          await performImport(updatedZip, updatedZip);
+        } else {
+          await performImport(validationData.filePath);
         }
-
-        await performImport(zipToImport);
         setPendingUploadedFiles(null);
         setValidationData(null);
       } catch (error) {
         console.error('Error importing modpack:', error);
         if (!showKnownImportError(error)) {
-          toast.error(t('errors.failedInstallModpack'));
+          toast.error(t('errors.failedCreateZip'));
         }
       }
     }
   };
 
   /**
-   * Prepare ZIP with uploaded mods/resourcepacks in correct folders
-   * Saves the updated ZIP to a temp directory and returns the path
+   * A temp copy of the ZIP with the uploaded mods/resourcepacks added. Fails rather than
+   * fall back to the original, which would import without the files the player added
    */
-  const prepareZipWithOverrides = async (filePath: string, uploadedFiles: Map<string, File>): Promise<string> => {
-    try {
-      // Read original ZIP from path
-      // const { readFile, writeFile } = await import('@tauri-apps/plugin-fs');
-      const originalZipBuffer = await readFile(filePath);
-      const originalZip = new JSZip();
-      await originalZip.loadAsync(originalZipBuffer);
-
-      // Add uploaded files to appropriate overrides folder based on file type
-      for (const file of uploadedFiles.values()) {
-        const fileBuffer = await file.arrayBuffer();
-
-        // Determine target folder based on file extension
-        let targetPath: string;
-        if (file.name.endsWith('.jar')) {
-          targetPath = `overrides/mods/${file.name}`;
-        } else if (file.name.endsWith('.zip')) {
-          targetPath = `overrides/resourcepacks/${file.name}`;
-        } else {
-          console.warn(`[ZIP] Unknown file extension, skipping: ${file.name}`);
-          continue;
-        }
-
-        originalZip.file(targetPath, fileBuffer);
-      }
-
-      // Generate new ZIP blob
-      const updatedZipBlob = await originalZip.generateAsync({ type: 'blob' });
-      const updatedZipBuffer = await updatedZipBlob.arrayBuffer();
-
-      // Save to temp directory
-      const tempDirPath = await tempDir();
-      const timestamp = Date.now();
-      const fileName = filePath.split('/').pop() || 'modpack.zip';
-      const outputPath = `${tempDirPath}/luminakraft-modpack-${timestamp}-${fileName}`;
-
-      // Write the updated ZIP to temp directory
-      await writeFile(outputPath, new Uint8Array(updatedZipBuffer));
-
-
-      // Track temp ZIP for cleanup
-      setTempZipPath(outputPath);
-
-      return outputPath;
-    } catch (error) {
-      console.error('[ZIP] Failed to create updated ZIP, using original:', error);
-      toast.error(t('errors.failedCreateZip'));
-      // Return original path as fallback
-      return filePath;
-    }
-  };
+  const prepareZipWithOverrides = (filePath: string, uploadedFiles: Map<string, File>) =>
+    createZipWithOverrides({ original: filePath, addedFiles: uploadedFiles.values() });
 
   /**
    * Handle download dialog confirmation
@@ -729,7 +690,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
         const updatedZip = await prepareZipWithOverrides(validationData.filePath, pendingUploadedFiles);
 
         // Import the updated ZIP
-        await performImport(updatedZip);
+        await performImport(updatedZip, updatedZip);
 
         setPendingUploadedFiles(null);
         setValidationData(null);
@@ -744,10 +705,16 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
   // Note: No loading state shown for MyModpacksPage since local data loads instantly
   // Showing skeleton would cause an unpleasant flash
 
+  /** What is saved on disk for a modpack, brought up to date with the live catalog */
+  const catalogData = (id: string): Modpack | undefined => {
+    const local = modpackDataMap.get(id);
+    return local && overlayCatalog(local, modpacksData?.modpacks.find(m => m.id === id));
+  };
+
   // Modpack and state to show for an id: an installed instance, one being installed, or a placeholder
   const getDetailData = (detailId: string) => {
     let state = modpackStates[detailId];
-    const cachedData = modpackDataMap.get(detailId);
+    const cachedData = catalogData(detailId);
     const instance = instances.find(i => i.id === detailId);
 
     // Merge cached UI data (name, logo, backgroundImage) with instance technical data
@@ -901,7 +868,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
                     >
                       <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-raised font-bold text-fg-muted">
                         {rowModpack.logo && rowModpack.logo.length > 1
-                          ? <img src={rowModpack.logo} alt="" className="h-full w-full object-contain" />
+                          ? <RemoteImage src={rowModpack.logo} className="h-full w-full object-contain" fallback={rowModpack.name.charAt(0).toUpperCase()} />
                           : (rowModpack.name || '?').charAt(0).toUpperCase()}
                       </span>
                       <span className="min-w-0 flex-1">
@@ -1042,7 +1009,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
 
             {/* Installed modpacks */}
             {instances.map((instance, index) => {
-              const cachedData = modpackDataMap.get(instance.id);
+              const cachedData = catalogData(instance.id);
               const state = modpackStates[instance.id] || INSTALLED_STATE;
 
               let modpack: Modpack;

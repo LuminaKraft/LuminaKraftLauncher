@@ -69,11 +69,6 @@
       "count": 1
     }
   },
-  "src/components/Settings/DiscordAuth.tsx": {
-    "no-restricted-syntax": {
-      "count": 3
-    }
-  },
   "src/components/Settings/SettingsPage.tsx": {
     "no-restricted-syntax": {
       "count": 10

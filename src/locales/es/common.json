@@ -1460,6 +1460,7 @@
   },
   "errors": {
     "unknown": "Error desconocido",
+    "removeBusy": "Cierra el juego (o espera a que termine la tarea en curso) antes de eliminar este modpack.",
     "errorOccurred": "Ha ocurrido un error",
     "downloadFailed": "Error al descargar archivos del modpack",
     "extractionFailed": "Error al extraer archivos del modpack",
@@ -1489,6 +1490,9 @@
     "failedDeleteScreenshot": "Error al eliminar captura de pantalla",
     "failedSaveFeatures": "Error al guardar características",
     "failedUploadVersion": "Error al subir versión",
+    "versionReverted": "La subida falló. Se ha restaurado la versión anterior.",
+    "versionRevertFailed": "La subida falló y no se pudo restaurar la versión anterior: el modpack muestra la versión {{version}} sin su archivo. Vuelve a subirlo.",
+    "versionRecordFailed": "El archivo se subió, pero no se pudieron guardar las notas de la versión.",
     "failedDeleteVersion": "Error al eliminar versión",
     "failedUpdateVisibility": "Error al actualizar visibilidad",
     "failedUpdateComingSoon": "Error al actualizar estado de próximamente",

@@ -900,6 +900,8 @@ class AuthService {
       if (data.success) {
         this.lastRoleSyncAt = Date.now();
         this.lastRoleSyncUserId = session.user.id;
+        // The listeners read the account again: they must not get the copy from before the sync
+        this.clearPermissionCache();
         this.emitProfileUpdate();
       }
 
@@ -1117,6 +1119,8 @@ class AuthService {
         return false;
       }
 
+      this.clearPermissionCache();
+      this.emitProfileUpdate();
       return true;
     } catch (error) {
       console.error('Error unlinking Discord account:', error);

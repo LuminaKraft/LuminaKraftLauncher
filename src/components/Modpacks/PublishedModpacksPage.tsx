@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
+import { RemoteImage } from '../Common/RemoteImage';
+import { CATALOG_UPDATED_EVENT } from '../../services/catalogEvents';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { Plus, Edit, Trash2, Eye, EyeOff, Download, Cloud, Lock, RefreshCw } from 'lucide-react';
@@ -112,9 +114,18 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
     };
   }, []);
 
-  const loadData = async () => {
+  // Someone changed the catalog: reload behind the list, without the skeleton
+  useEffect(() => {
+    const reload = () => {
+      if (!queue.isBusy()) loadData(true);
+    };
+    window.addEventListener(CATALOG_UPDATED_EVENT, reload);
+    return () => window.removeEventListener(CATALOG_UPDATED_EVENT, reload);
+  }, []);
+
+  const loadData = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
 
       // Fetch independent data sources in parallel for faster loading
       // canManageModpacks() and getDiscordAccount() are both cached at service level
@@ -154,12 +165,14 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
       // Load user's modpacks only if authenticated (cached at service level)
       if (hasPermission) {
         const userModpacks = await service.getUserModpacks();
+        // A switch clicked while this was loading owns the card until it settles
+        if (silent && queue.isBusy()) return;
         confirmedActive.current.clear();
         setModpacks(userModpacks);
       }
     } catch (error) {
       console.error('Error loading modpacks:', error);
-      toast.error(t('publishedModpacks.toast.loadFailed'));
+      if (!silent) toast.error(t('publishedModpacks.toast.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -596,13 +609,18 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
               {/* Modpack Image */}
               <div className="h-48 bg-surface-raised relative">
                 {modpack.logo_url ? (
-                  <img
+                  <RemoteImage
                     src={modpack.logo_url}
                     alt={getTranslatedName(modpack.name_i18n)}
-                    loading="lazy"
                     decoding="async"
-                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                     className="w-full h-full object-cover"
+                    fallback={
+                      <div className="flex items-center justify-center h-full text-fg-muted">
+                        <span className="text-4xl font-bold">
+                          {getTranslatedName(modpack.name_i18n).charAt(0)}
+                        </span>
+                      </div>
+                    }
                   />
                 ) : (
                   <div className="flex items-center justify-center h-full text-fg-muted">

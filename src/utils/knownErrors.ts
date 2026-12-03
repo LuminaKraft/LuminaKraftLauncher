@@ -47,6 +47,16 @@ const IMPORT_ZIP_CORRUPT: KnownError = {
     es: { title: "ZIP dañado", solution: "El ZIP elegido está dañado o incompleto. Descárgalo de nuevo o elige otro archivo." }
 };
 
+// The picked file names no modloader. Only imports produce this code.
+const IMPORT_NO_MODLOADER: KnownError = {
+    id: 'import_no_modloader',
+    patterns: ['import_no_modloader'],
+    canRetry: false,
+    isAutoRetryable: false,
+    en: { title: "Modpack Without a Modloader", solution: "This modpack does not say which modloader it needs (Forge, NeoForge, Fabric or Quilt), so it cannot be installed. Ask its author for a complete file or pick another one." },
+    es: { title: "Modpack sin modloader", solution: "Este modpack no indica qué modloader necesita (Forge, NeoForge, Fabric o Quilt), así que no se puede instalar. Pide a su autor un archivo completo o elige otro." }
+};
+
 // Local fallback errors (in case remote fails)
 const LOCAL_FALLBACK: KnownError[] = [
     {
@@ -380,6 +390,9 @@ export function matchImportError(errorMessage: string): KnownError | null {
     const lowerMessage = errorMessage.toLowerCase();
     if (IMPORT_ZIP_CORRUPT.patterns.some(p => lowerMessage.includes(p))) {
         return IMPORT_ZIP_CORRUPT;
+    }
+    if (IMPORT_NO_MODLOADER.patterns.some(p => lowerMessage.includes(p))) {
+        return IMPORT_NO_MODLOADER;
     }
     return matchKnownError(errorMessage);
 }

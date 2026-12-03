@@ -14,6 +14,7 @@ import { IntegrityErrorModal } from '../components/Modpacks/IntegrityErrorModal'
 import { invoke } from '@tauri-apps/api/core';
 import toast from 'react-hot-toast';
 import { reduceModpackProgress } from '../utils/progressEta';
+import { shouldApplyDiskState } from '../utils/modpackStateRefresh';
 
 // Define LauncherState here since it is missing from types
 interface LauncherState {
@@ -38,6 +39,9 @@ interface UserPermissions {
   isDiscordMember: boolean;
   lastFetched: number;
 }
+import { CATALOG_CHANGED_EVENT, CATALOG_UPDATED_EVENT } from '../services/catalogEvents';
+import { watchCatalog } from '../services/catalogSync';
+import { createCoalescer } from '../utils/coalesce';
 import LauncherService from '../services/launcherService';
 import { FailedModsDialog } from '../components/FailedModsDialog';
 import AuthService from '../services/authService';
@@ -100,6 +104,7 @@ type LauncherAction =
   | { type: 'SET_LANGUAGE'; payload: string }
   | { type: 'SET_USER_SETTINGS'; payload: UserSettings }
   | { type: 'SET_MODPACK_STATE'; payload: { id: string; state: ModpackState } }
+  | { type: 'SYNC_MODPACK_STATE'; payload: { id: string; state: ModpackState } }
   | { type: 'UPDATE_MODPACK_PROGRESS'; payload: { id: string; progress: ProgressInfo } }
   | { type: 'SET_ONLINE'; payload: boolean }
   | { type: 'SET_USER_PERMISSIONS'; payload: UserPermissions | null };
@@ -138,6 +143,16 @@ function launcherReducer(state: LauncherState, action: LauncherAction): Launcher
     case 'SET_USER_SETTINGS':
       return { ...state, userSettings: action.payload };
     case 'SET_MODPACK_STATE':
+      return {
+        ...state,
+        modpackStates: {
+          ...state.modpackStates,
+          [action.payload.id]: action.payload.state,
+        },
+      };
+    case 'SYNC_MODPACK_STATE':
+      // Decided here because the reducer sees the latest status; the caller may not
+      if (!shouldApplyDiskState(state.modpackStates[action.payload.id]?.status)) return state;
       return {
         ...state,
         modpackStates: {
@@ -243,7 +258,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         // The catalog does not depend on the credential store or the language setup, so it
         // starts now and overlaps with them. Its language comes from the settings already
         // read from localStorage. It never rejects: refreshData handles its own errors.
-        const catalogLoad = refreshData();
+        const catalogLoad = refreshData(0, true);
         // Microsoft tokens live in the OS credential store: load them before anything uses them
         await launcherService.loadSecureSettings();
         // First start: size the default RAM to this PC before the settings are shown
@@ -386,6 +401,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     const handleProfileUpdate = () => {
       setIsAuthenticating(false);
       refreshUserProfile();
+      // Cleared here, right before reading: a listener inside the service would run too late
+      ModpackManagementService.getInstance().clearCache();
       refreshPermissions(); // Also refresh permissions when profile updates
     };
 
@@ -588,8 +605,33 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_MODPACKS_DATA', payload: snapshot });
       }
     };
-    window.addEventListener('luminakraft:catalog-updated', handleCatalogUpdated);
-    return () => window.removeEventListener('luminakraft:catalog-updated', handleCatalogUpdated);
+    window.addEventListener(CATALOG_UPDATED_EVENT, handleCatalogUpdated);
+    return () => window.removeEventListener(CATALOG_UPDATED_EVENT, handleCatalogUpdated);
+  }, []);
+
+  // The catalog changed (a write from here, a Realtime broadcast or the probe): reload it
+  useEffect(() => {
+    const canRun = () => shouldRunPeriodicRefresh(playingCountRef.current, document.visibilityState);
+    // A save is several writes, and the broadcast topic is public: group and space the reloads
+    const reload = createCoalescer(() => {
+      if (!canRun()) {
+        periodicRefreshSkippedRef.current = true;
+        return;
+      }
+      refreshDataRef.current?.();
+    }, 800, 5000);
+    const handleCatalogChanged = () => {
+      launcherService.invalidateCatalog();
+      ModpackManagementService.getInstance().invalidateUserModpacks();
+      reload.signal();
+    };
+    window.addEventListener(CATALOG_CHANGED_EVENT, handleCatalogChanged);
+    const stopWatching = watchCatalog(canRun);
+    return () => {
+      window.removeEventListener(CATALOG_CHANGED_EVENT, handleCatalogChanged);
+      stopWatching();
+      reload.cancel();
+    };
   }, []);
 
   // Revalidate when the user comes back to the launcher (at most every 30 s)
@@ -597,7 +639,9 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     let last = Date.now();
     const revalidate = () => {
       if (!shouldRunPeriodicRefresh(playingCountRef.current, document.visibilityState)) return;
-      if (Date.now() - last < 30_000) return;
+      // A change that arrived while hidden does not wait for the throttle
+      if (!periodicRefreshSkippedRef.current && Date.now() - last < 30_000) return;
+      periodicRefreshSkippedRef.current = false;
       last = Date.now();
       refreshDataRef.current?.();
     };
@@ -620,6 +664,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         updateUserSettings({
           discordAccount: undefined,
         });
+        // What the previous account was allowed to do ends with its session
+        dispatch({ type: 'SET_USER_PERMISSIONS', payload: null });
       }
     });
 
@@ -628,7 +674,13 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const refreshData = async (retryCount = 0) => {
+  // Only the newest load may reach the screen: an older, slower answer would undo it
+  const catalogLoadRef = useRef(0);
+
+  /** `initial` shows the saved catalog at once; every later call asks the server again */
+  const refreshData = async (retryCount = 0, initial = false) => {
+    const load = ++catalogLoadRef.current;
+    if (!initial) launcherService.invalidateCatalog();
     // With a saved catalog the screen already has something to show: no spinner
     if (!launcherService.hasCachedModpacks()) {
       dispatch({
@@ -643,11 +695,14 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
     try {
       // Load modpacks data
-      const modpacksData = await launcherService.fetchModpacksData({ allowStale: true });
+      const modpacksData = await launcherService.fetchModpacksData({ allowStale: initial });
+      if (load !== catalogLoadRef.current) return;
       dispatch({
         type: 'SET_MODPACKS_DATA',
         payload: modpacksData
       });
+      // Pages that read the database themselves reload on this
+      if (!initial) window.dispatchEvent(new CustomEvent(CATALOG_UPDATED_EVENT));
       dispatch({
         type: 'SET_LOADING',
         payload: false
@@ -657,7 +712,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       // Retry logic for startup (max 2 retries)
       if (retryCount < 2) {
         setTimeout(() => {
-          refreshData(retryCount + 1);
+          refreshData(retryCount + 1, initial);
         }, 2000); // Wait 2 seconds before retry
         return;
       }
@@ -675,6 +730,12 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // A status read from disk. Never applied over a card another action is working on
+  const syncModpackState = (id: string, modpackState: ModpackState) => {
+    if (busyModpacksRef.current.has(id) || backgroundInstallsRef.current.has(id)) return;
+    dispatch({ type: 'SYNC_MODPACK_STATE', payload: { id, state: modpackState } });
+  };
+
   const loadModpackStates = async () => {
     // 1. Load local modpacks that are not in server data (or if server data not loaded yet)
     try {
@@ -686,13 +747,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         // If server data is not yet loaded, we treat all local modpacks as "installed"
         // If server data IS loaded, we only add if not already handled by server data loop
         if (!state.modpacksData || !serverModpackIds.has(localModpack.id)) {
-          dispatch({
-            type: 'SET_MODPACK_STATE',
-            payload: {
-              id: localModpack.id,
-              state: createModpackState('installed'),
-            },
-          });
+          syncModpackState(localModpack.id, createModpackState('installed'));
         }
       }
     } catch (error) {
@@ -707,24 +762,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       state.modpacksData.modpacks.map(async (modpack) => {
         try {
           const status = await launcherService.getModpackStatus(modpack.id);
-          dispatch({
-            type: 'SET_MODPACK_STATE',
-            payload: {
-              id: modpack.id,
-              state: createModpackState(status),
-            },
-          });
+          syncModpackState(modpack.id, createModpackState(status));
         } catch (error) {
           console.error(`Error loading state for modpack ${modpack.id}:`, error);
-          dispatch({
-            type: 'SET_MODPACK_STATE',
-            payload: {
-              id: modpack.id,
-              state: createModpackState('error', {
-                error: 'Error loading state'
-              }),
-            },
-          });
+          syncModpackState(modpack.id, createModpackState('error', { error: 'Error loading state' }));
         }
       })
     );
@@ -788,24 +829,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           for (const modpack of modpacksData.modpacks) {
             try {
               const status = await launcherService.getModpackStatus(modpack.id);
-              dispatch({
-                type: 'SET_MODPACK_STATE',
-                payload: {
-                  id: modpack.id,
-                  state: createModpackState(status),
-                },
-              });
+              syncModpackState(modpack.id, createModpackState(status));
             } catch (modpackError) {
               console.warn(`Error loading data for modpack ${modpack.id}:`, modpackError);
-              dispatch({
-                type: 'SET_MODPACK_STATE',
-                payload: {
-                  id: modpack.id,
-                  state: createModpackState('error', {
-                    error: 'Error loading modpack data'
-                  }),
-                },
-              });
+              syncModpackState(modpack.id, createModpackState('error', { error: 'Error loading modpack data' }));
             }
           }
         }
@@ -1724,6 +1751,12 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   const reinstallModpack = (id: string) => performModpackAction('reinstall', id);
 
   const removeModpack = async (id: string) => {
+    // Another action owns this card: neither its state nor its claim is ours to touch
+    if (busyModpacksRef.current.has(id) || backgroundInstallsRef.current.has(id)) {
+      toast.error(t('errors.removeBusy'));
+      throw new Error('REMOVE_BUSY');
+    }
+    const previousState = state.modpackStates[id] || createModpackState('not_installed');
     // Seen by the auto-updater: it must not restart the launcher halfway through a delete
     busyModpacksRef.current.add(id);
     try {
@@ -1733,7 +1766,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         payload: {
           id,
           state: {
-            ...(state.modpackStates[id] || createModpackState('not_installed')),
+            ...previousState,
             // Its own state: 'installing' showed a progress bar and a Cancel that did nothing
             status: 'removing'
           },
@@ -1752,12 +1785,18 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       });
     } catch (error) {
       console.error('❌ Error removing instance:', error);
+      // Refused because the game or an install is using it: nothing was deleted
+      if (String(error instanceof Error ? error.message : error).includes('REMOVE_BUSY')) {
+        dispatch({ type: 'SET_MODPACK_STATE', payload: { id, state: previousState } });
+        toast.error(t('errors.removeBusy'));
+        throw error;
+      }
       dispatch({
         type: 'SET_MODPACK_STATE',
         payload: {
           id,
           state: {
-            ...(state.modpackStates[id] || createModpackState('not_installed')),
+            ...previousState,
             status: 'error',
             error: error instanceof Error ? error.message : 'Error al remover la instancia'
           },
@@ -2000,6 +2039,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           type: 'SET_MODPACK_STATE',
           payload: { id: safeName, state: createModpackState('not_installed') },
         });
+        busyModpacksRef.current.delete(safeName);
+        claimedImportId = null;
         await loadModpackStates();
         throw installError;
       } finally {
@@ -2023,6 +2064,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       }
 
       // Reload instance states to reflect the new installation
+      busyModpacksRef.current.delete(safeName);
+      claimedImportId = null;
       await loadModpackStates();
     } catch (error) {
       // A cancel asked for by the player is not an error; the caller reports it

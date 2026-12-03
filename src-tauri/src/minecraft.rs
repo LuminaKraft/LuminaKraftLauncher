@@ -35,6 +35,11 @@ pub fn any_launch_in_progress() -> bool {
     LAUNCHING.lock().map(|l| !l.is_empty()).unwrap_or(true)
 }
 
+/// Same, for one modpack
+pub fn is_launch_in_progress(modpack_id: &str) -> bool {
+    LAUNCHING.lock().map(|l| l.contains(modpack_id)).unwrap_or(true)
+}
+
 /// Modpacks between "Play" and the game process being registered. Installing/verifying the
 /// game takes seconds, and a second click in that window used to open two clients.
 static LAUNCHING: Lazy<std::sync::Mutex<std::collections::HashSet<String>>> =
@@ -1192,34 +1197,6 @@ fn newest_crash_report(instance_dir: &std::path::Path, since: std::time::SystemT
         })
         .max_by_key(|(modified, _)| *modified)
         .map(|(_, path)| path.to_string_lossy().into_owned())
-}
-
-/// Check if a modpack instance needs updating
-pub async fn check_instance_needs_update(
-    modpack: &Modpack,
-    instance_metadata: &crate::InstanceMetadata,
-) -> bool {
-    // Check if modpack version has changed
-    if modpack.version != instance_metadata.version {
-        return true;
-    }
-    
-    // Check if Minecraft version has changed
-    if modpack.minecraft_version != instance_metadata.minecraft_version {
-        return true;
-    }
-    
-    // Check if mod loader has changed
-    if modpack.modloader != instance_metadata.modloader {
-        return true;
-    }
-    
-    // Check if mod loader version has changed
-    if modpack.modloader_version != instance_metadata.modloader_version {
-        return true;
-    }
-    
-    false
 }
 
 /// Get supported mod loaders

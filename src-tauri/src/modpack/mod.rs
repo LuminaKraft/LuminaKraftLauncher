@@ -13,6 +13,8 @@ pub struct ManifestText {
     /// `modrinth.index.json` (a `.mrpack`) rather than CurseForge's `manifest.json`
     pub is_modrinth: bool,
     pub manifest: String,
+    /// Files the pack already brings in `overrides/mods/` and `overrides/resourcepacks/`
+    pub override_files: Vec<String>,
 }
 
 /// Biggest manifest accepted. A pack with hundreds of mods is well under 2 MB.
@@ -22,6 +24,20 @@ const MAX_MANIFEST_BYTES: u64 = 20 * 1024 * 1024;
 /// archive's index. Importing used to read the whole file (hundreds of MB, sometimes GB) into
 /// the web view's memory only to look at this one small file.
 pub fn read_manifest_text(zip_path: &std::path::Path) -> anyhow::Result<ManifestText> {
+    read_manifest(zip_path, ManifestPurpose::Preview)?
+        .ok_or_else(|| anyhow::anyhow!("No manifest found in ZIP file (expected manifest.json or modrinth.index.json)"))
+}
+
+enum ManifestPurpose {
+    Preview,
+    Detect,
+}
+
+pub fn detect_modrinth(zip_path: &std::path::Path) -> anyhow::Result<Option<bool>> {
+    Ok(read_manifest(zip_path, ManifestPurpose::Detect)?.map(|text| text.is_modrinth))
+}
+
+fn read_manifest(zip_path: &std::path::Path, purpose: ManifestPurpose) -> anyhow::Result<Option<ManifestText>> {
     use std::io::Read;
     let file = std::fs::File::open(zip_path)
         .map_err(|e| anyhow::anyhow!("Could not open {}: {}", zip_path.display(), e))?;
@@ -34,13 +50,28 @@ pub fn read_manifest_text(zip_path: &std::path::Path) -> anyhow::Result<Manifest
             return Err(anyhow::anyhow!("The manifest in the ZIP is too big ({} bytes)", entry.size()));
         }
         let mut manifest = String::new();
-        entry
-            .take(MAX_MANIFEST_BYTES)
-            .read_to_string(&mut manifest)
-            .map_err(|e| anyhow::anyhow!("Could not read {} from the ZIP: {}", name, e))?;
-        return Ok(ManifestText { is_modrinth, manifest });
+        let read = entry
+            .take(MAX_MANIFEST_BYTES + 1)
+            .read_to_string(&mut manifest);
+        if manifest.len() as u64 > MAX_MANIFEST_BYTES {
+            anyhow::bail!("The manifest in the ZIP is too big (limit {} bytes)", MAX_MANIFEST_BYTES);
+        }
+        if read.is_err() && matches!(purpose, ManifestPurpose::Detect) {
+            continue;
+        }
+        read.map_err(|e| anyhow::anyhow!("Could not read {} from the ZIP: {}", name, e))?;
+        let override_files = match purpose {
+            ManifestPurpose::Detect => Vec::new(),
+            ManifestPurpose::Preview => archive
+                .file_names()
+                .filter(|name| name.starts_with("overrides/mods/") || name.starts_with("overrides/resourcepacks/"))
+                .filter(|name| !name.ends_with('/'))
+                .map(str::to_owned)
+                .collect(),
+        };
+        return Ok(Some(ManifestText { is_modrinth, manifest, override_files }));
     }
-    Err(anyhow::anyhow!("No manifest found in ZIP file (expected manifest.json or modrinth.index.json)"))
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -70,7 +101,58 @@ mod manifest_tests {
     fn reads_a_modrinth_manifest_before_a_curseforge_one() {
         let dir = temp("mr");
         let path = zip_with(&dir, "pack.mrpack", &[("overrides/x.txt", "x"), ("modrinth.index.json", "{\"name\":\"A\"}")]);
-        assert_eq!(read_manifest_text(&path).unwrap(), ManifestText { is_modrinth: true, manifest: "{\"name\":\"A\"}".into() });
+        assert_eq!(read_manifest_text(&path).unwrap(), ManifestText { is_modrinth: true, manifest: "{\"name\":\"A\"}".into(), override_files: vec![] });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn detects_install_format_and_rejects_large_manifests() {
+        let dir = temp("detect");
+        let oversized = "x".repeat(MAX_MANIFEST_BYTES as usize + 1);
+        for (name, expected) in [("manifest.json", false), ("modrinth.index.json", true)] {
+            let path = zip_with(&dir, "pack.zip", &[(name, "{}")]);
+            assert_eq!(detect_modrinth(&path).unwrap(), Some(expected));
+            let path = zip_with(&dir, "large.zip", &[(name, &oversized)]);
+            assert!(detect_modrinth(&path).unwrap_err().to_string().contains("too big"));
+        }
+        let both = zip_with(&dir, "both.zip", &[("manifest.json", "{}"), ("modrinth.index.json", "{}")]);
+        assert_eq!(detect_modrinth(&both).unwrap(), Some(true));
+        let plain = zip_with(&dir, "plain.zip", &[("readme.txt", "ok")]);
+        assert_eq!(detect_modrinth(&plain).unwrap(), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn invalid_modrinth_utf8_falls_back_only_during_install_detection() {
+        let dir = temp("invalid-utf8");
+        let path = dir.join("pack.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("modrinth.index.json", options).unwrap();
+        zip.write_all(&[0xff]).unwrap();
+        zip.start_file("manifest.json", options).unwrap();
+        zip.write_all(b"{}").unwrap();
+        drop(zip.finish().unwrap());
+
+        assert_eq!(detect_modrinth(&path).unwrap(), Some(false));
+        let error = read_manifest_text(&path).unwrap_err().to_string();
+        assert!(error.contains("Could not read modrinth.index.json"), "{error}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn lists_the_mods_and_resourcepacks_the_pack_brings() {
+        let dir = temp("overrides");
+        let path = zip_with(&dir, "pack.zip", &[
+            ("manifest.json", "{}"),
+            ("overrides/mods/a.jar", "a"),
+            ("overrides/resourcepacks/b.zip", "b"),
+            ("overrides/config/c.toml", "c"),
+            ("mods/d.jar", "d"),
+        ]);
+        let mut files = read_manifest_text(&path).unwrap().override_files;
+        files.sort();
+        assert_eq!(files, ["overrides/mods/a.jar", "overrides/resourcepacks/b.zip"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -121,6 +203,21 @@ pub fn is_safe_relative_path(raw: &str) -> bool {
         && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
+/// A single file name that stays in the folder it is joined to: no separators, drive or `..`
+pub(crate) fn is_plain_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', ':', '\0'])
+}
+
+/// `instance.json` is the launcher's own record of an instance (its id and the files the next
+/// update may delete), so a modpack must not provide it. Windows also opens it as
+/// `Instance.JSON` or `instance.json.`
+pub(crate) fn is_instance_metadata_name(path: &str) -> bool {
+    path.trim_end_matches(['.', ' ']).eq_ignore_ascii_case("instance.json")
+}
+
 /// Put the files of a modpack's `overrides/` folder into the instance (in parallel).
 ///
 /// They are MOVED, not copied: `src` is a temporary folder inside the instance (the same
@@ -147,6 +244,10 @@ pub fn move_dir_contents(src: &std::path::Path, dst: &std::path::Path) -> anyhow
                 return None;
             }
             let relative = src_path.strip_prefix(src).ok()?;
+            if relative.to_str().is_some_and(is_instance_metadata_name) {
+                println!("⚠️ Ignoring {} from the modpack overrides", relative.display());
+                return None;
+            }
             let dst_path = dst.join(relative);
             if dst_path.exists() && is_player_settings_file(relative) {
                 return None; // keep the player's own settings on updates
@@ -213,6 +314,21 @@ mod move_tests {
         assert_eq!(std::fs::read_to_string(dst.join("scripts/deep/b.zs")).unwrap(), "script");
         assert_eq!(std::fs::read_to_string(dst.join("options.txt")).unwrap(), "the player's own settings");
         assert!(!src.join("config/a.toml").exists(), "files are moved, not written twice");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn overrides_cannot_replace_the_instance_record() {
+        let root = temp("record");
+        let (src, dst) = (root.join("overrides"), root.join("instance"));
+        write(&src.join("Instance.JSON"), "planted");
+        write(&src.join("config/instance.json"), "a mod's own file");
+        write(&dst.join("instance.json"), "ours");
+
+        move_dir_contents(&src, &dst).unwrap();
+
+        assert_eq!(std::fs::read_to_string(dst.join("instance.json")).unwrap(), "ours");
+        assert!(dst.join("config/instance.json").exists(), "only the top-level one is reserved");
         let _ = std::fs::remove_dir_all(&root);
     }
 

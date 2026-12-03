@@ -13,6 +13,8 @@ export function createSerialQueue() {
   const waiting = new Map<string, number>();
 
   return {
+    /** True while any task is queued or running */
+    isBusy: () => waiting.size > 0,
     run<T>(key: string, task: (_isLast: () => boolean) => Promise<T>): Promise<T> {
       waiting.set(key, (waiting.get(key) ?? 0) + 1);
       const previous = tails.get(key) ?? Promise.resolve();

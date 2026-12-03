@@ -5,6 +5,58 @@ All notable changes to the LuminaKraft Launcher will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.12] - 2026-12-03
+
+First stable release since 0.1.10. It includes everything from the 0.1.11 betas, detailed in their own sections below, plus the changes listed here that no beta had.
+
+### ✨ **New Features**
+- **New visual design** and a startup intro, adapted to small screens and high Windows scaling
+- **Safer installs and updates**: cancel button, checks before installing, resumable downloads, world backups and a crash dialog with a diagnosis
+- **Modpack tiers (low / medium / high)** for modpacks that ship them
+- **Create modpacks by dropping folders and loose files**, with an optional VirusTotal check
+- **Discord Rich Presence**, hiding the launcher while playing, optional Eclipse Temurin Java and Java profiles
+- **No restart needed to see modpack changes**: your own show up right away, other people's within a few minutes while the launcher is visible
+- Modpack images are kept on disk, so the ones you have already seen still show when the image server cannot be reached.
+- Automatic RAM on first run, a choice of data folder, manual upload for mods that fail to download, and a launcher log you can share for support.
+
+### 🐛 **Bug Fixes**
+- **Expired Microsoft sessions no longer launch in offline mode silently**, and Microsoft sign-in no longer hangs without a network.
+- **Player-added mods are no longer deleted when updating** a modpack, and your RAM choice is kept.
+- **No more double installs or double launches**, and the Stop button ends the game reliably.
+- An instance that is being installed or played can no longer be deleted, and refreshing the catalog no longer overrides running installs or games.
+- The latest version of a modpack is now the highest version number, not the most recently uploaded one.
+- If uploading a new modpack version fails, the previous version is restored, and a version is never published without the mods you added.
+- Importing a modpack with manually added mods works on Windows instead of silently importing it without them.
+- Roles and permissions refresh after syncing or unlinking Discord, and are cleared on sign-out.
+- An image that fails to load is tried again and shows the modpack's initial meanwhile, instead of a broken grey box.
+- Home, an open modpack, My Modpacks and your published modpacks no longer keep showing old data; installed modpacks follow the images and texts their author changed.
+- A deleted modpack disappears from My Modpacks right away, and going offline right after a refresh no longer empties the catalog.
+- Importing a modpack that does not say which modloader it needs now shows a clear message instead of failing with a download error.
+- The ZIP progress listener is released when creating the ZIP fails or is cancelled.
+
+### 🔒 **Security**
+- Modpack installation limits manifest reads to 20 MiB when detecting CurseForge and Modrinth packs.
+- A modpack id can no longer point outside the instances folder.
+- Unsafe file names coming from CurseForge are rejected.
+- Catalog installs only accept web addresses: a network path could leak your Windows credentials. Importing files from disk works as before.
+- Updating a modpack can no longer delete or write files outside its instance.
+- The local sign-in callback now limits the size of what it accepts.
+- The interface can no longer read stored keys it does not need.
+- Internal commands that nothing used were removed.
+
+### ⚡ **Performance**
+- Adding missing mods on import and "Download updated ZIP" now build the ZIP in Rust, straight from disk, instead of loading the whole modpack into memory.
+- The ZIP you pick to import is validated in Rust without loading it into the app.
+
+### ♻️ **Refactor**
+- Removed the unused shell plugin, duplicated dependencies, and unused packages and code.
+
+### 🔧 **Maintenance**
+- Updated npm packages with security advisories.
+- The VirusTotal file hash is also computed correctly on Node 20, used by the automated tests.
+- The update manifest is published again after each release (it had stopped following releases since 0.1.11-beta.3).
+- Releases are built with pinned Rust dependencies (`Cargo.lock`) and `npm ci`, with a smaller executable, and the automated checks fail on any clippy warning.
+
 ## [0.1.11-beta.6] - 2026-12-02
 
 ### ✨ **New Features**

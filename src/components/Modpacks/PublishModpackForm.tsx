@@ -5,9 +5,9 @@ import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import { FormField } from '../Common/FormField';
 import { Plus, X, Upload, FileArchive, RefreshCw, Check, ChevronRight, ChevronLeft, Info, Image as ImageIcon, FileText, Package, Layers, ChevronDown, ChevronUp, Settings, AlertCircle, Globe, Shield, ShieldOff } from 'lucide-react';
-import { invoke } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
+import { createZipWithOverrides } from '../../utils/modpackOverridesZip';
 import JSZip from 'jszip';
 import PathAutocompleteInput from '../Common/PathAutocompleteInput';
 import { extractZipInstancePaths, COMMON_INSTANCE_PATHS } from '../../utils/modpackZipPaths';
@@ -445,24 +445,9 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
 
     setIsDownloadingZip(true);
     setDownloadProgress(0);
+    let unlisten: (() => void) | undefined;
 
     try {
-      const originalZipBuffer = await zipFile.arrayBuffer();
-      const originalZipBytes = Array.from(new Uint8Array(originalZipBuffer));
-
-      const unlisten = await listen<{ current: number, total: number, stage: string, message: string }>('zip-progress', (event) => {
-        const { current, total } = event.payload;
-        const percentage = Math.round((current / total) * 100);
-        setDownloadProgress(percentage);
-      });
-
-      const uploadedFilesData: [string, number[]][] = [];
-      for (const file of pendingUploadedFiles.values()) {
-        const buffer = await file.arrayBuffer();
-        const bytes = Array.from(new Uint8Array(buffer));
-        uploadedFilesData.push([file.name, bytes]);
-      }
-
       const outputFileName = zipFile.name.endsWith('.mrpack')
         ? zipFile.name.replace('.mrpack', '_updated.mrpack')
         : zipFile.name.replace('.zip', '_updated.zip');
@@ -476,25 +461,28 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
       });
 
       if (!outputZipPath) {
-        setIsDownloadingZip(false);
         return;
       }
 
-      setDownloadProgress(10);
-
-      await invoke('create_modpack_with_overrides', {
-        originalZipBytes: originalZipBytes,
-        originalZipName: zipFile.name,
-        uploadedFiles: uploadedFilesData,
-        outputZipPath: outputZipPath
+      // First half of the bar: copying the files to disk. Second half: Rust writing the ZIP
+      unlisten = await listen<{ current: number, total: number, stage: string, message: string }>('zip-progress', (event) => {
+        const { current, total } = event.payload;
+        setDownloadProgress(50 + Math.round((current / total) * 50));
       });
 
-      unlisten();
+      await createZipWithOverrides({
+        original: zipFile,
+        addedFiles: pendingUploadedFiles.values(),
+        outputPath: outputZipPath,
+        onCopyProgress: (fraction) => setDownloadProgress(Math.round(fraction * 50)),
+      });
+
       setDownloadProgress(100);
     } catch (error) {
       console.error('Error creating modpack with overrides:', error);
       toast.error(t('publishModpack.messages.uploadError', { error: String(error) }));
     } finally {
+      unlisten?.();
       setIsDownloadingZip(false);
       setTimeout(() => setDownloadProgress(0), 500);
     }

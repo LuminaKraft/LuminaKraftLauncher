@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient';
-import { readFile } from '@tauri-apps/plugin-fs';
+import { readModpackManifest } from '../utils/importedModpack';
+import { modsInOverrides } from '../utils/modsInOverrides';
 
 export interface ModpackManifest {
   name: string;
@@ -49,26 +50,46 @@ class ModpackValidationService {
 
   /**
    * Validate a modpack ZIP from a file path (for Tauri native file dialog)
-   * Reads the file and delegates to validateModpackZip
+   * Rust reads the manifest and the override names from the ZIP's index, so the
+   * file is never loaded into the page
    */
   async validateModpackZipFromPath(filePath: string): Promise<ValidationResult> {
     try {
-      // const { readFile } = await import('@tauri-apps/plugin-fs');
-      const buffer = await readFile(filePath);
+      const { manifest, isModrinth, overrideFiles } = await readModpackManifest(filePath);
 
-      // Convert buffer to Blob and then to File
-      const blob = new Blob([buffer], { type: 'application/zip' });
-      const fileName = filePath.split('/').pop() || 'modpack.zip';
-      const file = new File([blob], fileName, { type: 'application/zip' });
+      // Modrinth manifests carry direct download URLs: nothing else to check
+      if (isModrinth) {
+        return {
+          success: true,
+          manifest: {
+            name: manifest.name,
+            version: manifest.versionId || '1.0.0',
+            minecraft: { version: manifest.dependencies?.minecraft || '1.20.1', modLoaders: [] },
+            files: []
+          },
+          modsWithoutUrl: [],
+          modsInOverrides: []
+        };
+      }
 
-      return await this.validateModpackZip(file);
+      const fileIds = (manifest as ModpackManifest).files.map(f => f.fileID);
+      const modsWithoutUrl = (await this.fetchModsInfo(fileIds)).filter(mod => !mod.downloadUrl);
+      const entries = new Set(overrideFiles);
+
+      return {
+        success: true,
+        manifest,
+        modsWithoutUrl,
+        modsInOverrides: modsInOverrides(modsWithoutUrl, path => entries.has(path))
+      };
     } catch (error) {
       console.error('Error validating modpack from path:', error);
       return {
         success: false,
         modsWithoutUrl: [],
         modsInOverrides: [],
-        error: error instanceof Error ? error.message : 'Failed to read ZIP file'
+        // Tauri rejects with the backend's text, not with an Error
+        error: error instanceof Error ? error.message : String(error)
       };
     }
   }

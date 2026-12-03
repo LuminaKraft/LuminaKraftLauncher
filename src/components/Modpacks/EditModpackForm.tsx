@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import ModpackManagementService from '../../services/modpackManagementService';
 import R2UploadService from '../../services/r2UploadService';
+import { publishVersion, type PublishedState } from '../../utils/publishVersion';
 import AuthService from '../../services/authService';
 import { supabase } from '../../services/supabaseClient';
 import { LegacyConfirmDialog as ConfirmDialog } from '../Common/ConfirmDialog';
@@ -439,41 +440,36 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
       return zipFile!;
     }
 
-    // Create updated ZIP with overrides using JSZip
-    try {
-      // Read original ZIP
-      const originalZipBuffer = await zipFile.arrayBuffer();
-      const originalZip = new JSZip();
-      await originalZip.loadAsync(originalZipBuffer);
+    // Create updated ZIP with overrides using JSZip. A failure goes up to the caller:
+    // uploading the original instead would publish the version without the added files
+    // Read original ZIP
+    const originalZipBuffer = await zipFile.arrayBuffer();
+    const originalZip = new JSZip();
+    await originalZip.loadAsync(originalZipBuffer);
 
-      // Add uploaded files to appropriate overrides folder based on file type
-      for (const file of pendingUploadedFiles.values()) {
-        const fileBuffer = await file.arrayBuffer();
+    // Add uploaded files to appropriate overrides folder based on file type
+    for (const file of pendingUploadedFiles.values()) {
+      const fileBuffer = await file.arrayBuffer();
 
-        // Determine target folder based on file extension
-        let filePath: string;
-        if (file.name.endsWith('.jar')) {
-          filePath = `overrides/mods/${file.name}`;
-        } else if (file.name.endsWith('.zip')) {
-          filePath = `overrides/resourcepacks/${file.name}`;
-        } else {
-          console.warn(`[ZIP] Unknown file extension, skipping: ${file.name}`);
-          continue;
-        }
-
-        originalZip.file(filePath, fileBuffer);
+      // Determine target folder based on file extension
+      let filePath: string;
+      if (file.name.endsWith('.jar')) {
+        filePath = `overrides/mods/${file.name}`;
+      } else if (file.name.endsWith('.zip')) {
+        filePath = `overrides/resourcepacks/${file.name}`;
+      } else {
+        console.warn(`[ZIP] Unknown file extension, skipping: ${file.name}`);
+        continue;
       }
 
-      // Generate new ZIP
-      const updatedZipBlob = await originalZip.generateAsync({ type: 'blob' });
-      const updatedFile = new File([updatedZipBlob], zipFile.name, { type: 'application/zip' });
-
-      return updatedFile;
-    } catch (error) {
-      console.error('[ZIP] Failed to create updated ZIP, using original:', error);
-      toast.error(t('errors.failedCreateZip'));
-      return zipFile!;
+      originalZip.file(filePath, fileBuffer);
     }
+
+    // Generate new ZIP
+    const updatedZipBlob = await originalZip.generateAsync({ type: 'blob' });
+    const updatedFile = new File([updatedZipBlob], zipFile.name, { type: 'application/zip' });
+
+    return updatedFile;
   };
 
   const handleUploadNewVersion = async () => {
@@ -510,28 +506,49 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     try {
       await authService.ensureRolesFresh();
 
-      // 1. Update modpack version FIRST (so edge function uses correct version)
-      const updatePayload: any = { version: newVersion };
+      // The version is saved first (the edge function reads it) and put back if the upload fails
+      const next: PublishedState = { version: newVersion };
       if (parsedManifestData?.recommendedRam) {
-        updatePayload.recommendedRam = parsedManifestData.recommendedRam;
+        next.recommendedRam = parsedManifestData.recommendedRam;
       }
-      await service.updateModpack(modpackId, updatePayload);
+      const outcome = await publishVersion({
+        readCurrent: async () => {
+          const { data, error } = await supabase
+            .from('modpacks')
+            .select('version, recommended_ram')
+            .eq('id', modpackId)
+            .single();
+          if (error || !data) throw error ?? new Error('Failed to load modpack');
+          const row = data as { version: string; recommended_ram: number | null };
+          return { version: row.version, recommendedRam: row.recommended_ram };
+        },
+        save: (state) => service.updateModpack(modpackId, state as { version: string; recommendedRam?: number }),
+        upload: async () => {
+          const zipToUpload = pendingUploadedFiles && pendingUploadedFiles.size > 0
+            ? await prepareZipForUpload()
+            : zipFile;
+          // The edge function creates the version entry
+          return R2UploadService.uploadToR2(
+            zipToUpload,
+            modpackId,
+            'modpack',
+            (progress) => setUploadProgress(progress.percent)
+          );
+        },
+      }, next);
 
-      // 2. Prepare ZIP with overrides if needed
-      let zipToUpload = zipFile;
-      if (pendingUploadedFiles && pendingUploadedFiles.size > 0) {
-        zipToUpload = await prepareZipForUpload();
+      if (outcome.status !== 'uploaded') {
+        console.error(outcome.error);
+        const key = outcome.status === 'reverted' ? 'errors.versionReverted'
+          : outcome.status === 'revert-failed' ? 'errors.versionRevertFailed'
+            : 'errors.failedUploadVersion';
+        toast.error(t(key, { version: newVersion }), { id: toastId, duration: 8000 });
+        setUploadProgress(0);
+        return;
       }
+      const uploadResult = outcome.upload;
 
-      // 3. Upload file using r2UploadService (edge function will create version entry)
-      const uploadResult = await R2UploadService.uploadToR2(
-        zipToUpload,
-        modpackId,
-        'modpack',
-        (progress) => setUploadProgress(progress.percent)
-      );
-
-      // 3. Create or update version record
+      // Create or update the version record
       // register-modpack-upload may have already created this version, so handle duplicates
       const { data: existingVersion } = await supabase
         .from('modpack_versions')
@@ -540,6 +557,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
         .eq('version', newVersion)
         .maybeSingle();
 
+      let recordError: unknown = null;
       if (!existingVersion) {
         // Try to insert new version
         const { error: insertError } = await supabase.from('modpack_versions').insert({
@@ -552,26 +570,32 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
         // If insert fails (e.g., duplicate), try to update instead
         if (insertError) {
           console.warn('Insert failed, trying to update existing version:', insertError);
-          await (supabase.from('modpack_versions') as any)
+          ({ error: recordError } = await (supabase.from('modpack_versions') as any)
             .update({
               changelog_i18n: changelog,
               file_url: uploadResult.fileUrl
             })
             .eq('modpack_id', modpackId)
-            .eq('version', newVersion);
+            .eq('version', newVersion));
         }
       } else {
         // Update existing version with changelog and file URL
-        await (supabase
+        ({ error: recordError } = await (supabase
           .from('modpack_versions') as any)
           .update({
             changelog_i18n: changelog,
             file_url: uploadResult.fileUrl
           })
-          .eq('id', (existingVersion as { id: string }).id);
+          .eq('id', (existingVersion as { id: string }).id));
       }
 
-      toast.success(t('toast.versionPublished'), { id: toastId });
+      // The file is up and registered, so the version stays; only its notes may be missing
+      if (recordError) {
+        console.error('Error saving the version record:', recordError);
+        toast.error(t('errors.versionRecordFailed'), { id: toastId, duration: 8000 });
+      } else {
+        toast.success(t('toast.versionPublished'), { id: toastId });
+      }
       setNewVersion('');
       setChangelog({ en: '', es: '' });
       setZipFile(null);

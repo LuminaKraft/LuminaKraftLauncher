@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database, Tables, Updates } from '../types/supabase';
+import { announceCatalogChange, isCatalogWrite } from './catalogEvents';
 
 // Export types for use in other services
 export type { Tables, Updates };
@@ -37,6 +38,16 @@ export function fetchWithTimeout(...[input, init]: Parameters<typeof fetch>): Pr
   return fetch(input, { ...init, signal: AbortSignal.timeout(SUPABASE_REQUEST_TIMEOUT_MS) });
 }
 
+/** fetchWithTimeout that also reports successful catalog writes, wherever they are made from */
+async function fetchAndAnnounce(...args: Parameters<typeof fetch>): Promise<Response> {
+  const [input, init] = args;
+  const response = await fetchWithTimeout(input, init);
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const method = init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET');
+  if (response.ok && isCatalogWrite(url, method)) announceCatalogChange();
+  return response;
+}
+
 export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: {
     // Auto-refresh tokens
@@ -52,7 +63,7 @@ export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
     headers: {
       'x-luminakraft-client': 'luminakraft-launcher',
     },
-    fetch: fetchWithTimeout,
+    fetch: fetchAndAnnounce,
   },
 });
 

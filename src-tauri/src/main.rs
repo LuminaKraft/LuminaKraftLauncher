@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 mod launcher;
 mod meta;
 mod filesystem;
+mod image_cache;
 mod minecraft;
 mod modpack;
 mod utils;
@@ -281,7 +282,6 @@ fn main() {
         .manage(oauth::OAuthServerState::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -304,6 +304,7 @@ fn main() {
             update_modpack_cache_json,
             save_modpack_metadata_json,
             get_file_as_data_url,
+            image_cache::get_cached_image,
             update_instance_ram_settings,
             update_instance_jvm_settings,
             update_instance_java_settings,
@@ -320,13 +321,9 @@ fn main() {
             repair_minecraft,
             launch_modpack_action,
             verify_instance_integrity,
-            delete_instance,
             get_launcher_version,
             get_platform,
-            get_supported_loaders,
             get_system_memory,
-            validate_modpack_config,
-            check_instance_needs_update,
             read_modpack_manifest,
             open_url,
             focus_window,
@@ -338,11 +335,8 @@ fn main() {
             remove_modpack,
             open_instance_folder,
             get_meta_storage_info,
-            cleanup_meta_storage,
             list_minecraft_versions,
-            update_refreshed_microsoft_token,
             stop_instance,
-            add_mods_to_instance,
             add_verified_mods_to_instance,
             open_logs_folder,
             cancel_install,

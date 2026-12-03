@@ -32,6 +32,15 @@ fn validate_key(key: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The only secret the webview needs back. The rest are used from Rust, so a script
+/// running in the page must not be able to ask for them.
+fn check_readable_by_webview(key: &str) -> Result<(), String> {
+    if key != "microsoft_account" {
+        return Err("KEY_NOT_READABLE".to_string());
+    }
+    Ok(())
+}
+
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 mod imp {
     use super::{CHUNK_SIZE, SERVICE};
@@ -109,7 +118,7 @@ pub async fn secure_store_set(key: String, value: String) -> Result<(), String> 
 
 #[tauri::command]
 pub async fn secure_store_get(key: String) -> Result<Option<String>, String> {
-    validate_key(&key)?;
+    check_readable_by_webview(&key)?;
     tokio::task::spawn_blocking(move || locked(|| imp::get(&key))).await.map_err(|e| e.to_string())?
 }
 
@@ -121,7 +130,15 @@ pub async fn secure_store_delete(key: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_key;
+    use super::{check_readable_by_webview, validate_key};
+
+    #[test]
+    fn the_webview_can_only_read_the_microsoft_account() {
+        assert!(check_readable_by_webview("microsoft_account").is_ok());
+        assert_eq!(check_readable_by_webview("virustotal_api_key").unwrap_err(), "KEY_NOT_READABLE");
+        assert!(check_readable_by_webview("microsoft_account#0").is_err());
+        assert!(check_readable_by_webview("").is_err());
+    }
 
     #[test]
     fn keys_are_simple_names() {

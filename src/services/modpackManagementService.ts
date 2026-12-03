@@ -2,7 +2,6 @@ import { supabase, supabaseUrl } from './supabaseClient';
 import type { MicrosoftAccount, CurseForgeManifest, ParsedModpackData } from '../types/launcher';
 import type { ModrinthManifest } from '../types/modrinth';
 import type JSZip from 'jszip';
-import LauncherService from './launcherService';
 
 // Cache TTL constants for modpack management data
 const MODPACK_MGMT_CACHE_TTL = {
@@ -696,11 +695,6 @@ export class ModpackManagementService {
       }
 
       this.invalidateUserModpacks();
-
-      // Clear launcher cache if modpack status changed (isActive or isComingSoon updated)
-      if (updates.isActive !== undefined || updates.isComingSoon !== undefined) {
-        LauncherService.getInstance().clearCache();
-      }
 
       return { success: true };
     } catch (error) {

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use super::downloader::{fetch_mod_files_batch, verify_file_hash};
 use crate::filesystem;
-use crate::modpack::integrity;
+use crate::modpack::{integrity, is_plain_file_name};
 
 const PENDING_FILE: &str = "pending_manual_mods.json";
 
@@ -46,14 +46,6 @@ fn load_pending(instance_dir: &Path) -> HashSet<i64> {
         .and_then(|s| serde_json::from_str::<Vec<i64>>(&s).ok())
         .map(|v| v.into_iter().collect())
         .unwrap_or_default()
-}
-
-/// A CurseForge file name we can safely join onto mods/ (no separators or `..`)
-fn is_plain_file_name(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && !name.contains(['/', '\\', ':'])
 }
 
 /// Verify uploaded jars against CurseForge and install the ones that match.
