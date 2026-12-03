@@ -218,7 +218,7 @@ where
 }
 
 /// Clean up files not in the new manifest (for managed modpacks)
-fn cleanup_unauthorized_files(
+pub(crate) fn cleanup_unauthorized_files(
     instance_dir: &PathBuf,
     expected_files: &HashSet<String>,
     cleanup_mods: bool,
@@ -303,7 +303,7 @@ fn cleanup_directory_by_path(
 
 
 
-fn cleanup_old_vs_new(
+pub(crate) fn cleanup_old_vs_new(
     old_installed_files: &HashSet<String>,
     new_expected_files: &HashSet<String>,
     instance_dir: &Path

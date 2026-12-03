@@ -5,6 +5,11 @@ All notable changes to the LuminaKraft Launcher will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.13] - 2026-12-03
+
+### 🐛 **Bug Fixes**
+- A modpack published as a ZIP without a manifest no longer fails verification with "file not allowed" for its own mods, and updating it removes the files the new version dropped. Installations already affected are fixed by reinstalling the modpack.
+
 ## [0.1.12] - 2026-12-03
 
 First stable release since 0.1.10. It includes everything from the 0.1.11 betas, detailed in their own sections below, plus the changes listed here that no beta had.

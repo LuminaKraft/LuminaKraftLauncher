@@ -1,6 +1,6 @@
 use crate::{Modpack, InstanceMetadata, UserSettings, filesystem, minecraft, meta::{MetaDirectories, InstanceDirectories}};
 use tauri::AppHandle;
-use crate::modpack::{extract_zip, curseforge, modrinth};
+use crate::modpack::{curseforge, modrinth};
 use crate::utils::cleanup_temp_file;
 use std::collections::HashSet;
 use anyhow::{Result, anyhow};
@@ -724,7 +724,16 @@ where
         } else {
             // Regular ZIP modpack (no manifest)
             emit_progress("progress.extractingModpack".to_string(), 85.0, "extracting_modpack".to_string());
-            extract_zip(&zip_source, &instance_dirs.instance_dir)?;
+            managed_files_set = crate::modpack::plain::install_plain_zip(
+                &zip_source,
+                &instance_dirs.instance_dir,
+                modpack.category.as_deref(),
+                modpack.allow_custom_mods.unwrap_or(true),
+                modpack.allow_custom_resourcepacks.unwrap_or(true),
+                modpack.custom_protected_paths.clone(),
+                old_installed_files.clone(),
+                do_aggressive_cleanup,
+            ).await?;
             Vec::new()
         };
         

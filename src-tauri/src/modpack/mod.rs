@@ -1,5 +1,6 @@
 pub mod curseforge;
 pub mod modrinth;
+pub mod plain;
 pub mod extraction;
 pub mod integrity;
 pub mod tiers;
