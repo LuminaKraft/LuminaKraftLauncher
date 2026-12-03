@@ -41,7 +41,6 @@ Thumbs.db
 # Rust
 **/target/
 **/*.rs.bk
-Cargo.lock
 
 # TypeScript
 *.tsbuildinfo
