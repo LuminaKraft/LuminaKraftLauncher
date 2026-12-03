@@ -35,6 +35,7 @@ First stable release since 0.1.10. It includes everything from the 0.1.11 betas,
 - The ZIP progress listener is released when creating the ZIP fails or is cancelled.
 
 ### 🔒 **Security**
+- Modpack installation limits manifest reads to 20 MiB when detecting CurseForge and Modrinth packs.
 - A modpack id can no longer point outside the instances folder.
 - Unsafe file names coming from CurseForge are rejected.
 - Catalog installs only accept web addresses: a network path could leak your Windows credentials. Importing files from disk works as before.
