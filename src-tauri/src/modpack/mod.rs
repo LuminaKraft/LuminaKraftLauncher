@@ -24,18 +24,25 @@ const MAX_MANIFEST_BYTES: u64 = 20 * 1024 * 1024;
 /// archive's index. Importing used to read the whole file (hundreds of MB, sometimes GB) into
 /// the web view's memory only to look at this one small file.
 pub fn read_manifest_text(zip_path: &std::path::Path) -> anyhow::Result<ManifestText> {
+    read_manifest(zip_path, ManifestPurpose::Preview)?
+        .ok_or_else(|| anyhow::anyhow!("No manifest found in ZIP file (expected manifest.json or modrinth.index.json)"))
+}
+
+enum ManifestPurpose {
+    Preview,
+    Detect,
+}
+
+pub fn detect_modrinth(zip_path: &std::path::Path) -> anyhow::Result<Option<bool>> {
+    Ok(read_manifest(zip_path, ManifestPurpose::Detect)?.map(|text| text.is_modrinth))
+}
+
+fn read_manifest(zip_path: &std::path::Path, purpose: ManifestPurpose) -> anyhow::Result<Option<ManifestText>> {
     use std::io::Read;
     let file = std::fs::File::open(zip_path)
         .map_err(|e| anyhow::anyhow!("Could not open {}: {}", zip_path.display(), e))?;
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|e| anyhow::anyhow!("Not a valid ZIP file ({}): {}", zip_path.display(), e))?;
-
-    let override_files: Vec<String> = archive
-        .file_names()
-        .filter(|name| name.starts_with("overrides/mods/") || name.starts_with("overrides/resourcepacks/"))
-        .filter(|name| !name.ends_with('/'))
-        .map(str::to_owned)
-        .collect();
 
     for (name, is_modrinth) in [("modrinth.index.json", true), ("manifest.json", false)] {
         let Ok(entry) = archive.by_name(name) else { continue };
@@ -43,13 +50,28 @@ pub fn read_manifest_text(zip_path: &std::path::Path) -> anyhow::Result<Manifest
             return Err(anyhow::anyhow!("The manifest in the ZIP is too big ({} bytes)", entry.size()));
         }
         let mut manifest = String::new();
-        entry
-            .take(MAX_MANIFEST_BYTES)
-            .read_to_string(&mut manifest)
-            .map_err(|e| anyhow::anyhow!("Could not read {} from the ZIP: {}", name, e))?;
-        return Ok(ManifestText { is_modrinth, manifest, override_files });
+        let read = entry
+            .take(MAX_MANIFEST_BYTES + 1)
+            .read_to_string(&mut manifest);
+        if manifest.len() as u64 > MAX_MANIFEST_BYTES {
+            anyhow::bail!("The manifest in the ZIP is too big (limit {} bytes)", MAX_MANIFEST_BYTES);
+        }
+        if read.is_err() && matches!(purpose, ManifestPurpose::Detect) {
+            continue;
+        }
+        read.map_err(|e| anyhow::anyhow!("Could not read {} from the ZIP: {}", name, e))?;
+        let override_files = match purpose {
+            ManifestPurpose::Detect => Vec::new(),
+            ManifestPurpose::Preview => archive
+                .file_names()
+                .filter(|name| name.starts_with("overrides/mods/") || name.starts_with("overrides/resourcepacks/"))
+                .filter(|name| !name.ends_with('/'))
+                .map(str::to_owned)
+                .collect(),
+        };
+        return Ok(Some(ManifestText { is_modrinth, manifest, override_files }));
     }
-    Err(anyhow::anyhow!("No manifest found in ZIP file (expected manifest.json or modrinth.index.json)"))
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -81,6 +103,41 @@ mod manifest_tests {
         let path = zip_with(&dir, "pack.mrpack", &[("overrides/x.txt", "x"), ("modrinth.index.json", "{\"name\":\"A\"}")]);
         assert_eq!(read_manifest_text(&path).unwrap(), ManifestText { is_modrinth: true, manifest: "{\"name\":\"A\"}".into(), override_files: vec![] });
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn detects_install_format_and_rejects_large_manifests() {
+        let dir = temp("detect");
+        let oversized = "x".repeat(MAX_MANIFEST_BYTES as usize + 1);
+        for (name, expected) in [("manifest.json", false), ("modrinth.index.json", true)] {
+            let path = zip_with(&dir, "pack.zip", &[(name, "{}")]);
+            assert_eq!(detect_modrinth(&path).unwrap(), Some(expected));
+            let path = zip_with(&dir, "large.zip", &[(name, &oversized)]);
+            assert!(detect_modrinth(&path).unwrap_err().to_string().contains("too big"));
+        }
+        let both = zip_with(&dir, "both.zip", &[("manifest.json", "{}"), ("modrinth.index.json", "{}")]);
+        assert_eq!(detect_modrinth(&both).unwrap(), Some(true));
+        let plain = zip_with(&dir, "plain.zip", &[("readme.txt", "ok")]);
+        assert_eq!(detect_modrinth(&plain).unwrap(), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn invalid_modrinth_utf8_falls_back_only_during_install_detection() {
+        let dir = temp("invalid-utf8");
+        let path = dir.join("pack.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("modrinth.index.json", options).unwrap();
+        zip.write_all(&[0xff]).unwrap();
+        zip.start_file("manifest.json", options).unwrap();
+        zip.write_all(b"{}").unwrap();
+        drop(zip.finish().unwrap());
+
+        assert_eq!(detect_modrinth(&path).unwrap(), Some(false));
+        let error = read_manifest_text(&path).unwrap_err().to_string();
+        assert!(error.contains("Could not read modrinth.index.json"), "{error}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

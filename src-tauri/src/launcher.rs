@@ -656,12 +656,8 @@ where
             None
         };
 
-        // Check if it's a CurseForge modpack (manifest.json) or Modrinth modpack (modrinth.index.json)
-        let is_modrinth_modpack = lyceris::util::extract::read_file_from_jar(&zip_source, "modrinth.index.json").is_ok();
-        
-        let is_curseforge_modpack = lyceris::util::extract::read_file_from_jar(&zip_source, "manifest.json").is_ok();
-
-        let result_failed_mods = if is_modrinth_modpack {
+        let format = crate::modpack::detect_modrinth(&zip_source)?;
+        let result_failed_mods = if format == Some(true) {
             // Process as Modrinth modpack (.mrpack)
             emit_progress("progress.processingModrinth".to_string(), 70.0, "processing_modrinth".to_string());
             
@@ -688,7 +684,7 @@ where
 
             recommended_ram_from_manifest = recommended_ram;
             failed_mods
-        } else if is_curseforge_modpack {
+        } else if format == Some(false) {
             // Process as CurseForge modpack
             emit_progress("progress.processingCurseforge".to_string(), 70.0, "processing_curseforge".to_string());
             
