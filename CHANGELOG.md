@@ -54,6 +54,7 @@ First stable release since 0.1.10. It includes everything from the 0.1.11 betas,
 - Updated npm packages with security advisories.
 - The VirusTotal file hash is also computed correctly on Node 20, used by the automated tests.
 - The update manifest is published again after each release (it had stopped following releases since 0.1.11-beta.3).
+- Releases are built with pinned Rust dependencies (`Cargo.lock`) and `npm ci`, with a smaller executable, and the automated checks fail on any clippy warning.
 
 ## [0.1.11-beta.6] - 2026-12-02
 
