@@ -32,6 +32,10 @@ jobs:
 
   build:
     needs: security
+    env:
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+      VITE_R2_PUBLIC_URL: ${{ secrets.VITE_R2_PUBLIC_URL }}
     strategy:
       fail-fast: false
       matrix:
@@ -56,6 +60,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev libssl-dev libsoup-3.0-dev
+      - name: Require launcher service configuration
+        shell: bash
+        run: |
+          set -e
+          for name in VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY VITE_R2_PUBLIC_URL; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing launcher build configuration: $name"
+              exit 1
+            fi
+          done
       - run: npm ci --no-audit
       - run: node scripts/release-evidence.mjs build-config
       - run: rustc -Vv && node --version && npm exec -- tauri --version
