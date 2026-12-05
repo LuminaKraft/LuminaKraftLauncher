@@ -22,7 +22,7 @@ jobs:
         with:
           toolchain: '1.100.1'
       - run: cargo install cargo-audit --version 0.23.0 --locked
-      - name: Require Rust and production JavaScript audits
+      - name: Require Rust, production npm and development npm audits
         shell: bash
         run: |
           mkdir security-results
@@ -31,7 +31,7 @@ jobs:
           rc=0
           cargo audit --db runner-advisories --no-fetch --file src-tauri/Cargo.lock --json > security-results/rustsec.json || rc=1
           npm audit --omit=dev --audit-level=high --json > security-results/npm-production.json || rc=1
-          npm audit --audit-level=high --json > security-results/npm-toolchain.json || rc=1
+          npm audit --include=dev --audit-level=high --json > security-results/npm-toolchain.json || rc=1
           exit "$rc"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
