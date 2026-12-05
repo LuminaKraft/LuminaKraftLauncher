@@ -217,17 +217,14 @@ fn path_metadata(path: &Path) -> Result<Option<std::fs::Metadata>> {
 }
 
 fn is_link(metadata: &std::fs::Metadata) -> bool {
-    if metadata.is_symlink() {
-        return true;
-    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        metadata.is_symlink() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
     }
     #[cfg(not(windows))]
-    false
+    metadata.is_symlink()
 }
 
 fn has_verified_bytes(
