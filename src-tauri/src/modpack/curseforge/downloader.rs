@@ -4,7 +4,7 @@ use std::fs;
 use std::sync::RwLock;
 use reqwest::Client;
 use lyceris::util::hash::calculate_sha1;
-use crate::utils::downloader::{download_file_budgeted, mirrors_for, retry_failed_downloads, Activity, RetryJob, HASH_RETRY_WAIT, NETWORK_WAIT, IDLE_BUDGET_MESSAGE};
+use crate::utils::downloader::{download_file_budgeted, mirrors_for, retry_failed_downloads, Activity, CdnUnauthorized, RetryJob, HASH_RETRY_WAIT, NETWORK_WAIT, IDLE_BUDGET_MESSAGE};
 use super::types::{CurseForgeManifest, ModFileInfo, ApiResponse, GetModFilesRequest, EdgeFunctionRequest, FileHash};
 use crate::modpack::is_plain_file_name;
 
@@ -83,14 +83,30 @@ async fn fetch_mod_files_batch_cached<P>(
 ) -> Result<Vec<ModFileInfo>>
 where P: Fn(usize, usize) + Send + Sync
 {
-    let client = Client::builder()
+    if file_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    #[cfg(test)]
+    let fixture_proxy = crate::test_harness::active()?
+        .map(|fixture| fixture.url("/curseforge")).transpose()?;
+    #[cfg(test)]
+    let proxy_url = fixture_proxy.as_deref().unwrap_or(proxy_url);
+    let build_client = || Client::builder()
         .user_agent("LKLauncher/1.0 (CurseForge API Client)")
         .timeout(std::time::Duration::from_secs(30))
         .connect_timeout(std::time::Duration::from_secs(10))
         .pool_idle_timeout(std::time::Duration::from_secs(30))
         .pool_idle_timeout(std::time::Duration::from_secs(30))
         .pool_max_idle_per_host(10)
-        .build()?;
+        .build();
+    #[cfg(test)]
+    let client = if let Some(fixture) = crate::test_harness::active()? {
+        fixture.client(proxy_url)?
+    } else {
+        build_client()?
+    };
+    #[cfg(not(test))]
+    let client = build_client()?;
     
     // Use Supabase Edge Function for CurseForge proxy
     let proxy_base_url = proxy_url;
@@ -265,7 +281,7 @@ where P: Fn(usize, usize) + Send + Sync
 pub fn is_shader_pack(path: &std::path::Path) -> bool {
     let Ok(file) = std::fs::File::open(path) else { return false };
     let Ok(archive) = zip::ZipArchive::new(file) else { return false };
-    let is_shader = archive.file_names().any(|n| n.replace('\\', "/").starts_with("shaders/"));
+    let is_shader = archive.file_names().filter_map(|name| name.ok()).any(|n| n.replace('\\', "/").starts_with("shaders/"));
     is_shader
 }
 
@@ -351,6 +367,7 @@ pub async fn download_mods_with_failed_tracking<F>(
     anon_key: &str,
     override_filenames: &std::collections::HashSet<String>,
     pre_fetched_infos: Option<Vec<ModFileInfo>>,
+    reused: &std::collections::BTreeMap<i64, PathBuf>,
     max_concurrent_downloads: Option<usize>,
 ) -> Result<Vec<serde_json::Value>>
 where
@@ -437,6 +454,8 @@ where
     
     println!("📥 Downloading {} mods in parallel (max {} concurrent)...", total_mods, max_concurrent);
     
+    // Drain in-flight writers after the first denial without starting more downloads.
+    let cdn_denied = std::sync::atomic::AtomicBool::new(false);
     // Prepare download tasks
     let download_tasks: Vec<_> = all_file_infos.iter().map(|file_info| {
         let emit = emit_progress.clone();
@@ -449,10 +468,14 @@ where
         let file_id_to_project = file_id_to_project.clone();
         let download_semaphore = download_semaphore.clone();
         let file_info = file_info.clone();
+        let cdn_denied = &cdn_denied;
         
         async move {
             // Acquire semaphore permit
             let _permit = download_semaphore.acquire().await.ok()?;
+            if cdn_denied.load(Ordering::Acquire) {
+                return None;
+            }
             
             let file_name = file_info.file_name.as_deref().unwrap_or("unknown_file");
             // The name comes from the proxy and is joined onto the instance folders below
@@ -468,6 +491,12 @@ where
                 let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
                 let mod_progress = start_percentage + (completed as f32 / total_mods as f32) * progress_range;
                 emit(format!("progress.downloadingModsProgress|{}|{}", completed, total_mods), mod_progress, "mod_download_error".to_string());
+                return Some(());
+            }
+            if reused.contains_key(&file_info.id) {
+                let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
+                let progress = start_percentage + (completed as f32 / total_mods as f32) * progress_range;
+                emit(format!("progress.downloadingModsProgress|{}|{}", completed, total_mods), progress, "mod_already_exists".to_string());
                 return Some(());
             }
             let is_resourcepack = file_name.to_lowercase().ends_with(".zip");
@@ -557,6 +586,9 @@ where
             // that receives nothing for IDLE_BUDGET is failed instead of stalling the install
             let activity = Activity::new();
             loop {
+                if cdn_denied.load(Ordering::Acquire) || crate::utils::install_cancel::check().is_err() {
+                    return None;
+                }
                 match download_file_budgeted(&mirrors_for(&download_url), &mod_path, &activity).await {
                     Ok(()) => {
                         if verify_file_hash_async(&mod_path, &file_info.hashes).await {
@@ -591,10 +623,14 @@ where
                                 break;
                             }
                             println!("⚠️ Hash mismatch for {} (attempt {}/{}), retrying...", file_name, hash_retries, MAX_HASH_RETRIES);
-                            tokio::time::sleep(HASH_RETRY_WAIT).await;
+                            crate::utils::install_cancel::interruptible(tokio::time::sleep(HASH_RETRY_WAIT)).await.ok()?;
                             continue;
                         }
                     },
+                    Err(error) if error.is::<CdnUnauthorized>() => {
+                        cdn_denied.store(true, Ordering::Release);
+                        return None;
+                    }
                     Err(e) => {
                         let error_msg = e.to_string();
                         
@@ -608,7 +644,7 @@ where
                                     start_percentage + (done as f32 / total_mods as f32) * progress_range,
                                     "waiting_for_network".to_string(),
                                 );
-                                tokio::time::sleep(NETWORK_WAIT).await;
+                                crate::utils::install_cancel::interruptible(tokio::time::sleep(NETWORK_WAIT)).await.ok()?;
                                 continue;
                             }
                         }
@@ -650,6 +686,12 @@ where
         .collect()
         .await;
     
+    if cdn_denied.into_inner() {
+        return Err(CdnUnauthorized.into());
+    }
+
+    crate::utils::install_cancel::check()?;
+
     // One last try for the mods lost to the network: by now the connection has usually come back
     let candidates = std::mem::take(&mut *retry_candidates.lock().await);
     if !candidates.is_empty() {
@@ -665,7 +707,7 @@ where
         let recovered = retry_failed_downloads(jobs, max_concurrent, move |job| {
             hashes.get(&job.key).is_some_and(|expected| verify_file_hash(&job.dest, expected))
         })
-        .await;
+        .await?;
         if !recovered.is_empty() {
             println!("✅ {} mod(s) recovered on the final pass", recovered.len());
             let mut failed = failed_mods.lock().await;
@@ -709,7 +751,7 @@ fn expected_file_names(infos: &[ModFileInfo]) -> std::collections::HashSet<Strin
 #[allow(clippy::too_many_arguments)]
 pub async fn download_mods_with_filenames<F>(
     manifest: &CurseForgeManifest, 
-    instance_dir: &Path,
+    stage: &mut crate::utils::install_stage::InstallStage,
     emit_progress: F,
     start_percentage: f32,
     end_percentage: f32,
@@ -765,6 +807,35 @@ where
         }
     };
     
+    let mut reused = std::collections::BTreeMap::new();
+    let mut bytes = 0u64;
+    for info in &all_file_infos {
+        if let (Some(name), Some(sha1)) = (
+            info.file_name.as_deref().filter(|name| is_plain_file_name(name)),
+            info.hashes.iter().find(|hash| hash.algo == 1).and_then(|hash| hash.value.as_deref()),
+        ) {
+            let folders: &[&str] = if name.to_ascii_lowercase().ends_with(".zip") {
+                &["shaderpacks", "resourcepacks"]
+            } else {
+                &["mods"]
+            };
+            for folder in folders {
+                let path = Path::new(folder).join(name);
+                if override_filenames.contains(&path.to_string_lossy().replace('\\', "/")) {
+                    continue;
+                }
+                if stage.source_sha1(&path)?.is_some_and(|actual| actual.eq_ignore_ascii_case(sha1)) {
+                    reused.insert(info.id, path);
+                    break;
+                }
+            }
+        }
+        if !reused.contains_key(&info.id) {
+            bytes = bytes.saturating_add(info.file_length.unwrap_or_default());
+        }
+    }
+    crate::launcher::check_operation_space(stage.workspace(), bytes)?;
+
     // Collect expected filenames for cleanup
     let expected_filenames = expected_file_names(&all_file_infos);
 
@@ -774,17 +845,44 @@ where
     // Now do the actual download using the existing function, passing the already fetched infos
     let failed_mods = download_mods_with_failed_tracking(
         manifest, 
-        instance_dir, 
+        &stage.tree,
         emit_progress, 
         start_percentage, 
         end_percentage, 
         auth_token, 
         anon_key, 
         override_filenames,
-        Some(all_file_infos),
+        Some(all_file_infos.clone()),
+        &reused,
         max_concurrent_downloads
     ).await?;
     
+    if stage.is_update() {
+        for required in manifest.files.iter().filter(|file| file.required) {
+            let info = all_file_infos.iter().find(|info| info.id == required.file_id)
+                .ok_or_else(|| anyhow::anyhow!("INSTANCE_REQUIRED_FILE_MISSING: {}", required.file_id))?;
+            let name = info.file_name.as_deref().filter(|name| is_plain_file_name(name))
+                .ok_or_else(|| anyhow::anyhow!("INSTANCE_REQUIRED_FILE_MISSING: {}", info.id))?;
+            let path = if let Some(path) = reused.get(&info.id) {
+                path.clone()
+            } else if name.to_ascii_lowercase().ends_with(".zip") {
+                let shader = Path::new("shaderpacks").join(name);
+                if stage.tree.join(&shader).is_file() || override_filenames.contains(&shader.to_string_lossy().replace('\\', "/")) {
+                    shader
+                } else {
+                    Path::new("resourcepacks").join(name)
+                }
+            } else {
+                Path::new("mods").join(name)
+            };
+            let sha1 = if override_filenames.contains(&path.to_string_lossy().replace('\\', "/")) {
+                None
+            } else {
+                info.hashes.iter().find(|hash| hash.algo == 1).and_then(|hash| hash.value.clone())
+            };
+            stage.require(path, sha1)?;
+        }
+    }
     Ok((failed_mods, expected_filenames))
 }
 
@@ -903,7 +1001,7 @@ mod final_pass_tests {
 
         let failed = download_mods_with_failed_tracking(
             &manifest(&[1, 2]), &instance, |_, _, _| {}, 0.0, 100.0, None, "key",
-            &std::collections::HashSet::new(), Some(infos), Some(2),
+            &std::collections::HashSet::new(), Some(infos), &Default::default(), Some(2),
         )
         .await
         .unwrap();
@@ -931,7 +1029,7 @@ mod final_pass_tests {
 
         let failed = download_mods_with_failed_tracking(
             &manifest(&[9]), &instance, |_, _, _| {}, 0.0, 100.0, None, "key",
-            &std::collections::HashSet::new(), Some(infos), Some(2),
+            &std::collections::HashSet::new(), Some(infos), &Default::default(), Some(2),
         )
         .await
         .unwrap();
@@ -957,7 +1055,7 @@ mod final_pass_tests {
 
         let failed = download_mods_with_failed_tracking(
             &manifest(&[7]), &instance, |_, _, _| {}, 0.0, 100.0, None, "key",
-            &std::collections::HashSet::new(), Some(infos), Some(2),
+            &std::collections::HashSet::new(), Some(infos), &Default::default(), Some(2),
         )
         .await
         .unwrap();
@@ -1078,7 +1176,7 @@ mod waiting_message_tests {
 
         let failed = download_mods_with_failed_tracking(
             &manifest, &instance, move |m, p, s| sink.lock().unwrap().push((m, p, s)), 10.0, 90.0, None, "key",
-            &std::collections::HashSet::new(), Some(vec![info]), Some(2),
+            &std::collections::HashSet::new(), Some(vec![info]), &Default::default(), Some(2),
         )
         .await
         .unwrap();

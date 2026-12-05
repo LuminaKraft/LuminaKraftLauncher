@@ -2,7 +2,8 @@ use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 use std::fs;
 use std::io::Write;
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
+use crate::utils::instance_fs::Directory;
 use chrono::{DateTime, Utc};
 use crate::InstanceMetadata;
 use zip::write::SimpleFileOptions;
@@ -68,32 +69,151 @@ pub fn migrate_caches_to_meta() -> Result<()> {
 /// Get the path to a specific instance directory by modpack ID
 /// This function now looks up instances by their metadata to find the correct folder
 pub fn get_instance_dir(modpack_id: &str) -> Result<PathBuf> {
-    // Every command that touches an instance goes through here, and the fallback below
-    // joins the id as a folder name: an id with a path in it would leave the instances folder
-    crate::validate_modpack_id(modpack_id).map_err(anyhow::Error::msg)?;
-    let instances_dir = get_instances_dir()?;
+    resolve_instance_dir(modpack_id, false)
+}
 
-    // Look for an instance with this ID
-    if let Ok(entries) = fs::read_dir(&instances_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                let metadata_path = path.join("instance.json");
-                if metadata_path.exists() {
-                    if let Ok(content) = fs::read_to_string(&metadata_path) {
-                        if let Ok(metadata) = serde_json::from_str::<InstanceMetadata>(&content) {
-                            if metadata.id == modpack_id {
-                                return Ok(path);
-                            }
-                        }
-                    }
-                }
+pub fn get_instance_dir_for_removal(modpack_id: &str) -> Result<PathBuf> {
+    resolve_instance_dir(modpack_id, true)
+}
+
+fn resolve_instance_dir(modpack_id: &str, removing: bool) -> Result<PathBuf> {
+    crate::validate_modpack_id(modpack_id).map_err(|error| anyhow!(error))?;
+    let instances_dir = get_instances_dir()?;
+    let root = Directory::root(instances_dir.parent().context("Missing data root")?)?;
+    let instances = root.dir(std::path::Path::new("instances"), false)?;
+    let key = crate::launcher::instance_key(modpack_id, &instances)?;
+    let id_lock = id_metadata_lock(&root, &key)?;
+    required_metadata_lock(&id_lock)?;
+    resolve_instance_dir_locked(modpack_id, removing, &instances_dir, &root, &instances)
+}
+
+fn resolve_instance_dir_locked(
+    modpack_id: &str, removing: bool, instances_dir: &std::path::Path,
+    root: &Directory, instances: &Directory,
+) -> Result<PathBuf> {
+    let mut matched = None;
+    let mut occupied = false;
+    let direct = std::path::Path::new(modpack_id);
+    let direct_identity = match instances.probe_child_identity(direct.as_os_str()) {
+        Ok(identity) => Some(identity),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+
+    for entry in instances.names()? {
+        let name = std::path::Path::new(&entry);
+        let lock = folder_metadata_lock(root, instances, &entry)?;
+        let Some(_folder_snapshot) = try_metadata_read(lock)? else {
+            let direct_name = metadata_folder_key(instances, &entry)? == metadata_folder_key(instances, direct.as_os_str())?;
+            let direct_alias = direct_identity.as_ref().is_some_and(|id| {
+                instances.probe_child_identity(&entry).is_ok_and(|candidate| &candidate == id)
+            });
+            if direct_name || direct_alias {
+                return Err(anyhow!("INSTALL_IN_PROGRESS"));
             }
+            continue;
+        };
+        let folder = match instances.dir(name, false) {
+            Ok(dir) => dir,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                eprintln!("Skipping unrelated instance path {}: {error}", name.display());
+                continue;
+            }
+        };
+        let is_direct = direct_identity.as_ref().is_some_and(|id| folder.identity().is_ok_and(|folder| &folder == id));
+        let file = match folder.read(std::path::Path::new("instance.json")) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) if is_direct => return Err(error).with_context(|| format!("INSTANCE_METADATA_UNREADABLE: {}", name.display())),
+            Err(error) => {
+                eprintln!("Skipping unrelated unreadable instance {}: {error}", name.display());
+                continue;
+            }
+        };
+        let metadata: InstanceMetadata = match serde_json::from_reader(file) {
+            Ok(metadata) => metadata,
+            Err(error) if is_direct && !removing => {
+                return Err(error).with_context(|| format!("INSTANCE_METADATA_UNREADABLE: {}", name.display()));
+            }
+            Err(error) => {
+                eprintln!("Skipping malformed instance {}: {error}", name.display());
+                continue;
+            }
+        };
+        let matches = metadata.id == modpack_id || (is_direct && metadata.id.eq_ignore_ascii_case(modpack_id));
+        if matches && matched.replace(instances_dir.join(name)).is_some() {
+            return Err(anyhow!("INSTANCE_METADATA_UNREADABLE: multiple folders for {modpack_id}"));
         }
+        occupied |= !matches && is_direct;
     }
 
     // If not found, fall back to using the ID as folder name (for backwards compatibility)
+    if let Some(path) = matched {
+        return Ok(path);
+    }
+    if occupied {
+        return Err(anyhow!("INSTANCE_METADATA_UNREADABLE: folder belongs to a different instance: {modpack_id}"));
+    }
     Ok(instances_dir.join(modpack_id))
+}
+
+pub(crate) fn id_metadata_lock(root: &Directory, key: &str) -> Result<fs::File> {
+    metadata_lock_file(root, ".instance-metadata-locks", key.as_bytes())
+}
+
+pub(crate) fn folder_metadata_lock(
+    root: &Directory, parent: &Directory, name: &std::ffi::OsStr,
+) -> Result<fs::File> {
+    metadata_lock_file(root, ".instance-folder-locks", metadata_folder_key(parent, name)?.as_encoded_bytes())
+}
+
+fn metadata_folder_key(parent: &Directory, name: &std::ffi::OsStr) -> Result<std::ffi::OsString> {
+    if parent.case_sensitive()? {
+        return Ok(name.to_owned());
+    }
+    if let Some(name) = name.to_str() {
+        return Ok(name.to_lowercase().into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        let mut folded = Vec::new();
+        for unit in char::decode_utf16(name.encode_wide()) {
+            match unit {
+                Ok(character) => {
+                    for lower in character.to_lowercase() {
+                        folded.extend_from_slice(lower.encode_utf16(&mut [0; 2]));
+                    }
+                }
+                Err(error) => folded.push(error.unpaired_surrogate()),
+            }
+        }
+        Ok(std::ffi::OsString::from_wide(&folded))
+    }
+    #[cfg(not(windows))]
+    Ok(name.to_owned())
+}
+
+fn metadata_lock_file(root: &Directory, namespace: &str, key: &[u8]) -> Result<fs::File> {
+    use sha2::{Digest, Sha256};
+    let locks = root.dir(std::path::Path::new(namespace), true)?;
+    Ok(locks.lock_file(std::path::Path::new(&hex::encode(Sha256::digest(key))))?)
+}
+
+fn try_metadata_read(file: fs::File) -> Result<Option<fs::File>> {
+    match file.try_lock_shared() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(crate) fn required_metadata_lock(file: &fs::File) -> Result<()> {
+    file.try_lock_shared().map_err(|error| match error {
+        std::fs::TryLockError::WouldBlock => anyhow!("INSTALL_IN_PROGRESS"),
+        error => error.into(),
+    })
 }
 
 /// Save instance metadata to disk
@@ -101,21 +221,21 @@ pub async fn save_instance_metadata(metadata: &InstanceMetadata) -> Result<()> {
     let instance_dir = get_instance_dir(&metadata.id)?;
 
     // Ensure the instance directory exists
-    fs::create_dir_all(&instance_dir)?;
+    let root = crate::paths::launcher_root()?;
+    let directory = Directory::root(&root)?.dir(instance_dir.strip_prefix(&root)?, true)?;
 
     let metadata_path = instance_dir.join("instance.json");
-    let metadata_json = serde_json::to_string_pretty(metadata)?;
-
-    // Atomic write: write to .tmp then rename. Prevents corrupt JSON if process crashes mid-write.
-    // fs::rename is atomic on POSIX and near-atomic on Windows (NTFS).
-    let tmp_path = metadata_path.with_extension("json.tmp");
-    {
-        let mut file = fs::File::create(&tmp_path)?;
-        file.write_all(metadata_json.as_bytes())?;
-        // Best-effort fsync; ignore error on filesystems that don't support it
-        let _ = file.sync_all();
-    }
-    fs::rename(&tmp_path, &metadata_path)?;
+    let staging = tempfile::tempdir_in(&instance_dir)?;
+    let temporary_path = staging.path().join("instance.json");
+    let mut temporary = fs::File::create_new(&temporary_path)?;
+    serde_json::to_writer_pretty(&mut temporary, metadata)?;
+    temporary.flush()?;
+    temporary.sync_all()?;
+    drop(temporary);
+    // On Windows std can replace a destination that a reader holds with
+    // FILE_SHARE_DELETE, including when MoveFileExW alone rejects it.
+    fs::rename(&temporary_path, metadata_path)?;
+    directory.sync()?;
 
     Ok(())
 }
@@ -184,17 +304,30 @@ pub async fn save_modpack_metadata(modpack: &crate::Modpack) -> Result<()> {
 
 /// Load instance metadata from disk
 pub async fn get_instance_metadata(modpack_id: &str) -> Result<Option<InstanceMetadata>> {
-    let instance_dir = get_instance_dir(modpack_id)?;
-    let metadata_path = instance_dir.join("instance.json");
-    
-    if !metadata_path.exists() {
-        return Ok(None);
+    crate::validate_modpack_id(modpack_id).map_err(|error| anyhow!(error))?;
+    let instances_dir = get_instances_dir()?;
+    let store = Directory::root(instances_dir.parent().context("Missing data root")?)?;
+    let instances = store.dir(std::path::Path::new("instances"), false)?;
+    let key = crate::launcher::instance_key(modpack_id, &instances)?;
+    let id_lock = id_metadata_lock(&store, &key)?;
+    required_metadata_lock(&id_lock)?;
+    let instance_dir = resolve_instance_dir_locked(modpack_id, false, &instances_dir, &store, &instances)?;
+    let name = instance_dir.file_name().context("Missing instance folder name")?;
+    let folder_lock = folder_metadata_lock(&store, &instances, name)?;
+    required_metadata_lock(&folder_lock)?;
+    let relative = std::path::Path::new(name).join("instance.json");
+    match instances.read(&relative) {
+        Ok(file) => {
+            let mut metadata: InstanceMetadata = serde_json::from_reader(file)
+                .with_context(|| format!("INSTANCE_METADATA_UNREADABLE: {modpack_id}"))?;
+            metadata.tier_parked_proof = crate::modpack::tiers::TierParkedProof::verify_for_instance(
+                metadata.tier_parked_proof.take(), &metadata.id,
+            );
+            Ok(Some(metadata))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
     }
-    
-    let metadata_content = fs::read_to_string(metadata_path)?;
-    let metadata: InstanceMetadata = serde_json::from_str(&metadata_content)?;
-    
-    Ok(Some(metadata))
 }
 
 /// Delete cache for a modpack (images and metadata)
@@ -420,32 +553,33 @@ fn try_fix_instance_name(instance_dir: &std::path::Path, metadata: &mut Instance
 /// List all installed instances
 #[allow(dead_code)]
 pub async fn list_instances() -> Result<Vec<InstanceMetadata>> {
-    let instances_dir = get_instances_dir()?;
+    let root = get_launcher_data_dir()?;
+    let _ = get_instances_dir()?;
+    let store = Directory::root(&root)?;
+    let dir = store.dir(std::path::Path::new("instances"), false)?;
     let mut instances = Vec::new();
-    
-    if !instances_dir.exists() {
-        return Ok(instances);
-    }
-    
-    let entries = fs::read_dir(instances_dir)?;
-    
-    for entry in entries {
-        let entry = entry?;
-        let path = entry.path();
-        
-        if path.is_dir() {
-            if let Some(instance_name) = path.file_name() {
-                if let Some(instance_id) = instance_name.to_str() {
-                    if let Ok(Some(mut metadata)) = get_instance_metadata(instance_id).await {
-                        // Try to fix name if needed
-                        let _ = try_fix_instance_name(&path, &mut metadata);
-                        instances.push(metadata);
-                    }
-                }
-            }
+    for entry in dir.names()? {
+        let lock = folder_metadata_lock(&store, &dir, &entry)?;
+        required_metadata_lock(&lock)?;
+        let relative = std::path::Path::new(&entry).join("instance.json");
+        match dir.read(&relative) {
+            Ok(file) => match serde_json::from_reader::<_, InstanceMetadata>(file) {
+                Ok(metadata) => instances.push(metadata),
+                Err(error) => eprintln!("Skipping malformed instance {}: {error}", relative.display()),
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => eprintln!("Skipping unreadable instance {}: {error}", relative.display()),
         }
     }
-    
+    for metadata in instances.iter_mut().filter(|metadata| metadata.name == metadata.id) {
+        let Ok(_guard) = crate::launcher::InstallGuard::acquire(&metadata.id) else { continue };
+        let Some(mut current) = get_instance_metadata(&metadata.id).await? else { continue };
+        let path = get_instance_dir(&metadata.id)?;
+        if try_fix_instance_name(&path, &mut current)? {
+            save_instance_metadata(&current).await?;
+        }
+        *metadata = current;
+    }
     Ok(instances)
 }
 
@@ -479,6 +613,7 @@ pub fn create_instance_metadata(
         java_distribution: None,
         tier: None,
         tier_parked: None,
+        tier_parked_proof: None,
     }
 }
 
@@ -597,7 +732,7 @@ fn write_zip_with_overrides(
 
     for i in 0..entries {
         let entry = original.by_index_raw(i)?;
-        if !additions.contains_key(entry.name()) {
+        if !additions.contains_key(entry.name()?.as_ref()) {
             output.raw_copy_file(entry)?;
         }
         if i % 10 == 0 || i + 1 == entries {

@@ -7,6 +7,8 @@ dist-ssr/
 src-tauri/target/
 src-tauri/gen/
 src-tauri/WixTools/
+/src-tauri/windows/WebView2Bootstrapper.exe
+/src-tauri/ci-no-updater.json
 
 # Environment variables
 .env

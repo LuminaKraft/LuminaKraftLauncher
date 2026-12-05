@@ -1,3 +1,10 @@
+pub fn is_personal_directory_file(relative: &std::path::Path) -> bool {
+    relative.iter().next().and_then(|name| name.to_str()).is_some_and(|name| {
+        ["saves", "screenshots", "journeymap", "xaerominimap", "xaeroworldmap"]
+            .iter().any(|directory| name.eq_ignore_ascii_case(directory))
+    })
+}
+
 pub mod curseforge;
 pub mod modrinth;
 pub mod plain;
@@ -64,10 +71,11 @@ fn read_manifest(zip_path: &std::path::Path, purpose: ManifestPurpose) -> anyhow
         let override_files = match purpose {
             ManifestPurpose::Detect => Vec::new(),
             ManifestPurpose::Preview => archive
-                .file_names()
+                .file_names().collect::<std::result::Result<Vec<_>, _>>()?
+                .into_iter()
                 .filter(|name| name.starts_with("overrides/mods/") || name.starts_with("overrides/resourcepacks/"))
                 .filter(|name| !name.ends_with('/'))
-                .map(str::to_owned)
+                .map(std::borrow::Cow::into_owned)
                 .collect(),
         };
         return Ok(Some(ManifestText { is_modrinth, manifest, override_files }));
@@ -350,6 +358,7 @@ mod move_tests {
 }
 
 /// Folder inside the instance where an update leaves the files it would otherwise delete
+#[cfg(test)]
 pub const SET_ASIDE_DIR: &str = "removed-by-update";
 
 /// Full update without a file list from the previous install (instances from 0.1.10 and
@@ -358,6 +367,7 @@ pub const SET_ASIDE_DIR: &str = "removed-by-update";
 /// launcher cannot tell an old pack file from one the player added, and deleting them
 /// lost players' own mods. Moving them out of `mods/` still avoids duplicate-mod crashes.
 /// Returns how many files were set aside.
+#[cfg(test)]
 pub fn set_aside_unlisted_files(
     instance_dir: &std::path::Path,
     new_expected_files: &std::collections::HashSet<String>,

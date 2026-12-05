@@ -73,13 +73,14 @@ pub fn get_minecraft_version(manifest: &ModrinthManifest) -> Result<String> {
 /// Modrinth uses "overrides" and "client-overrides" folders
 pub fn process_overrides<F>(
     temp_dir: &Path, 
-    instance_dir: &Path,
+    stage: &mut crate::utils::install_stage::InstallStage,
     emit_progress: F
-) -> Result<()> 
+) -> Result<std::collections::HashSet<String>>
 where
     F: Fn(String, f32, String) + Send + Sync + 'static,
 {
     // Process main overrides folder
+    let mut inventory = std::collections::HashSet::new();
     let overrides_dir = temp_dir.join("overrides");
     if overrides_dir.exists() && overrides_dir.is_dir() {
         emit_progress(
@@ -88,7 +89,7 @@ where
             "processing_overrides".to_string()
         );
         
-        crate::modpack::move_dir_contents(&overrides_dir, instance_dir)?;
+        inventory.extend(stage.stage_overrides(&overrides_dir)?);
     }
     
     // Process client-overrides folder (client-side only files)
@@ -100,7 +101,7 @@ where
             "processing_client_overrides".to_string()
         );
         
-        crate::modpack::move_dir_contents(&client_overrides_dir, instance_dir)?;
+        inventory.extend(stage.stage_overrides(&client_overrides_dir)?);
     }
     
     emit_progress(
@@ -109,7 +110,7 @@ where
         "overrides_completed".to_string()
     );
     
-    Ok(())
+    Ok(inventory)
 }
 
 /// Get relative paths from overrides/ and client-overrides/ recursively

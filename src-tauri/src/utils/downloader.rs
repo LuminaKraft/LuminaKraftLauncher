@@ -124,9 +124,16 @@ pub fn part_path_for(output_path: &Path) -> PathBuf {
 /// edge.forgecdn.net and mediafilez.forgecdn.net, so one can stand in for the other.
 pub fn mirrors_for(url: &str) -> Vec<String> {
     let mut urls = vec![url.to_string()];
-    for (a, b) in [("://edge.forgecdn.net/", "://mediafilez.forgecdn.net/"), ("://mediafilez.forgecdn.net/", "://edge.forgecdn.net/")] {
-        if url.contains(a) {
-            urls.push(url.replacen(a, b, 1));
+    if let Ok(mut parsed) = reqwest::Url::parse(url) {
+        let mirror = match parsed.host_str() {
+            Some("edge.forgecdn.net") => Some("mediafilez.forgecdn.net"),
+            Some("mediafilez.forgecdn.net") => Some("edge.forgecdn.net"),
+            _ => None,
+        };
+        if let Some(mirror) = mirror {
+            if parsed.set_host(Some(mirror)).is_ok() {
+                urls.push(parsed.into());
+            }
         }
     }
     urls
@@ -165,6 +172,20 @@ fn client() -> Result<Client> {
 }
 
 /// Callback with (bytes so far, total if known)
+fn client_for(urls: &[String]) -> Result<Client> {
+    #[cfg(test)]
+    if let Some(fixture) = crate::test_harness::active()? {
+        let mut selected = None;
+        for url in urls.iter().filter(|url| !url.is_empty()) {
+            selected = Some(fixture.client(url)?);
+        }
+        return selected.ok_or_else(|| anyhow!("Empty download URL"));
+    }
+    #[cfg(not(test))]
+    let _ = urls;
+    client()
+}
+
 pub type TransferCallback<'a> = &'a (dyn Fn(u64, Option<u64>) + Send + Sync);
 
 /// What a download reports to its caller
@@ -186,7 +207,15 @@ async fn write_stream_to(response: reqwest::Response, path: &Path, append: bool,
     };
     let mut stream = response.bytes_stream();
     let mut written = 0u64;
-    while let Some(chunk) = stream.next().await {
+    loop {
+        let chunk = match await_network(stream.next(), hooks).await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(error) => {
+                let _ = file.flush().await;
+                return Err(error);
+            }
+        };
         let chunk = match chunk {
             Ok(chunk) => chunk,
             Err(e) => {
@@ -222,7 +251,51 @@ fn retry_after(response: &reqwest::Response) -> Option<Duration> {
     Some(Duration::from_secs(secs.min(60)))
 }
 
+#[derive(Debug)]
+pub struct CdnUnauthorized;
+
+impl std::fmt::Display for CdnUnauthorized {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("CF_CDN_UNAUTHORIZED")
+    }
+}
+
+impl std::error::Error for CdnUnauthorized {}
+
+#[derive(Debug)]
+struct IdleTransfer;
+
+impl std::fmt::Display for IdleTransfer {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(IDLE_BUDGET_MESSAGE)
+    }
+}
+
+impl std::error::Error for IdleTransfer {}
+
+// Poll the inactivity budget only while waiting for the network, so expiry
+// cannot drop a file writer or race with removal of its partial file.
+async fn await_network<T>(future: impl std::future::Future<Output = T>, hooks: Hooks<'_>) -> Result<T> {
+    let Some(activity) = hooks.activity else {
+        return super::install_cancel::interruptible(future).await;
+    };
+    let transfer = super::install_cancel::interruptible(future);
+    tokio::pin!(transfer);
+    loop {
+        tokio::select! {
+            result = &mut transfer => return result,
+            _ = tokio::time::sleep(IDLE_POLL) => {
+                if activity.idle() >= IDLE_BUDGET {
+                    return Err(IdleTransfer.into());
+                }
+            }
+        }
+    }
+}
+
 enum Failure {
+    CdnUnauthorized,
+    Terminal(anyhow::Error),
     /// The server answered with an error status (404, 500...): not a network problem.
     /// The number is how many requests were made to this URL before giving up.
     Http(StatusCode, u32),
@@ -263,7 +336,8 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, h
             request = request.header(header::RANGE, format!("bytes={}-", existing));
         }
 
-        let (failure, wait) = match request.send().await {
+        let response = await_network(request.send(), hooks).await.map_err(Failure::Terminal)?;
+        let (failure, wait) = match response {
             Err(e) => (Failure::Network(super::net::error_chain(&e)), None),
             Ok(response) if response.status() == StatusCode::RANGE_NOT_SATISFIABLE => {
                 // Our partial file doesn't match the server's: start over
@@ -272,6 +346,11 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, h
             }
             Ok(response) if !response.status().is_success() => {
                 let status = response.status();
+                if status == StatusCode::UNAUTHORIZED
+                    && matches!(response.url().host_str(), Some("edge.forgecdn.net" | "mediafilez.forgecdn.net"))
+                {
+                    return Err(Failure::CdnUnauthorized);
+                }
                 if !is_transient_status(status) {
                     return Err(Failure::Http(status, attempt + 1));
                 }
@@ -322,6 +401,8 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, h
                         }
                     }
                     // A file error (no space, blocked by an antivirus) is not worth retrying
+                    Err(error) if error.is::<IdleTransfer>() || error.is::<super::install_cancel::Cancelled>() =>
+                        return Err(Failure::Terminal(error)),
                     Err(e) if e.downcast_ref::<std::io::Error>().is_some() => return Err(Failure::Disk(e.to_string())),
                     Err(e) => (Failure::Network(e.to_string()), None),
                 }
@@ -340,6 +421,8 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, h
             return Err(failure.after_attempts(attempt));
         }
         let reason = match &failure {
+            Failure::CdnUnauthorized => CdnUnauthorized.to_string(),
+            Failure::Terminal(error) => error.to_string(),
             Failure::Http(status, _) => format!("HTTP {}", status),
             Failure::Network(msg) | Failure::Disk(msg) => msg.clone(),
         };
@@ -347,7 +430,7 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, h
         let wait = wait.unwrap_or_else(|| jittered_backoff(attempt - 1));
         println!("⚠️ Download of {} failed ({}), retrying in {:?} (attempt {}/{})",
             output.display(), reason, wait, attempt, MAX_RETRIES);
-        tokio::time::sleep(wait).await;
+        await_network(tokio::time::sleep(wait), hooks).await.map_err(Failure::Terminal)?;
     }
 }
 
@@ -358,36 +441,18 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, h
 /// (used for the big modpack ZIP, whose caller retries and cleans it up).
 #[cfg(test)]
 pub async fn download_file_from(urls: &[String], output_path: &Path, keep_partial: bool) -> Result<()> {
-    download_file_from_client(&client()?, urls, output_path, keep_partial, Hooks::default()).await
+    download_file_from_client(&client_for(urls)?, urls, output_path, keep_partial, Hooks::default()).await
 }
 
 /// Like `download_file_from`, but gives up (deleting the `.part`) when `activity` shows no
 /// bytes for `IDLE_BUDGET`. Use one `Activity` for everything done for a single file (retries,
 /// hash re-downloads, waits) so the whole thing is bounded, not each round on its own.
 pub async fn download_file_budgeted(urls: &[String], output_path: &Path, activity: &Activity) -> Result<()> {
-    let client = client()?;
+    let client = client_for(urls)?;
     let hooks = Hooks { activity: Some(activity), progress: None };
-    let download = download_file_from_client(&client, urls, output_path, false, hooks);
-    tokio::pin!(download);
-    loop {
-        tokio::select! {
-            result = &mut download => return result,
-            _ = tokio::time::sleep(IDLE_POLL) => {
-                if activity.idle() >= IDLE_BUDGET {
-                    let _ = tokio::fs::remove_file(part_path_for(output_path)).await;
-                    return Err(anyhow!(
-                        "{}: no data received for {} s while downloading {}",
-                        IDLE_BUDGET_MESSAGE,
-                        IDLE_BUDGET.as_secs(),
-                        output_path.display()
-                    ));
-                }
-            }
-        }
-    }
+    download_file_from_client(&client, urls, output_path, false, hooks).await
 }
 
-/// `download_file_from` with the caller's client (shared, so connections are reused)
 async fn download_file_from_client(
     client: &Client,
     urls: &[String],
@@ -413,6 +478,14 @@ async fn download_file_from_client(
         }
         match download_from(client, url, output_path, &part, hooks).await {
             Ok(()) => return Ok(()),
+            Err(Failure::CdnUnauthorized) => {
+                let _ = tokio::fs::remove_file(&part).await;
+                return Err(CdnUnauthorized.into());
+            }
+            Err(Failure::Terminal(error)) => {
+                let _ = tokio::fs::remove_file(&part).await;
+                return Err(error);
+            }
             // Another mirror won't fix a full disk
             Err(Failure::Disk(reason)) => {
                 let _ = tokio::fs::remove_file(&part).await;
@@ -426,6 +499,8 @@ async fn download_file_from_client(
         let _ = tokio::fs::remove_file(&part).await;
     }
     Err(match last {
+        Some(Failure::CdnUnauthorized) => CdnUnauthorized.into(),
+        Some(Failure::Terminal(error)) => error,
         Some(Failure::Http(status, attempts)) => anyhow!("Failed to download the file after {} attempts: HTTP {}", attempts, status),
         Some(Failure::Network(reason)) => anyhow!("Network error after {} attempts: {}", MAX_RETRIES, reason),
         Some(Failure::Disk(reason)) => anyhow!("DISK_WRITE_ERROR: could not save {}: {}", output_path.display(), reason),
@@ -517,20 +592,26 @@ pub struct RetryJob {
 /// doesn't have to retry by hand. `verify` checks each downloaded file (a failed check deletes
 /// it). `verify` reads the file, so it runs on the blocking pool. Returns the keys of the
 /// files that made it.
-pub async fn retry_failed_downloads<V>(jobs: Vec<RetryJob>, concurrency: usize, verify: V) -> std::collections::HashSet<String>
+pub async fn retry_failed_downloads<V>(jobs: Vec<RetryJob>, concurrency: usize, verify: V) -> Result<std::collections::HashSet<String>>
 where
     V: Fn(&RetryJob) -> bool + Send + Sync + 'static,
 {
     use futures::StreamExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
     if jobs.is_empty() {
-        return Default::default();
+        return Ok(Default::default());
     }
-    tokio::time::sleep(FINAL_PASS_WAIT).await;
+    super::install_cancel::interruptible(tokio::time::sleep(FINAL_PASS_WAIT)).await?;
     let verify = std::sync::Arc::new(verify);
-    futures::stream::iter(jobs)
+    let denied = AtomicBool::new(false);
+    let recovered = futures::stream::iter(jobs)
         .map(|job| {
             let verify = verify.clone();
+            let denied = &denied;
             async move {
+                if denied.load(Ordering::Acquire) || super::install_cancel::check().is_err() {
+                    return None;
+                }
                 let activity = Activity::new();
                 match download_file_budgeted(&job.urls, &job.dest, &activity).await {
                     Ok(()) => {
@@ -542,6 +623,10 @@ where
                             None
                         }
                     }
+                    Err(error) if error.is::<CdnUnauthorized>() => {
+                        denied.store(true, Ordering::Release);
+                        None
+                    }
                     Err(_) => None,
                 }
             }
@@ -549,7 +634,13 @@ where
         .buffer_unordered(concurrency.max(1))
         .filter_map(|recovered| async move { recovered })
         .collect()
-        .await
+        .await;
+    if denied.into_inner() {
+        Err(CdnUnauthorized.into())
+    } else {
+        super::install_cancel::check()?;
+        Ok(recovered)
+    }
 }
 
 /// Download a file from a URL (plus its known mirrors) to a local path. Production code goes
@@ -569,7 +660,8 @@ pub async fn download_file_resumable_with_progress(url: &str, output_path: &Path
         return Err(anyhow!("Empty download URL"));
     }
     let hooks = Hooks { activity: None, progress: Some(on_progress) };
-    download_file_from_client(&client()?, &mirrors_for(url), output_path, true, hooks).await
+    let urls = mirrors_for(url);
+    download_file_from_client(&client_for(&urls)?, &urls, output_path, true, hooks).await
 }
 
 #[cfg(test)]
@@ -729,6 +821,74 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn curseforge_cdn_401_stops_before_contacting_the_mirror() {
+        for host in ["edge.forgecdn.net", "mediafilez.forgecdn.net"] {
+            let (denied, denied_hits) = serve_status("401 Unauthorized").await;
+            let (mirror, mirror_hits) = serve_status("200 OK").await;
+            let mut denied = reqwest::Url::parse(&denied).unwrap();
+            let address = denied.socket_addrs(|| None).unwrap()[0];
+            denied.set_host(Some(host)).unwrap();
+            let client = Client::builder().no_proxy().resolve(host, address).build().unwrap();
+            let target = temp_target(host);
+            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+            std::fs::write(part_path_for(&target), b"unpublished partial").unwrap();
+
+            let urls = [denied.to_string(), mirror];
+            let error = download_file_from_client(&client, &urls, &target, true, Hooks::default())
+                .await
+                .unwrap_err();
+
+            assert!(error.is::<CdnUnauthorized>());
+            assert_eq!(denied_hits.load(Ordering::SeqCst), 1);
+            assert_eq!(mirror_hits.load(Ordering::SeqCst), 0);
+            assert!(!part_path_for(&target).exists());
+            assert!(!target.exists());
+            cleanup(&target);
+        }
+    }
+
+    #[tokio::test]
+    async fn cancellation_interrupts_a_stalled_network_wait_without_publishing_a_file() {
+        use crate::utils::install_cancel::{Cancelled, InstallCancel};
+
+        let server = spawn(|_| Response::Hang).await;
+        let target = temp_target("cancel-wait");
+        let cancel = InstallCancel::new();
+        let worker = tokio::spawn(cancel.clone().run({
+            let url = server.url("/hang");
+            let target = target.clone();
+            async move { download_file_from(&[url], &target, false).await }
+        }));
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while server.stats.requests.load(Ordering::SeqCst) == 0 {
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+
+        cancel.request();
+        let result = tokio::time::timeout(std::time::Duration::from_secs(2), worker)
+            .await.unwrap().unwrap();
+
+        assert!(result.unwrap_err().is::<Cancelled>());
+        assert!(!target.exists());
+        assert!(!part_path_for(&target).exists());
+        cleanup(&target);
+    }
+
+    #[tokio::test]
+    async fn non_cdn_401_keeps_its_http_error() {
+        let (url, hits) = serve_status("401 Unauthorized").await;
+        let target = temp_target("proxy-401");
+
+        let error = download_file_from(&[url], &target, false).await.unwrap_err();
+
+        assert!(!error.is::<CdnUnauthorized>());
+        assert!(error.to_string().contains("HTTP 401"));
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        cleanup(&target);
+    }
+
+    #[tokio::test]
     async fn permanent_http_errors_skip_retries_and_go_to_the_next_mirror() {
         for status in ["403 Forbidden", "404 Not Found", "410 Gone"] {
             let (dead, dead_hits) = serve_status(status).await;
@@ -877,7 +1037,7 @@ mod tests {
             assert!(download_file_from(&[server.url(&format!("/{}", name))], &folder.join(name), false).await.is_err());
         }
 
-        let recovered = retry_failed_downloads(vec![job("flaky.jar"), job("dead.jar")], 2, |_| true).await;
+        let recovered = retry_failed_downloads(vec![job("flaky.jar"), job("dead.jar")], 2, |_| true).await.unwrap();
 
         assert_eq!(recovered, ["flaky.jar".to_string()].into_iter().collect());
         assert_eq!(std::fs::read(folder.join("flaky.jar")).unwrap(), good);
@@ -892,7 +1052,7 @@ mod tests {
         let folder = target.parent().unwrap().to_path_buf();
         let job = RetryJob { key: "a.jar".into(), urls: vec![server.url("/a.jar")], dest: folder.join("a.jar") };
 
-        let recovered = retry_failed_downloads(vec![job], 1, |_| false).await;
+        let recovered = retry_failed_downloads(vec![job], 1, |_| false).await.unwrap();
 
         assert!(recovered.is_empty());
         assert!(!folder.join("a.jar").exists());
@@ -966,6 +1126,21 @@ mod tests {
         cleanup(&target);
     }
 
+    #[tokio::test]
+    async fn repeated_network_cuts_still_allow_a_mirror() {
+        let (cut, hits) = serve(vec![(20, Vec::new())]).await;
+        let body = b"from-mirror".to_vec();
+        let (mirror, mirror_hits) = serve(vec![(body.len(), body.clone())]).await;
+        let target = temp_target("mirror-network-cut");
+
+        download_file_from(&[cut, mirror], &target, false).await.unwrap();
+
+        assert!(hits.load(Ordering::SeqCst) >= 1);
+        assert_eq!(mirror_hits.load(Ordering::SeqCst), 1);
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        cleanup(&target);
+    }
+
     #[test]
     fn curseforge_files_have_a_mirror() {
         assert_eq!(
@@ -973,6 +1148,8 @@ mod tests {
             vec!["https://edge.forgecdn.net/files/1/2/a.jar", "https://mediafilez.forgecdn.net/files/1/2/a.jar"]
         );
         assert_eq!(mirrors_for("https://cdn.modrinth.com/x.jar").len(), 1);
+        let unrelated = "https://example.test/https://edge.forgecdn.net/files/a.jar";
+        assert_eq!(mirrors_for(unrelated), [unrelated]);
     }
 
     #[test]

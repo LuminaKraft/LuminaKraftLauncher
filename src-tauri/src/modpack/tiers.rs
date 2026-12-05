@@ -14,7 +14,7 @@
 //! integrity check ignore that), so changing tier is a few renames: no download, no reinstall.
 //! This is unrelated to the JVM "performance profiles" in `jvm_flags.rs`.
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -54,6 +54,9 @@ fn sanitize_path(raw: &str) -> Option<String> {
     let normalized = raw.trim().replace('\\', "/");
     let parts: Vec<&str> = normalized.split('/').collect();
     if parts.len() != 2 || parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
+        return None;
+    }
+    if !super::is_plain_file_name(parts[1]) {
         return None;
     }
     let lower = parts[1].to_ascii_lowercase();
@@ -163,10 +166,287 @@ impl TierDescriptor {
     }
 }
 
+/// Detached proof for the originals parked by this instance. Legacy names remain separate.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TierParkedProof {
+    hashes: BTreeMap<String, String>,
+    signature: String,
+}
+
+impl TierParkedProof {
+    fn signed_payload(instance: &str, hashes: &BTreeMap<String, String>) -> Result<String> {
+        anyhow::ensure!(!hashes.is_empty(), "Missing tier proof hashes");
+        for (path, hash) in hashes {
+            anyhow::ensure!(
+                sanitize_path(path).as_deref() == Some(path.as_str())
+                    && hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()),
+                "Invalid tier proof entry"
+            );
+        }
+        let payload = serde_json::to_vec(&("luminakraft.tierParkedProof.v1", instance, hashes))?;
+        super::integrity::sign_integrity_payload(&payload)
+    }
+
+    fn is_valid(&self, instance: &str) -> bool {
+        Self::signed_payload(instance, &self.hashes).is_ok_and(|expected| self.signature == expected)
+    }
+
+    /// The field is optional. Malformed or unverified proof is treated as absent,
+    /// so old or damaged metadata can still be read without trusting parked files.
+    pub(crate) fn verify_for_instance(proof: Option<Self>, instance: &str) -> Option<Self> {
+        proof.filter(|proof| proof.is_valid(instance))
+    }
+}
+
+pub(crate) fn deserialize_parked_proof<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<TierParkedProof>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(raw).ok())
+}
+
+fn path_metadata(path: &Path) -> Result<Option<std::fs::Metadata>> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => Ok(Some(metadata)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn is_link(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        metadata.is_symlink() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    metadata.is_symlink()
+}
+
+fn has_verified_bytes(
+    path: &PathBuf,
+    metadata: &std::fs::Metadata,
+    reference: Option<&String>,
+) -> Result<bool> {
+    let Some(reference) = reference else { return Ok(false) };
+    Ok(metadata.is_file() && !is_link(metadata)
+        && super::integrity::hash_file(path)?.eq_ignore_ascii_case(reference))
+}
+
+struct TierMove {
+    from: PathBuf,
+    to: PathBuf,
+    relative: String,
+    hash: String,
+}
+
+pub(crate) struct ManualTierPlan {
+    moves: Vec<TierMove>,
+    pub parked: Vec<String>,
+    pub enabled: Vec<(String, String)>,
+}
+
+impl ManualTierPlan {
+    pub fn stage(&self, stage: &mut crate::utils::install_stage::InstallStage, instance: &Path) -> Result<()> {
+        for TierMove { from, to, relative, hash } in &self.moves {
+            stage.stage_verified_move(from.strip_prefix(instance)?, to.strip_prefix(instance)?, hash)
+                .with_context(|| format!("INSTALL_FILE_CONFLICT: {}",
+                    serde_json::to_string(&[relative]).unwrap_or_else(|_| "[]".into())))?;
+        }
+        Ok(())
+    }
+
+    pub fn update_proof(&self, previous: Option<TierParkedProof>, id: &str) -> Result<Option<TierParkedProof>> {
+        let mut hashes = previous.map(|proof| proof.hashes).unwrap_or_default();
+        for (relative, _) in &self.enabled {
+            hashes.remove(relative);
+        }
+        for item in &self.moves {
+            if self.parked.contains(&item.relative) {
+                hashes.insert(item.relative.clone(), item.hash.clone());
+            }
+        }
+        if hashes.is_empty() {
+            return Ok(None);
+        }
+        let signature = TierParkedProof::signed_payload(id, &hashes)?;
+        Ok(Some(TierParkedProof { hashes, signature }))
+    }
+}
+
+/// Preflight the exact paths a manual tier switch would rename or remove.
+pub(crate) fn check_manual_switch(
+    instance_dir: &Path,
+    descriptor: &TierDescriptor,
+    tier: &str,
+    integrity: Option<&super::integrity::IntegrityData>,
+    proof: Option<&TierParkedProof>,
+) -> Result<ManualTierPlan> {
+    let hashes = integrity
+        .filter(|data| super::integrity::verify_signature(&data.file_hashes, &data.signature))
+        .map(|data| &data.file_hashes);
+    let mut conflicts = BTreeSet::new();
+    let mut plan = ManualTierPlan { moves: Vec::new(), parked: Vec::new(), enabled: Vec::new() };
+    for (paths, disabling) in [(descriptor.paths_off(tier), true), (descriptor.paths_on(tier), false)] {
+        for relative in paths {
+            let active = instance_dir.join(&relative);
+            let parked = disabled_name(&active);
+            let Some(parent) = active.parent() else { continue };
+            if path_metadata(parent)?.is_some_and(|metadata| !metadata.is_dir() || is_link(&metadata)) {
+                conflicts.insert(relative);
+                continue;
+            }
+
+            let (source, destination) = if disabling { (&active, &parked) } else { (&parked, &active) };
+            let Some(source_metadata) = path_metadata(source)? else { continue };
+            let parked_relative = format!("{relative}.disabled");
+            let (source_relative, destination_relative) = if disabling {
+                (relative.as_str(), parked_relative.as_str())
+            } else {
+                (parked_relative.as_str(), relative.as_str())
+            };
+
+            // A legacy marker supplies a name only. Read a reference solely from a verified signature.
+            if path_metadata(destination)?.is_some() {
+                conflicts.insert(destination_relative.to_owned());
+            }
+            let expected = if disabling {
+                hashes.and_then(|hashes| hashes.get(source_relative))
+            } else {
+                proof.and_then(|proof| proof.hashes.get(&relative))
+                    .or_else(|| hashes.and_then(|hashes| hashes.get(source_relative)))
+            };
+            if let Some(hash) = expected {
+                if has_verified_bytes(source, &source_metadata, Some(hash))? {
+                    plan.moves.push(TierMove {
+                        from: source.to_path_buf(),
+                        to: destination.to_path_buf(),
+                        relative: source_relative.to_owned(),
+                        hash: hash.clone(),
+                    });
+                    if disabling {
+                        plan.parked.push(relative);
+                    } else {
+                        plan.enabled.push((relative, hash.clone()));
+                    }
+                    continue;
+                }
+            }
+            conflicts.insert(source_relative.to_owned());
+        }
+    }
+    if !conflicts.is_empty() {
+        return Err(anyhow!("INSTALL_FILE_CONFLICT: {}", serde_json::to_string(&conflicts)?));
+    }
+    Ok(plan)
+}
+
+#[derive(Default)]
+pub(crate) struct InstalledTier {
+    pub tier: Option<String>,
+    pub parked: Option<Vec<String>>,
+    pub proof: Option<TierParkedProof>,
+}
+
+pub(crate) fn plan_embedded_tier(
+    stage: &mut crate::utils::install_stage::InstallStage,
+    text: Option<&str>,
+    previous: Option<&crate::InstanceMetadata>,
+    previous_hashes: &mut std::collections::HashMap<String, String>,
+    managed: &mut HashSet<String>,
+    id: &str,
+) -> Result<InstalledTier> {
+    let descriptor = text.map(parse_descriptor).transpose()?;
+    let tier = descriptor.as_ref().map(|descriptor| descriptor.choose_tier(previous.and_then(|m| m.tier.as_deref())));
+    let off: BTreeSet<_> = descriptor.as_ref().zip(tier.as_deref())
+        .map(|(descriptor, tier)| descriptor.paths_off(tier).into_iter().collect())
+        .unwrap_or_default();
+    let before = previous.and_then(|item| item.tier_parked.as_deref()).unwrap_or_default();
+    let mut proofs = TierParkedProof::verify_for_instance(
+        previous.and_then(|item| item.tier_parked_proof.clone()), id,
+    ).map(|proof| proof.hashes).unwrap_or_default();
+    let mut parked = BTreeSet::new();
+    let paths: BTreeSet<_> = before.iter().filter_map(|path| sanitize_path(path)).chain(off.iter().cloned()).collect();
+    for relative in paths {
+        let active = Path::new(&relative);
+        let parked_key = format!("{relative}.disabled");
+        let parked_path = Path::new(&parked_key);
+        let incoming = stage.tree.join(active);
+        let staged_parked = stage.tree.join(parked_path);
+        let old = stage.source_hash(parked_path)?;
+        let staged_hash = if incoming.is_file() {
+            Some(super::integrity::hash_file(&incoming)?)
+        } else {
+            None
+        };
+        let matching_proof = old.as_ref().zip(proofs.get(&relative))
+            .is_some_and(|(actual, expected)| actual.eq_ignore_ascii_case(expected));
+        if off.contains(&relative) {
+            if let Some(new_hash) = staged_hash {
+                anyhow::ensure!(!staged_parked.exists(), "INSTALL_FILE_CONFLICT: {}",
+                    serde_json::to_string(&[&parked_key])?);
+                if old.as_deref() == Some(new_hash.as_str()) {
+                    std::fs::remove_file(incoming)?;
+                } else {
+                    anyhow::ensure!(old.is_none() || matching_proof, "INSTALL_FILE_CONFLICT: {}",
+                        serde_json::to_string(&[&parked_key])?);
+                    std::fs::rename(incoming, staged_parked)?;
+                }
+                if let Some(current) = stage.source_hash(active)? {
+                    anyhow::ensure!(previous_hashes.get(&relative) == Some(&current),
+                        "INSTALL_FILE_CONFLICT: {}", serde_json::to_string(&[&relative])?);
+                    stage.plan_removal(active)?;
+                }
+                if matching_proof {
+                    previous_hashes.insert(parked_key.clone(), old.clone().unwrap());
+                }
+                stage.move_requirement(active, parked_path.to_owned());
+                managed.remove(&relative);
+                managed.insert(parked_key);
+                proofs.insert(relative.clone(), new_hash);
+                parked.insert(relative);
+            } else if old.is_some() {
+                managed.insert(parked_key);
+                parked.insert(relative);
+            }
+        } else if before.contains(&relative) && old.is_some() {
+            anyhow::ensure!(matching_proof, "INSTALL_FILE_CONFLICT: {}", serde_json::to_string(&[&parked_key])?);
+            if staged_hash.is_some() {
+                stage.plan_removal(parked_path)?;
+            } else {
+                stage.stage_verified_move(parked_path, active, old.as_deref().unwrap())?;
+                managed.insert(relative.clone());
+            }
+            proofs.remove(&relative);
+        }
+    }
+    proofs.retain(|relative, _| parked.contains(relative));
+    let proof = if proofs.is_empty() {
+        None
+    } else {
+        Some(TierParkedProof { signature: TierParkedProof::signed_payload(id, &proofs)?, hashes: proofs })
+    };
+    let descriptor_path = Path::new(DESCRIPTOR_FILE);
+    if let Some(text) = text {
+        if let Some(hash) = stage.source_hash(descriptor_path)? {
+            previous_hashes.insert(DESCRIPTOR_FILE.into(), hash);
+        }
+        std::fs::write(stage.tree.join(descriptor_path), text)?;
+    } else {
+        stage.plan_removal(descriptor_path)?;
+    }
+    Ok(InstalledTier { tier, parked: descriptor.map(|_| parked.into_iter().collect()), proof })
+}
+
 /// Switch back on the mods the launcher itself parked (the `tier_parked` marker of
 /// instance.json). Used when a new version of the modpack drops its tiers, so no mod stays
 /// parked as `.disabled` with nothing to manage it. A `.disabled` the player made by hand is
 /// not in the marker and is never touched.
+#[cfg(test)]
 pub fn enable_marked(instance_dir: &Path, marked: &[String]) -> Result<()> {
     for rel in marked.iter().filter_map(|p| sanitize_path(p)) {
         let live = instance_dir.join(&rel);
@@ -192,6 +472,7 @@ fn disabled_name(live: &Path) -> PathBuf {
 /// manages any more, e.g. the new pack version removed it. Returns the marker entries that
 /// are still managed. Best effort: a failed delete is logged and never fails an install.
 /// A `.disabled` that is not in `marked` is never looked at.
+#[cfg(test)]
 pub fn remove_orphans(instance_dir: &Path, descriptor: &TierDescriptor, marked: &[String]) -> Vec<String> {
     let managed: BTreeSet<&String> = descriptor.tiers.values().flat_map(|s| s.disable.iter()).collect();
     let mut kept = Vec::new();
@@ -226,6 +507,7 @@ pub fn next_marker(descriptor: &TierDescriptor, tier: &str, kept: &[String], par
 /// Make the instance match `tier`: switch off what it disables, switch back on what any
 /// other tier disabled. Idempotent. If a rename fails, the ones already done are undone.
 /// Returns the paths (relative, live name) the launcher parked in this call.
+#[cfg(test)]
 pub fn apply_tier(instance_dir: &Path, descriptor: &TierDescriptor, tier: &str) -> Result<Vec<String>> {
     if !descriptor.has_tier(tier) {
         return Err(anyhow!("Unknown tier '{}'", tier));
@@ -304,6 +586,177 @@ mod tests {
 
     fn descriptor() -> TierDescriptor {
         parse_descriptor(JSON).unwrap()
+    }
+
+    #[test]
+    fn a_valid_proof_round_trips_and_is_bound_to_the_instance_and_the_path() {
+        let hashes = BTreeMap::from([("mods/shader.jar".to_owned(), "c".repeat(64))]);
+        let signature = TierParkedProof::signed_payload("instance-a", &hashes).unwrap();
+        let proof = TierParkedProof { hashes, signature };
+        let persisted = serde_json::to_string(&proof).unwrap();
+        let read: TierParkedProof = serde_json::from_str(&persisted).unwrap();
+        assert!(TierParkedProof::verify_for_instance(Some(read), "instance-a").is_some());
+        assert!(TierParkedProof::verify_for_instance(Some(proof.clone()), "instance-b").is_none());
+
+        let mut moved = proof.clone();
+        let hash = moved.hashes.remove("mods/shader.jar").unwrap();
+        moved.hashes.insert("mods/other.jar".into(), hash);
+        assert!(TierParkedProof::verify_for_instance(Some(moved), "instance-a").is_none());
+
+        let mut changed = proof;
+        changed.hashes.insert("mods/shader.jar".into(), "d".repeat(64));
+        assert!(TierParkedProof::verify_for_instance(Some(changed), "instance-a").is_none());
+    }
+
+    #[test]
+    fn invalid_proof_entries_cannot_attest_an_old_parked_file() {
+        for (path, hash) in [
+            ("../mods/shader.jar", "a".repeat(64)),
+            ("mods/shader.jar.disabled", "a".repeat(64)),
+            ("mods/shader.jar", "not-a-sha256".into()),
+        ] {
+            let hashes = BTreeMap::from([(path.to_owned(), hash)]);
+            assert!(TierParkedProof::signed_payload("instance", &hashes).is_err());
+        }
+        let hashes = BTreeMap::from([("mods/shader.jar".to_owned(), "d".repeat(64))]);
+        let legacy = std::collections::HashMap::from_iter(hashes.clone());
+        let signature = super::super::integrity::sign_hashes(&legacy).unwrap();
+        let unscoped = TierParkedProof { hashes, signature };
+        assert!(TierParkedProof::verify_for_instance(Some(unscoped), "instance").is_none());
+        assert!(TierParkedProof::verify_for_instance(None, "instance").is_none());
+    }
+
+    #[test]
+    fn legacy_parked_file_is_kept_and_only_a_switch_that_touches_it_is_refused() {
+        let dir = TempDir::new("legacy-manual");
+        let parked = "mods/shader.jar.disabled";
+        dir.write(parked);
+        let desc = descriptor();
+
+        check_manual_switch(&dir.0, &desc, "medium", None, None).unwrap();
+        let error = check_manual_switch(&dir.0, &desc, "high", None, None).err().unwrap();
+
+        assert_eq!(error.to_string(), "INSTALL_FILE_CONFLICT: [\"mods/shader.jar.disabled\"]");
+        assert_eq!(std::fs::read_to_string(dir.0.join(parked)).unwrap(), parked);
+        assert!(!dir.exists("mods/shader.jar"));
+    }
+
+    #[test]
+    fn a_valid_signed_reference_allows_a_matching_file_but_not_modified_bytes() {
+        use super::super::integrity::{hash_file, sign_hashes, IntegrityData};
+        let dir = TempDir::new("signed-manual");
+        let parked = "mods/shader.jar.disabled";
+        let path = dir.0.join(parked);
+        dir.write(parked);
+        let mut data = IntegrityData::default();
+        data.file_hashes.insert(parked.to_owned(), hash_file(&path).unwrap());
+        data.signature = sign_hashes(&data.file_hashes).unwrap();
+
+        check_manual_switch(&dir.0, &descriptor(), "high", Some(&data), None).unwrap();
+
+        std::fs::write(&path, "local edit").unwrap();
+        let error = check_manual_switch(&dir.0, &descriptor(), "high", Some(&data), None).err().unwrap();
+        assert!(error.to_string().contains(parked));
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "local edit");
+    }
+
+    #[test]
+    fn a_destination_collision_preserves_the_players_parked_file() {
+        use super::super::integrity::{hash_file, sign_hashes, IntegrityData};
+        let dir = TempDir::new("occupied-park");
+        let active = "mods/shader.jar";
+        let parked = "mods/shader.jar.disabled";
+        dir.write(active);
+        dir.write(parked);
+        let mut data = IntegrityData::default();
+        data.file_hashes.insert(active.to_owned(), hash_file(&dir.0.join(active)).unwrap());
+        data.signature = sign_hashes(&data.file_hashes).unwrap();
+
+        let error = check_manual_switch(&dir.0, &descriptor(), "medium", Some(&data), None).err().unwrap();
+
+        assert_eq!(error.to_string(), "INSTALL_FILE_CONFLICT: [\"mods/shader.jar.disabled\"]");
+        assert_eq!(std::fs::read_to_string(dir.0.join(active)).unwrap(), active);
+        assert_eq!(std::fs::read_to_string(dir.0.join(parked)).unwrap(), parked);
+    }
+
+    #[test]
+    fn rejecting_publication_restores_files_and_the_previous_tier_metadata() {
+        use super::super::integrity::{hash_file, sign_hashes, IntegrityData};
+        use crate::{filesystem, utils::install_stage::InstallStage};
+        let root = tempfile::tempdir().unwrap();
+        let live = root.path().join("instances/fixture");
+        std::fs::create_dir_all(live.join("mods")).unwrap();
+        let active = "mods/shader.jar";
+        let parked = "mods/shader.jar.disabled";
+        std::fs::write(live.join(active), b"original").unwrap();
+        std::fs::write(live.join("mods/unrelated.jar.disabled"), b"personal").unwrap();
+        let mut data = IntegrityData::default();
+        data.file_hashes.insert(active.to_owned(), hash_file(&live.join(active)).unwrap());
+        data.signature = sign_hashes(&data.file_hashes).unwrap();
+        let mut metadata = filesystem::create_instance_metadata(
+            "fixture".into(), "Fixture".into(), "1".into(), "fabric".into(), "1".into(), "1.21".into(),
+        );
+        metadata.tier = Some("high".into());
+        let previous = serde_json::to_vec(&metadata).unwrap();
+        std::fs::write(live.join("instance.json"), &previous).unwrap();
+        let mut stage = InstallStage::for_instance(&root.path().join("temp"), live.clone(), "fixture").unwrap();
+
+        let plan = check_manual_switch(&live, &descriptor(), "medium", Some(&data), None).unwrap();
+        plan.stage(&mut stage, &live).unwrap();
+        metadata.tier = Some("medium".into());
+        metadata.tier_parked_proof = plan.update_proof(None, "fixture").unwrap();
+        assert!(TierParkedProof::verify_for_instance(metadata.tier_parked_proof.clone(), "fixture").is_some());
+        stage.stage_metadata(Some(&previous), &metadata).unwrap();
+        stage.publish_validated(|_| Err(anyhow!("validation fixture"))).unwrap_err();
+
+        assert_eq!(std::fs::read(live.join(active)).unwrap(), b"original");
+        assert!(!live.join(parked).exists());
+        assert_eq!(std::fs::read(live.join("instance.json")).unwrap(), previous);
+        assert!(live.join("mods/unrelated.jar.disabled").exists());
+    }
+
+    #[test]
+    fn published_original_proof_survives_reopen_and_allows_verified_reactivation() {
+        use super::super::integrity::{hash_file, sign_hashes, sync_tier_hashes, IntegrityData};
+        use crate::{filesystem, utils::install_stage::InstallStage};
+        let root = tempfile::tempdir().unwrap();
+        let live = root.path().join("instances/fixture");
+        std::fs::create_dir_all(live.join("mods")).unwrap();
+        let active = "mods/shader.jar";
+        let parked = "mods/shader.jar.disabled";
+        std::fs::write(live.join(active), b"original").unwrap();
+        let mut data = IntegrityData::default();
+        let original = hash_file(&live.join(active)).unwrap();
+        data.file_hashes.insert(active.to_owned(), original.clone());
+        data.signature = sign_hashes(&data.file_hashes).unwrap();
+        let mut initial = filesystem::create_instance_metadata(
+            "fixture".into(), "Fixture".into(), "1".into(), "fabric".into(), "1".into(), "1.21".into(),
+        );
+        initial.integrity = Some(data);
+        initial.tier = Some("high".into());
+        let metadata_path = live.join("instance.json");
+        std::fs::write(&metadata_path, serde_json::to_vec(&initial).unwrap()).unwrap();
+        for target in ["medium", "high"] {
+            let previous = std::fs::read(&metadata_path).unwrap();
+            let mut metadata: crate::InstanceMetadata = serde_json::from_slice(&previous).unwrap();
+            let proof = TierParkedProof::verify_for_instance(metadata.tier_parked_proof.take(), "fixture");
+            let plan = check_manual_switch(&live, &descriptor(), target, metadata.integrity.as_ref(), proof.as_ref()).unwrap();
+            let mut stage = InstallStage::for_instance(&root.path().join("temp"), live.clone(), "fixture").unwrap();
+            plan.stage(&mut stage, &live).unwrap();
+            sync_tier_hashes(metadata.integrity.as_mut().unwrap(), &plan.parked, &plan.enabled).unwrap();
+            metadata.tier_parked_proof = plan.update_proof(proof, "fixture").unwrap();
+            metadata.tier = Some(target.to_owned());
+            stage.stage_metadata(Some(&previous), &metadata).unwrap();
+            stage.publish().unwrap();
+            if target == "medium" {
+                assert_eq!(metadata.tier_parked_proof.unwrap().hashes[active], original);
+                assert!(live.join(parked).exists());
+            } else {
+                assert!(metadata.tier_parked_proof.is_none());
+                assert_eq!(std::fs::read(live.join(active)).unwrap(), b"original");
+                assert!(!live.join(parked).exists());
+            }
+        }
     }
 
     #[test]

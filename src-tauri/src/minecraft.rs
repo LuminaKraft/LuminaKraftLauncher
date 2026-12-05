@@ -244,6 +244,8 @@ pub async fn install_minecraft_with_lyceris_progress<F>(
 where
     F: Fn(String, f32, String) + Send + Sync + 'static + Clone,
 {
+    #[cfg(test)]
+    anyhow::ensure!(crate::test_harness::active()?.is_none(), "Harness refused a real Minecraft install");
     use crate::parallel_download::{install_minecraft_parallel, DownloadConfig};
     
     // Get shared meta directories (includes global Java runtime dir)
@@ -405,6 +407,7 @@ const MAX_GAME_LINES_IN_LAUNCHER_LOG: usize = 3000;
 pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: UserSettings, app: tauri::AppHandle) -> Result<()> {
     // Reserve the modpack before the slow install/verify step so a double click can't start two clients
     let _launch_guard = LaunchGuard::acquire(&modpack.id)?;
+    let mut install_guard = crate::launcher::InstallGuard::acquire(&modpack.id)?;
 
     // Use filesystem helper to get the correct instance directory
     let instance_dir = filesystem::get_instance_dir(&modpack.id)?;
@@ -521,12 +524,14 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
     
         // Install/verify Minecraft installation first
         // We wrap this in a customized error handling block to allow offline usage
+        let shared_minecraft = crate::launcher::shared_minecraft_guard().await?;
         match install(&config, Some(&emitter)).await {
             Ok(_) => println!("✅ Minecraft verification passed"),
             Err(e) => eprintln!("⚠️ Warning: Minecraft verification failed: {}. Assuming offline and attempting to launch...", e),
         }
 
         // Java profile (extra JVM arguments) if it is set and the real Java accepts it
+        drop(shared_minecraft);
         apply_launch_tweaks(&mut config, &app, &settings, &modpack.id, &modpack.modloader, memory_mb, &meta_dirs.temurin_dir()).await;
     
         // Guard against double-launch
@@ -547,7 +552,20 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
         }
 
         // Launch Minecraft
-        let child = launch(&config, Some(&emitter)).await?;
+        let mut session = crate::utils::game_session::GameSession::begin(
+            &crate::paths::launcher_root()?, &install_guard.key, instance_dir.clone(),
+        )?;
+        let child = match launch(&config, Some(&emitter)).await {
+            Ok(child) => child,
+            Err(error) => {
+                session.finish();
+                return Err(error.into());
+            }
+        };
+        if let Err(error) = session.started(child.id()) {
+            eprintln!("Could not record Minecraft process identity: {error:#}");
+        }
+        install_guard.handoff_to_game();
 
         let child_arc = std::sync::Arc::new(AsyncMutex::new(child));
         RUNNING_PROCS.lock().unwrap_or_else(|e| {
@@ -557,18 +575,20 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
         let _ = app.emit(&format!("minecraft-started-{}", modpack.id), "started");
 
         // Wait for exit
-        watch_game_exit(app.clone(), modpack.id.clone(), instance_dir.clone(), child_arc);
+        watch_game_exit(app.clone(), modpack.id.clone(), instance_dir.clone(), child_arc, install_guard, session);
     } else {
         let mut config = config_builder.build();
 
         // Install/verify Minecraft installation first
         // We wrap this in a customized error handling block to allow offline usage
+        let shared_minecraft = crate::launcher::shared_minecraft_guard().await?;
         match install(&config, Some(&emitter)).await {
             Ok(_) => println!("✅ Minecraft verification passed"),
             Err(e) => eprintln!("⚠️ Warning: Minecraft verification failed: {}. Assuming offline and attempting to launch...", e),
         }
 
         // Java profile (extra JVM arguments) if it is set and the real Java accepts it
+        drop(shared_minecraft);
         apply_launch_tweaks(&mut config, &app, &settings, &modpack.id, &modpack.modloader, memory_mb, &meta_dirs.temurin_dir()).await;
 
         // Guard against double-launch
@@ -589,7 +609,20 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
         }
 
         // Launch Minecraft
-        let child = launch(&config, Some(&emitter)).await?;
+        let mut session = crate::utils::game_session::GameSession::begin(
+            &crate::paths::launcher_root()?, &install_guard.key, instance_dir.clone(),
+        )?;
+        let child = match launch(&config, Some(&emitter)).await {
+            Ok(child) => child,
+            Err(error) => {
+                session.finish();
+                return Err(error.into());
+            }
+        };
+        if let Err(error) = session.started(child.id()) {
+            eprintln!("Could not record Minecraft process identity: {error:#}");
+        }
+        install_guard.handoff_to_game();
 
         let child_arc = std::sync::Arc::new(AsyncMutex::new(child));
         RUNNING_PROCS.lock().unwrap_or_else(|e| {
@@ -599,7 +632,7 @@ pub async fn launch_minecraft_with_token_refresh(modpack: Modpack, settings: Use
         let _ = app.emit(&format!("minecraft-started-{}", modpack.id), "started");
 
         // Wait for exit
-        watch_game_exit(app.clone(), modpack.id.clone(), instance_dir.clone(), child_arc);
+        watch_game_exit(app.clone(), modpack.id.clone(), instance_dir.clone(), child_arc, install_guard, session);
     }
 
     Ok(())
@@ -965,6 +998,8 @@ fn watch_game_exit(
     modpack_id: String,
     instance_dir: PathBuf,
     child_arc: std::sync::Arc<AsyncMutex<tokio::process::Child>>,
+    install_guard: crate::launcher::InstallGuard,
+    session: crate::utils::game_session::GameSession,
 ) {
     let launched_at = std::time::SystemTime::now();
     // Drop a stale stop request (e.g. Stop pressed when nothing was running)
@@ -981,6 +1016,10 @@ fn watch_game_exit(
             let mut guard = child_arc.lock().await;
             guard.wait().await
         };
+        if status.is_ok() {
+            session.finish();
+        }
+        drop(install_guard);
         RUNNING_PROCS.lock().unwrap_or_else(|e| {
             eprintln!("⚠️ RUNNING_PROCS mutex poisoned (remove), recovering: {}", e);
             e.into_inner()

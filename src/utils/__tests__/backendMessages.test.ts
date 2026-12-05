@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { translateIntegrityIssue, translateRejectedManualMods } from '../backendMessages';
+import { translateInstallPolicyError, translateIntegrityIssue, translateRejectedManualMods } from '../backendMessages';
 
 // Fake t(): returns "key|path|file" so the tests can see what was picked
 const t = (key: string, options?: Record<string, unknown>) =>
@@ -38,5 +38,20 @@ describe('translateRejectedManualMods', () => {
 
   it('returns null for other errors', () => {
     expect(translateRejectedManualMods('Could not copy a.jar: os error 5', t)).toBeNull();
+  });
+});
+
+describe('translateInstallPolicyError', () => {
+  it('distinguishes a CDN denial from a 401 from the proxy', () => {
+    expect(translateInstallPolicyError(new Error('Failed to install modpack: CF_CDN_UNAUTHORIZED'), t))
+      .toBe('errors.reason.curseforgeCdnDenied||');
+    expect(translateInstallPolicyError('Proxy HTTP 401 Unauthorized', t)).toBeNull();
+  });
+
+  it('preserves the case of conflict paths and interpolates both', () => {
+    expect(translateInstallPolicyError(
+      'Failed to install: INSTALL_FILE_CONFLICT: ["mods/Extra.JAR","resourcepacks/foo.zip"]',
+      (key, options) => [key, options?.paths].join('|'),
+    )).toBe('errors.reason.installFileConflict|mods/Extra.JAR, resourcepacks/foo.zip');
   });
 });

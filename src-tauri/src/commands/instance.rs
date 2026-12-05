@@ -167,6 +167,7 @@ pub(crate) async fn update_instance_ram_settings(
     custom_ram: Option<u32>
 ) -> Result<(), String> {
     validate_modpack_id(&modpack_id)?;
+    let _guard = launcher::InstallGuard::acquire(&modpack_id).map_err(|error| error.to_string())?;
     // Get existing metadata
     let mut metadata = match filesystem::get_instance_metadata(&modpack_id).await {
         Ok(Some(metadata)) => metadata,
@@ -192,6 +193,7 @@ pub(crate) async fn update_instance_jvm_settings(
 ) -> Result<(), String> {
     validate_modpack_id(&modpack_id)?;
     jvm_flags::validate_instance_setting(jvm_profile.as_deref()).map_err(|e| e.to_string())?;
+    let _guard = launcher::InstallGuard::acquire(&modpack_id).map_err(|error| error.to_string())?;
 
     let mut metadata = match filesystem::get_instance_metadata(&modpack_id).await {
         Ok(Some(metadata)) => metadata,
@@ -214,6 +216,7 @@ pub(crate) async fn update_instance_java_settings(
 ) -> Result<(), String> {
     validate_modpack_id(&modpack_id)?;
     java_runtime::validate_instance_distribution(java_distribution.as_deref()).map_err(|e| e.to_string())?;
+    let _guard = launcher::InstallGuard::acquire(&modpack_id).map_err(|error| error.to_string())?;
 
     let mut metadata = match filesystem::get_instance_metadata(&modpack_id).await {
         Ok(Some(metadata)) => metadata,
@@ -323,58 +326,43 @@ pub(crate) async fn set_instance_tier(modpack_id: String, tier: String) -> Resul
     }
     // Same lock as installs: no install of this modpack while its files are renamed
     let _lock = launcher::InstallGuard::acquire(&modpack_id).map_err(|_| "TIER_BUSY".to_string())?;
-    let instance_dir = filesystem::get_instance_dir(&modpack_id).map_err(|e| e.to_string())?;
-    let descriptor = modpack::tiers::read_instance_descriptor(&instance_dir).ok_or("TIER_UNAVAILABLE")?;
-    if !descriptor.has_tier(&tier) {
-        return Err("TIER_UNAVAILABLE".to_string());
-    }
-    let mut metadata = filesystem::get_instance_metadata(&modpack_id)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or("TIER_UNAVAILABLE")?;
-    if metadata.tier.as_deref() == Some(tier.as_str()) {
-        return Ok(());
-    }
-    // Tier to go back to if something fails; an instance that never recorded one gets the default
-    let fallback_tier = metadata.tier.clone().unwrap_or_else(|| descriptor.choose_tier(None));
-
-    let dir = instance_dir.clone();
-    let wanted = tier.clone();
-    let previous_tier = fallback_tier.clone();
-    let desc = descriptor.clone();
-    let mut integrity = metadata.integrity.take();
-    let previous_marker = metadata.tier_parked.clone().unwrap_or_default();
-    let (integrity, marker) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Option<modpack::integrity::IntegrityData>, Vec<String>)> {
-        let parked_now = modpack::tiers::apply_tier(&dir, &desc, &wanted)?;
-        if let Some(data) = integrity.as_mut() {
-            if let Err(e) = modpack::integrity::sync_tier_hashes(data, &dir, &desc.paths_off(&wanted), &desc.paths_on(&wanted)) {
-                // Could not re-hash: put the files back so disk and instance.json agree
-                let _ = modpack::tiers::apply_tier(&dir, &desc, &previous_tier);
-                return Err(e);
-            }
+    let root = paths::launcher_root().map_err(|error| error.to_string())?;
+    tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+        use std::{io::Read, path::Path};
+        let _lock = _lock;
+        let instance = filesystem::get_instance_dir(&modpack_id)?;
+        let descriptor = modpack::tiers::read_instance_descriptor(&instance)
+            .ok_or_else(|| anyhow::anyhow!("TIER_UNAVAILABLE"))?;
+        anyhow::ensure!(descriptor.has_tier(&tier), "TIER_UNAVAILABLE");
+        let mut stage = crate::utils::install_stage::InstallStage::for_instance(
+            &root.join("temp"), instance.clone(), &_lock.key,
+        )?;
+        let mut previous = Vec::new();
+        stage.source_file(Path::new("instance.json"))?
+            .ok_or_else(|| anyhow::anyhow!("TIER_UNAVAILABLE"))?
+            .read_to_end(&mut previous)?;
+        let mut metadata: InstanceMetadata = serde_json::from_slice(&previous)?;
+        if metadata.tier.as_deref() == Some(tier.as_str()) {
+            return Ok(());
         }
-        let marker = modpack::tiers::next_marker(&desc, &wanted, &previous_marker, &parked_now);
-        Ok((integrity, marker))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())?;
-
-    // Hashing can take seconds: read instance.json again so a RAM or JVM change made
-    // meanwhile is not overwritten with the copy read before
-    let mut metadata = match filesystem::get_instance_metadata(&modpack_id).await {
-        Ok(Some(fresh)) => fresh,
-        _ => metadata,
-    };
-    metadata.integrity = integrity;
-    metadata.tier = Some(tier);
-    metadata.tier_parked = Some(marker);
-    if let Err(e) = filesystem::save_instance_metadata(&metadata).await {
-        // Metadata not saved: put the files back as they were so both agree
-        let _ = modpack::tiers::apply_tier(&instance_dir, &descriptor, &fallback_tier);
-        return Err(e.to_string());
-    }
-    Ok(())
+        let proof = modpack::tiers::TierParkedProof::verify_for_instance(
+            metadata.tier_parked_proof.take(), &metadata.id,
+        );
+        let plan = modpack::tiers::check_manual_switch(
+            &instance, &descriptor, &tier, metadata.integrity.as_ref(), proof.as_ref(),
+        )?;
+        plan.stage(&mut stage, &instance)?;
+        if let Some(data) = metadata.integrity.as_mut() {
+            modpack::integrity::sync_tier_hashes(data, &plan.parked, &plan.enabled)?;
+        }
+        metadata.tier_parked_proof = plan.update_proof(proof, &metadata.id)?;
+        metadata.tier_parked = Some(modpack::tiers::next_marker(
+            &descriptor, &tier, metadata.tier_parked.as_deref().unwrap_or(&[]), &plan.parked,
+        ));
+        metadata.tier = Some(tier);
+        stage.stage_metadata(Some(&previous), &metadata)?;
+        stage.publish_validated(|_| Ok(()))
+    }).await.map_err(|error| error.to_string())?.map_err(|error| format!("{error:#}"))
 }
 
 /// Puts a backup back in saves/. The current worlds are kept as saves.before-restore-<date>.
@@ -458,7 +446,7 @@ pub(crate) async fn get_instance_file_paths(modpack_id: String) -> Result<Vec<St
 /// Takes the install lock before an instance is deleted. `REMOVE_BUSY` while it is being
 /// installed, restored, launched or played: deleting then leaves half an instance behind
 fn lock_for_removal(modpack_id: &str) -> Result<launcher::InstallGuard, String> {
-    let lock = launcher::InstallGuard::acquire(modpack_id).map_err(|e| {
+    let lock = launcher::InstallGuard::acquire_for_removal(modpack_id).map_err(|e| {
         let message = e.to_string();
         if message.starts_with("INSTALL_IN_PROGRESS") { "REMOVE_BUSY".to_string() } else { message }
     })?;
@@ -543,6 +531,7 @@ pub(crate) async fn add_verified_mods_to_instance(
 ) -> Result<usize, String> {
     let anon_key = supabase_anon_key.trim_matches('"').to_string();
     let auth_token = Some(format!("Bearer {}", supabase_access_token.as_deref().unwrap_or(&anon_key)));
+    let _guard = launcher::InstallGuard::acquire(&modpack_id).map_err(|error| error.to_string())?;
     modpack::curseforge::manual_mods::add_verified_mods(&modpack_id, uploads, auth_token.as_deref(), &anon_key)
         .await
         .map_err(|e| e.to_string())
@@ -552,12 +541,15 @@ pub(crate) async fn add_verified_mods_to_instance(
 mod removal_lock_tests {
     use super::lock_for_removal;
 
-    #[test]
-    fn an_instance_being_installed_cannot_be_removed() {
-        let id = "removal-lock-test";
-        let install = crate::launcher::InstallGuard::acquire(id).unwrap();
-        assert_eq!(lock_for_removal(id).err().as_deref(), Some("REMOVE_BUSY"));
-        drop(install);
-        assert!(lock_for_removal(id).is_ok());
+    #[tokio::test]
+    async fn an_instance_being_installed_cannot_be_removed() {
+        let root = tempfile::tempdir().unwrap();
+        crate::paths::TEST_ROOT.scope(root.path().to_owned(), async {
+            let id = "removal-lock-test";
+            let install = crate::launcher::InstallGuard::acquire(id).unwrap();
+            assert_eq!(lock_for_removal(id).err().as_deref(), Some("REMOVE_BUSY"));
+            drop(install);
+            assert!(lock_for_removal(id).is_ok());
+        }).await;
     }
 }

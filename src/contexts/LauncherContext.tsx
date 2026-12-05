@@ -51,6 +51,7 @@ import { supabase, getUserProfile } from '../services/supabaseClient';
 import RateLimitDialog from '../components/RateLimitDialog';
 import { KnownErrorModal } from '../components/KnownErrorModal';
 import { updateService } from '../services/updateService';
+import { translateInstallPolicyError } from '../utils/backendMessages';
 import { matchKnownError, initKnownErrors, type KnownError } from '../utils/knownErrors';
 import { showMenuPresence, showPlayingPresence, clearPresence, playingNameFor } from '../services/discordPresence';
 import { shouldRunPeriodicRefresh } from '../utils/periodicRefresh';
@@ -909,8 +910,9 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       await launcherService.installModpackVersion(id, versionData, progressThrottle.push);
       progressThrottle.cancel();
 
-      // Update state to installed
-      const status = await launcherService.getModpackStatus(id);
+      // An accepted version installation succeeds even while the catalog was not refreshed.
+      const current = await launcherService.getModpackStatus(id).catch(() => 'installed' as const);
+      const status = current === 'not_installed' || current === 'error' ? 'installed' : current;
       dispatch({
         type: 'SET_MODPACK_STATE',
         payload: {
@@ -966,6 +968,11 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
    * Returns true when a dialog was shown.
    */
   const presentActionError = (modpackId: string, err: unknown): boolean => {
+    const policyError = translateInstallPolicyError(err, t);
+    if (policyError) {
+      toast.error(policyError);
+      return true;
+    }
     const message = err instanceof Error ? err.message : String(err);
     if (message.includes('LAUNCH_CANCELLED')) {
       // Stop pressed before the game started: nothing went wrong
@@ -1158,8 +1165,9 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
               } else {
                 toast.success(t('modpacks.installSuccess', { name: modpack?.name || modpackId }));
               }
-              // Update state after completion
-              const newStatus = await launcherService.getModpackStatus(modpackId);
+              // The confirmed install remains successful if the status refresh fails.
+              const newStatus = await launcherService.getModpackStatus(modpackId)
+                .catch(() => 'installed' as const);
               dispatch({
                 type: 'SET_MODPACK_STATE',
                 payload: {
@@ -1214,7 +1222,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
                 type: 'SET_MODPACK_STATE',
                 payload: {
                   id: modpackId,
-                  state: createModpackState('error', { error: errorMessage, failedFirstInstall }),
+                  state: createModpackState('error', { error: translateInstallPolicyError(error, t) ?? errorMessage, failedFirstInstall }),
                 },
               });
               presentActionError(modpackId, error);
@@ -1223,9 +1231,11 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
             }
           })();
           return true; // Return immediately - install continues in background
-        case 'update':
+        case 'update': {
+          let updated = false;
           try {
             const updateFailedModsResult = await launcherService.updateModpack(modpackId, onProgress);
+            updated = true;
             if (updateFailedModsResult && updateFailedModsResult.length > 0) {
               setFailedMods(updateFailedModsResult);
               setFailedModsModpackId(modpackId);
@@ -1238,9 +1248,13 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
             if (!presentActionError(modpackId, error)) {
               toast.error(t('modpacks.updateFailed', { error: error.message || String(error) }));
             }
+            return false;
           } finally {
-            // Always update status after completion or failure
-            const finalStatus = await launcherService.getModpackStatus(modpackId);
+            // The refresh cannot change the result of the completed operation.
+            const finalStatus = await launcherService.getModpackStatus(modpackId).catch(error => {
+              console.warn('Could not refresh instance status:', error);
+              return updated ? 'installed' : state.modpackStates[modpackId]?.status ?? 'not_installed';
+            });
             dispatch({
               type: 'SET_MODPACK_STATE',
               payload: {
@@ -1253,6 +1267,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
             });
           }
           break;
+        }
         case 'launch': {
           // Check for mandatory username change
           if (state.userSettings.authMethod === 'offline' && state.userSettings.username === 'Player') {
@@ -1461,8 +1476,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
             if (!presentActionError(modpackId, error)) {
               toast.error(t('errors.repairFailed', { error: error.message || String(error) }));
             }
+            return false;
           } finally {
-            const finalStatus = await launcherService.getModpackStatus(modpackId);
+            const finalStatus = await launcherService.getModpackStatus(modpackId)
+              .catch(() => state.modpackStates[modpackId]?.status ?? 'not_installed');
             dispatch({
               type: 'SET_MODPACK_STATE',
               payload: {
@@ -1476,7 +1493,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
           }
           break;
         case 'reinstall':
-          // Aggressive reinstall - resets instance to clean state (removes added mods)
+          // Reinstall runs the same data-preserving publication flow.
           try {
             if (!modpack) {
               // Imported from a file: not in the catalog, so the player picks the file again.
@@ -1497,8 +1514,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
             } else if (!presentActionError(modpackId, error)) {
               toast.error(t('errors.reinstallFailed', { error: error.message || String(error) }));
             }
+            return false;
           } finally {
-            const finalStatus = await launcherService.getModpackStatus(modpackId);
+            const finalStatus = await launcherService.getModpackStatus(modpackId)
+              .catch(() => state.modpackStates[modpackId]?.status ?? 'not_installed');
             dispatch({
               type: 'SET_MODPACK_STATE',
               payload: {

@@ -43,9 +43,12 @@ fn installs_in_progress() -> &'static std::sync::Mutex<std::collections::HashSet
     INSTALLS.get_or_init(Default::default)
 }
 
-/// Removes the modpack from `installs_in_progress` when the install ends, even on error.
-/// Also held by a world backup restore, so nothing installs into that instance meanwhile.
-pub(crate) struct InstallGuard(String);
+pub(crate) struct InstallGuard {
+    pub(crate) key: String,
+    store_lock: Option<std::fs::File>,
+    _instance: std::fs::File,
+    _target: Option<std::fs::File>,
+}
 
 /// True while any modpack is being installed/updated
 pub fn any_install_running() -> bool {
@@ -56,41 +59,132 @@ pub fn any_install_running() -> bool {
 
 impl InstallGuard {
     pub(crate) fn acquire(modpack_id: &str) -> Result<Self> {
+        Self::acquire_inner(modpack_id, false)
+    }
+
+    pub(crate) fn acquire_for_removal(modpack_id: &str) -> Result<Self> {
+        Self::acquire_inner(modpack_id, true)
+    }
+
+    fn acquire_inner(modpack_id: &str, removing: bool) -> Result<Self> {
+        crate::validate_modpack_id(modpack_id).map_err(|error| anyhow!(error))?;
+        let root = crate::paths::launcher_root()?;
+        std::fs::create_dir_all(&root)?;
+        let store = crate::utils::instance_fs::Directory::root(&root)?;
+        let store_lock = lock_store(&store, &root)?;
+        let instances = store.dir(std::path::Path::new("instances"), true)?;
+        let key = instance_key(modpack_id, &instances)?;
+        let locks = store.dir(std::path::Path::new(".instance-locks"), true)?;
+        let instance_lock = locks.lock_file(std::path::Path::new(&key))?;
+        if let Err(error) = instance_lock.try_lock() {
+            if matches!(error, std::fs::TryLockError::WouldBlock) {
+                crate::utils::game_session::check(&store, &root, &key, true)?;
+            }
+            return Err(lock_error(error));
+        }
         let mut set = installs_in_progress().lock().map_err(|_| anyhow!("Install lock poisoned"))?;
-        if !set.insert(modpack_id.to_string()) {
+        if !set.insert(key.clone()) {
             return Err(anyhow!("INSTALL_IN_PROGRESS: an install is already in progress for this modpack"));
         }
-        let guard = Self(modpack_id.to_string());
         drop(set);
-        // Checked after registering: the folder change checks installs after setting its
-        // flag, so one of the two always sees the other
-        if crate::paths::is_moving() {
-            return Err(anyhow!("DATA_LOCATION_MOVING: the launcher folder is being changed"));
+        let mut guard = Self { key, store_lock: Some(store_lock), _instance: instance_lock, _target: None };
+        crate::utils::game_session::check(&store, &root, &guard.key, false)?;
+        crate::utils::install_journal::recover_for(&root.join("temp"), Some(&guard.key), &store)?;
+        let destination = if removing {
+            filesystem::get_instance_dir_for_removal(modpack_id)?
+        } else {
+            filesystem::get_instance_dir(modpack_id)?
+        };
+        match store.dir(destination.strip_prefix(&root)?, false) {
+            Ok(directory) => {
+                use sha2::{Digest, Sha256};
+                let id = hex::encode(Sha256::digest(directory.identity()?.as_bytes()));
+                let targets = store.dir(std::path::Path::new(".instance-target-locks"), true)?;
+                let physical = targets.lock_file(std::path::Path::new(&id))?;
+                physical.try_lock().map_err(lock_error)?;
+                guard._target = Some(physical);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error.into()),
         }
         Ok(guard)
+    }
+
+    /// Once the game marker is on disk, keep the instance lock without blocking
+    /// launcher shutdown or unrelated store writers for the lifetime of Java.
+    pub(crate) fn handoff_to_game(&mut self) {
+        if self.store_lock.take().is_some() {
+            if let Ok(mut set) = installs_in_progress().lock() {
+                set.remove(&self.key);
+            }
+        }
+    }
+}
+
+pub(crate) fn lock_store(store: &crate::utils::instance_fs::Directory, root: &std::path::Path) -> Result<std::fs::File> {
+    anyhow::ensure!(!crate::paths::is_moving(), "DATA_LOCATION_MOVING");
+    let active = store.lock_file(std::path::Path::new(".operations.lock"))?;
+    active.try_lock_shared().map_err(lock_error)?;
+    anyhow::ensure!(!crate::paths::is_moving(), "DATA_LOCATION_MOVING");
+    crate::paths::validate_active_root(root)?;
+    Ok(active)
+}
+
+pub(crate) async fn shared_minecraft_guard() -> Result<std::fs::File> {
+    let root = crate::utils::instance_fs::Directory::root(&crate::paths::launcher_root()?)?;
+    let file = root.lock_file(std::path::Path::new(".minecraft-storage.lock"))?;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) => crate::utils::install_cancel::interruptible(tokio::time::sleep(std::time::Duration::from_millis(100))).await?,
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+pub(crate) fn instance_key(id: &str, instances: &crate::utils::instance_fs::Directory) -> Result<String> {
+    let insensitive = !instances.case_sensitive()?;
+    Ok(if insensitive { id.to_lowercase() } else { id.to_owned() })
+}
+
+fn lock_error(error: std::fs::TryLockError) -> anyhow::Error {
+    match error {
+        std::fs::TryLockError::WouldBlock => anyhow!("INSTALL_IN_PROGRESS"),
+        error => error.into(),
     }
 }
 
 impl Drop for InstallGuard {
     fn drop(&mut self) {
-        if let Ok(mut set) = installs_in_progress().lock() {
-            set.remove(&self.0);
+        if self.store_lock.is_some() {
+            if let Ok(mut set) = installs_in_progress().lock() {
+                set.remove(&self.key);
+            }
         }
     }
 }
 
-/// Abort handles of running installs, so the player can cancel from the UI
-fn install_aborts() -> &'static std::sync::Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>> {
-    static ABORTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>> = std::sync::OnceLock::new();
-    ABORTS.get_or_init(Default::default)
+type InstallCancellations = std::sync::Mutex<
+    std::collections::HashMap<String, crate::utils::install_cancel::InstallCancel>
+>;
+
+fn install_cancellations() -> &'static InstallCancellations {
+    static CANCELLATIONS: std::sync::OnceLock<InstallCancellations> = std::sync::OnceLock::new();
+    CANCELLATIONS.get_or_init(Default::default)
 }
 
-/// Same as `install_modpack_with_shared_storage`, but the install can be stopped with
-/// `cancel_install`. It runs in its own task; aborting drops it at the next await, which
-/// stops every download in flight and releases the install lock.
-///
-/// `before_install` (the world backup) runs first inside the same task: it holds the
-/// install lock too, so a double click can't start two backups, and Cancel stops it.
+struct RunningInstall {
+    id: String,
+    _guard: InstallGuard,
+}
+
+impl Drop for RunningInstall {
+    fn drop(&mut self) {
+        crate::utils::lock_or_recover(install_cancellations()).remove(&self.id);
+    }
+}
+
+/// The worker retains the instance lock through backup, installation and cleanup.
 pub async fn install_modpack_cancellable<F, B>(
     modpack: Modpack,
     settings: UserSettings,
@@ -102,56 +196,18 @@ where
     F: Fn(String, f32, String) + Send + Sync + 'static + Clone,
     B: std::future::Future<Output = ()> + Send + 'static,
 {
+    use crate::utils::install_cancel::{self, CancelOnDrop, InstallCancel};
     let modpack_id = modpack.id.clone();
-    // Take the lock BEFORE spawning and keep it until the cancel cleanup is done: checking
-    // first and locking inside the task let two installs both pass the check, and the
-    // rejected one then removed the abort handle of the one really running
-    let _install_guard = InstallGuard::acquire(&modpack_id)?;
-
-    // Folder of a first install: a cancel removes it, so no empty instance is left behind
-    let new_instance_dir = filesystem::get_instance_dir(&modpack_id).ok().map(NewInstanceDir::before_install);
-    // Marked until the install finishes: a cancelled or failed update leaves mods of two
-    // versions, and the game must not start (or fail the integrity check) like that
-    let incomplete_marker = new_instance_dir.as_ref().map(|dir| dir.path.join(UPDATE_INCOMPLETE_MARKER));
-    if let Some(marker) = &incomplete_marker {
-        if let Some(parent) = marker.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::write(marker, b"");
-    }
-
-    let task = tokio::spawn(async move {
-        before_install.await;
+    let running = RunningInstall { id: modpack_id.clone(), _guard: InstallGuard::acquire(&modpack_id)? };
+    let cancel = InstallCancel::new();
+    crate::utils::lock_or_recover(install_cancellations()).insert(modpack_id.clone(), cancel.clone());
+    let _request = CancelOnDrop(cancel.clone());
+    tokio::spawn(cancel.run(async move {
+        let _running = running;
+        install_cancel::check()?;
+        install_cancel::finish_writer(before_install).await?;
         install_with_lock_held(modpack, settings, emit_progress, force_clean_install).await
-    });
-    if let Ok(mut aborts) = install_aborts().lock() {
-        aborts.insert(modpack_id.clone(), task.abort_handle());
-    }
-    let result = task.await;
-    if let Ok(mut aborts) = install_aborts().lock() {
-        aborts.remove(&modpack_id);
-    }
-
-    if matches!(result, Ok(Ok(_))) {
-        if let Some(marker) = &incomplete_marker {
-            let _ = std::fs::remove_file(marker);
-        }
-    }
-
-    match result {
-        Ok(install_result) => install_result,
-        Err(e) if e.is_cancelled() => {
-            println!("🛑 Install of {} cancelled by the player", modpack_id);
-            if let Some(dir) = new_instance_dir {
-                // An extraction already running on a blocking thread can't be aborted and
-                // may still write a moment longer; still holding the lock, nothing new
-                // can start in this folder meanwhile
-                tokio::task::spawn_blocking(move || dir.remove_after_cancel()).await.ok();
-            }
-            Err(anyhow!("INSTALL_CANCELLED"))
-        }
-        Err(e) => Err(anyhow!("Install task failed: {}", e)),
-    }
+    })).await.map_err(|error| anyhow!("Install task failed: {error}"))?
 }
 
 /// File in the instance folder while an install or update has not finished
@@ -165,11 +221,13 @@ pub(crate) fn update_incomplete(instance_dir: &std::path::Path) -> bool {
 /// Instance folder as it was before an install started. Only a folder that did not
 /// exist yet is removed after a cancel: an update or reinstall keeps the player's
 /// instance (worlds, settings) whatever happens.
+#[cfg(test)]
 struct NewInstanceDir {
     path: std::path::PathBuf,
     existed: bool,
 }
 
+#[cfg(test)]
 impl NewInstanceDir {
     fn before_install(path: std::path::PathBuf) -> Self {
         let existed = path.exists();
@@ -180,7 +238,7 @@ impl NewInstanceDir {
         if self.existed {
             return;
         }
-        // A few tries: a cancelled extraction can still be writing files for a moment
+        // Antivirus or indexing may briefly hold a handle after the worker finishes.
         for attempt in 1..=5 {
             if !self.path.exists() {
                 return;
@@ -204,11 +262,9 @@ impl NewInstanceDir {
 
 /// Stop a running install. Returns false when nothing was running for that modpack.
 pub fn cancel_install(modpack_id: &str) -> bool {
-    install_aborts()
-        .lock()
-        .ok()
-        .and_then(|aborts| aborts.get(modpack_id).cloned())
-        .map(|handle| handle.abort())
+    crate::utils::lock_or_recover(install_cancellations())
+        .get(modpack_id)
+        .map(|cancel| cancel.request())
         .is_some()
 }
 
@@ -254,8 +310,28 @@ pub(crate) fn free_disk_bytes(path: &std::path::Path) -> Option<u64> {
         .map(|(_, free)| free)
 }
 
+fn operation_free_bytes(path: &std::path::Path) -> Result<Option<u64>> {
+    #[cfg(test)]
+    if let Some(fixture) = crate::test_harness::active()? {
+        return Ok(Some(fixture.space.ok_or_else(|| anyhow!("Harness free-space fixture is missing"))?));
+    }
+    Ok(free_disk_bytes(path))
+}
+
+pub(crate) fn check_operation_space(path: &std::path::Path, additional_bytes: u64) -> Result<()> {
+    if let Some(available) = operation_free_bytes(path)? {
+        anyhow::ensure!(available >= additional_bytes,
+            "INSTANCE_OPERATION_DISK_SPACE: {available} bytes available, {additional_bytes} bytes needed");
+    }
+    Ok(())
+}
+
 fn check_free_disk_space(path: &std::path::Path) -> Result<()> {
-    match free_disk_bytes(path) {
+    check_disk_capacity(operation_free_bytes(path)?)
+}
+
+pub(crate) fn check_disk_capacity(bytes: Option<u64>) -> Result<()> {
+    match bytes {
         Some(free) if free < MIN_FREE_DISK_BYTES => Err(anyhow!(
             "Not enough disk space: {} MB free, at least {} MB needed",
             free / (1024 * 1024),
@@ -285,6 +361,7 @@ where
 /// tier now installed (`None` when the modpack has no valid tiers) and the `tier_parked`
 /// marker: the mods the launcher itself switched off. `previous_marker` is the one the
 /// instance had; only what it lists is ever cleaned up or switched back on.
+#[cfg(test)]
 fn apply_installed_tier(
     instance_dir: &std::path::Path,
     descriptor_text: Option<&str>,
@@ -353,61 +430,22 @@ where
 
     emit_progress("progress.initializing".to_string(), 5.0, "initializing".to_string());
 
-    // Check if instance already exists
-    let is_update = instance_dirs.instance_dir.exists();
-
-    // Settings the player chose for this instance, kept when instance.json is rebuilt below
-    let previous_metadata = if is_update {
-        filesystem::get_instance_metadata(&modpack.id).await.ok().flatten()
-    } else {
-        None
-    };
-
-    // For updates/reinstalls, read existing metadata to get old installed files and detect if aggressive cleanup needed
-    // Aggressive cleanup (disk vs manifest) happens when:
-    // 1. force_clean_install=true (user explicitly wants reset via reinstall), OR
-    // 2. Legacy instance (integrity.version < 2)
-    let (old_installed_files, do_aggressive_cleanup) = if is_update {
-        emit_progress("progress.checking".to_string(), 10.0, "checking".to_string());
-        
-        match filesystem::get_instance_metadata(&modpack.id).await {
-            Ok(Some(existing_metadata)) => {
-                // Check if this is a legacy instance (integrity version < 2)
-                let is_legacy = existing_metadata.integrity
-                    .as_ref()
-                    .map(|i| i.version < 2)
-                    .unwrap_or(true); // No integrity = legacy
-                
-                // Get old installed files from integrity data
-                let old_files: HashSet<String> = existing_metadata.integrity
-                    .as_ref()
-                    .map(|i| i.file_hashes.keys().cloned().collect())
-                    .unwrap_or_default();
-                
-                // Force aggressive cleanup for reinstall OR legacy migration
-                let aggressive = force_clean_install || is_legacy;
-                
-                if force_clean_install {
-                    println!("🔄 Reinstall mode: will perform aggressive cleanup (reset to clean state)");
-                } else if is_legacy {
-                    println!("🔄 Detected legacy instance (integrity v{}) - will perform migration cleanup", 
-                        existing_metadata.integrity.as_ref().map(|i| i.version).unwrap_or(0));
-                } else {
-                    println!("📋 Update flow: {} files tracked from previous version", old_files.len());
-                }
-                
-                (Some(old_files), aggressive)
-            },
-            _ => {
-                println!("⚠️ Could not read existing metadata, treating as fresh install");
-                (None, false)
-            }
-        }
-    } else {
-        // Fresh install - no old files, not legacy
-        instance_dirs.ensure_directories().await?;
-        (None, false)
-    };
+    let root = filesystem::get_launcher_data_dir()?;
+    let live_path = instance_dirs.instance_dir.clone();
+    let store = crate::utils::instance_fs::Directory::root(&root)?;
+    let instances = store.dir(std::path::Path::new("instances"), true)?;
+    let key = instance_key(&modpack.id, &instances)?;
+    let mut stage = crate::utils::install_stage::InstallStage::for_instance(&root.join("temp"), live_path, &key)?;
+    if !stage.is_update() {
+        InstanceDirectories { instance_dir: stage.tree.clone() }.ensure_directories().await?;
+    }
+    let previous_metadata = filesystem::get_instance_metadata(&modpack.id).await?;
+    let mut previous_hashes = previous_metadata.as_ref()
+        .and_then(|metadata| metadata.integrity.as_ref())
+        .filter(|data| crate::modpack::integrity::verify_signature(&data.file_hashes, &data.signature))
+        .map(|data| data.file_hashes.clone()).unwrap_or_default();
+    let previous_metadata_bytes = stage.source_file(std::path::Path::new("instance.json"))?
+        .map(std::io::read_to_string).transpose()?;
 
     emit_progress("progress.installingMinecraft".to_string(), 15.0, "installing_minecraft".to_string());
 
@@ -423,6 +461,7 @@ where
         const MAX_NETWORK_RETRIES: u32 = 4;
         let mut attempt: u32 = 0;
         loop {
+            let _shared_minecraft = shared_minecraft_guard().await?;
             match minecraft::install_minecraft_with_lyceris_progress(&modpack, &settings, meta_dirs.meta_dir.clone(), {
                 let emit_progress = emit_progress.clone();
                 move |message: String, percentage: f32, step: String| {
@@ -449,7 +488,7 @@ where
 
                         emit_progress("progress.waitingForNetwork".to_string(), 20.0, "waiting_for_network".to_string());
                         println!("⚠️ Network error installing Minecraft (attempt {}/{}), waiting...", attempt, MAX_NETWORK_RETRIES);
-                        tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
+                        crate::utils::install_cancel::interruptible(tokio::time::sleep(tokio::time::Duration::from_secs(5))).await?;
                         continue;
                     }
 
@@ -483,7 +522,7 @@ where
     let mut tier_descriptor_text: Option<String> = None;
     let (failed_mods, zip_hash) = if !modpack.url_modpack_zip.is_empty() {
         // Download and extract modpack
-        let temp_zip_path = app_data_dir.join("temp").join(format!("{}.zip", modpack.id));
+        let temp_zip_path = stage.workspace().join("pack.zip");
         std::fs::create_dir_all(temp_zip_path.parent().unwrap())?;
         // Deletes the temp ZIP however this block ends (success, error or cancel), so a
         // failed install doesn't leave hundreds of MB behind
@@ -495,6 +534,12 @@ where
 
         // What the processors below read: the player's own file, or the download in temp/
         let zip_source = zip_source(&modpack.url_modpack_zip, &temp_zip_path);
+        #[cfg(test)]
+        if is_local_file {
+            if let Some(fixture) = crate::test_harness::active()? {
+                fixture.contains(&zip_source)?;
+            }
+        }
 
         if is_local_file {
             // Used in place: just make sure it is there before the long work starts
@@ -578,7 +623,7 @@ where
                                         }
                                         
                                         println!("⚠️ SHA256 mismatch, retrying download (attempt {}/{})", failed_attempts, max_download_retries);
-                                        tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
+                                        crate::utils::install_cancel::interruptible(tokio::time::sleep(tokio::time::Duration::from_secs(2))).await?;
                                         continue; // Retry
                                     }
                                     println!("✅ ZIP SHA256 verified: {}...", &actual_sha256[..16.min(actual_sha256.len())]);
@@ -598,6 +643,7 @@ where
                         break; // Download successful
                     }
                     Err(e) => {
+                        crate::utils::install_cancel::check()?;
                         let _ = std::fs::remove_file(&temp_zip_path);
                         let error_msg = e.to_string();
                         println!("DEBUG: Modpack Zip Download error caught: {:?}", e); // Debug log
@@ -610,7 +656,7 @@ where
                              }
                              emit_progress("progress.waitingForNetwork".to_string(), 75.0, "waiting_for_network".to_string());
                              println!("⚠️ Network error downloading ZIP, waiting for connection...");
-                             tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
+                             crate::utils::install_cancel::interruptible(tokio::time::sleep(tokio::time::Duration::from_secs(5))).await?;
                              // Do not increment failed_attempts
                              continue;
                         }
@@ -621,7 +667,7 @@ where
                         }
                         
                         println!("⚠️ Download failed, retrying (attempt {}/{}): {}", failed_attempts, max_download_retries, e);
-                        tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
+                        crate::utils::install_cancel::interruptible(tokio::time::sleep(tokio::time::Duration::from_secs(2))).await?;
                         continue; // Retry
                     }
                 }
@@ -656,6 +702,12 @@ where
             None
         };
 
+        crate::utils::install_cancel::check()?;
+        // ZIP members are extracted into this volume before overrides are planned.
+        // Check the known expanded bytes without trusting the archive to reserve space.
+        let archive = zip::ZipArchive::new(std::fs::File::open(&zip_source)?)?;
+        let unpacked = archive.decompressed_size().unwrap_or_default();
+        check_operation_space(stage.workspace(), u64::try_from(unpacked).unwrap_or(u64::MAX))?;
         let format = crate::modpack::detect_modrinth(&zip_source)?;
         let result_failed_mods = if format == Some(true) {
             // Process as Modrinth modpack (.mrpack)
@@ -663,7 +715,7 @@ where
             
             let (_mr_modloader, _mr_loader_version, _mr_mc_version, recommended_ram, failed_mods, managed_files) = modrinth::process_modrinth_modpack_with_failed_tracking(
                 &zip_source,
-                &instance_dirs.instance_dir,
+                &mut stage,
                 {
                     let emit_progress = emit_progress.clone();
                     move |message: String, percentage: f32, step: String| {
@@ -671,12 +723,6 @@ where
                         emit_progress(message, final_percentage, step);
                     }
                 },
-                modpack.category.as_deref(),
-                modpack.allow_custom_mods.unwrap_or(true),
-                modpack.allow_custom_resourcepacks.unwrap_or(true),
-                modpack.custom_protected_paths.clone(),
-                old_installed_files.clone(),
-                do_aggressive_cleanup,
                 settings.max_concurrent_downloads.map(|v| v as usize),
             ).await?;
 
@@ -698,7 +744,7 @@ where
 
             let (_cf_modloader, _cf_version, recommended_ram, failed_mods, managed_files) = curseforge::process_curseforge_modpack_with_failed_tracking(
                 &zip_source,
-                &instance_dirs.instance_dir,
+                &mut stage,
                 {
                     let emit_progress = emit_progress.clone();
                     move |message: String, percentage: f32, step: String| {
@@ -708,12 +754,6 @@ where
                 },
                 auth_token.as_deref(),
                 anon_key,
-                modpack.category.as_deref(),
-                modpack.allow_custom_mods.unwrap_or(true),
-                modpack.allow_custom_resourcepacks.unwrap_or(true),
-                modpack.custom_protected_paths.clone(),
-                old_installed_files.clone(),
-                do_aggressive_cleanup,
                 settings.max_concurrent_downloads.map(|v| v as usize),
             ).await?;
 
@@ -726,13 +766,12 @@ where
             emit_progress("progress.extractingModpack".to_string(), 85.0, "extracting_modpack".to_string());
             managed_files_set = crate::modpack::plain::install_plain_zip(
                 &zip_source,
-                &instance_dirs.instance_dir,
+                &stage.tree,
                 modpack.category.as_deref(),
                 modpack.allow_custom_mods.unwrap_or(true),
                 modpack.allow_custom_resourcepacks.unwrap_or(true),
                 modpack.custom_protected_paths.clone(),
-                old_installed_files.clone(),
-                do_aggressive_cleanup,
+                Default::default(),
             ).await?;
             Vec::new()
         };
@@ -750,33 +789,31 @@ where
     // Finalization steps after modpack processing
     emit_progress("progress.savingInstanceConfig".to_string(), 96.0, "saving_instance_config".to_string());
 
-    // Tiers: keep the player's tier across updates, otherwise start on the default one.
-    // Applied BEFORE the integrity hashes so switched-off mods are not tracked as present.
-    let (installed_tier, tier_parked) = apply_installed_tier(
-        &instance_dirs.instance_dir,
-        tier_descriptor_text.as_deref(),
-        previous_metadata.as_ref().and_then(|m| m.tier.as_deref()),
-        previous_metadata.as_ref().and_then(|m| m.tier_parked.as_deref()),
-    );
-
-    // Calculate integrity data (using the zip hash we calculated earlier).
-    // Saved for EVERY modpack, protected or not: the file list is what the next update
-    // uses to remove only the files the pack itself installed. Without it the update fell
-    // back to the "legacy" cleanup and deleted the player's own mods and resource packs.
-    // Launch-time verification still only runs for official/partner/protected packs.
-    let integrity_data = {
-        emit_progress("progress.calculatingIntegrity".to_string(), 97.0, "calculating_integrity".to_string());
-        match crate::modpack::integrity::create_integrity_data_from_list(&instance_dirs.instance_dir, &managed_files_set, zip_hash) {
-            Ok(data) => {
-                println!("🔐 Integrity data calculated: {} files tracked", data.file_hashes.len());
-                Some(data)
-            }
-            Err(e) => {
-                eprintln!("⚠️ Warning: Failed to calculate integrity data: {}", e);
-                None
-            }
+    let tier = if modpack.url_modpack_zip.is_empty() {
+        managed_files_set.extend(previous_hashes.keys().cloned());
+        crate::modpack::tiers::InstalledTier {
+            tier: previous_metadata.as_ref().and_then(|metadata| metadata.tier.clone()),
+            parked: previous_metadata.as_ref().and_then(|metadata| metadata.tier_parked.clone()),
+            proof: previous_metadata.as_ref().and_then(|metadata| metadata.tier_parked_proof.clone()),
         }
+    } else {
+        crate::modpack::tiers::plan_embedded_tier(
+            &mut stage, tier_descriptor_text.as_deref(), previous_metadata.as_ref(),
+            &mut previous_hashes, &mut managed_files_set, &modpack.id,
+        )?
     };
+    // Path-specific consent is not part of this operation. Even reinstall
+    // must use the conservative ownership rules for personal files.
+    let _ = force_clean_install;
+    stage.plan_update(&previous_hashes, &mut managed_files_set, false)?;
+    let protected = crate::modpack::integrity::sanitize_protected_paths(&modpack.custom_protected_paths);
+    if matches!(modpack.category.as_deref(), Some("official" | "partner")) {
+        stage.check_custom_conflicts(
+            &managed_files_set, modpack.allow_custom_mods.unwrap_or(true),
+            modpack.allow_custom_resourcepacks.unwrap_or(true), &protected,
+        )?;
+    }
+    let integrity_data = Some(crate::modpack::integrity::staged_integrity(&stage, &managed_files_set, zip_hash)?);
 
     // Save instance metadata
     let mut metadata = InstanceMetadata {
@@ -800,14 +837,35 @@ where
         custom_protected_paths: modpack.custom_protected_paths.clone(),
         jvm_profile: None,
         java_distribution: None,
-        tier: installed_tier,
-        tier_parked,
+        tier: tier.tier,
+        tier_parked: tier.parked,
+        tier_parked_proof: tier.proof,
     };
     if let Some(previous) = &previous_metadata {
         filesystem::carry_over_user_fields(previous, &mut metadata);
     }
     
-    filesystem::save_instance_metadata(&metadata).await?;
+    use std::{io::Read, path::Path};
+    stage.stage_metadata(previous_metadata_bytes.as_deref().map(str::as_bytes), &metadata)?;
+    let pending = Path::new(crate::modpack::curseforge::manual_mods::PENDING_FILE);
+    crate::modpack::curseforge::manual_mods::save_pending(&stage.tree, &failed_mods)?;
+    if !stage.tree.join(pending).exists() {
+        stage.plan_removal(pending)?;
+    }
+    stage.plan_removal(Path::new(UPDATE_INCOMPLETE_MARKER))?;
+    crate::utils::install_cancel::check()?;
+    stage.publish_validated(|live| {
+        let mut published = Vec::new();
+        live.read(Path::new("instance.json"))?.read_to_end(&mut published)?;
+        anyhow::ensure!(published == serde_json::to_vec_pretty(&metadata)?, "Published metadata changed");
+        if let Some(integrity) = &metadata.integrity {
+            for (relative, expected) in &integrity.file_hashes {
+                let actual = crate::modpack::integrity::hash_reader(live.read(Path::new(relative))?)?;
+                anyhow::ensure!(actual == *expected, "Published file changed: {relative}");
+            }
+        }
+        Ok(())
+    })?;
 
     // Save rich modpack metadata for UI display (non-fatal if fails)
     if let Err(e) = filesystem::save_modpack_metadata(&modpack).await {
@@ -815,12 +873,6 @@ where
     }
 
     emit_progress("progress.finalizingInstallation".to_string(), 98.0, "finalizing_installation".to_string());
-
-    // Remember which mods failed so the player can add them by hand later; only these
-    // file IDs are accepted by add_verified_mods_to_instance (see manual_mods.rs)
-    if let Err(e) = crate::modpack::curseforge::manual_mods::save_pending(&instance_dirs.instance_dir, &failed_mods) {
-        eprintln!("⚠️ Warning: Failed to save pending manual mods list: {}", e);
-    }
 
     emit_progress("progress.installationCompleted".to_string(), 100.0, "completed".to_string());
     if failed_mods.is_empty() {
@@ -939,6 +991,38 @@ pub async fn launch_modpack_action(
 
 #[cfg(test)]
 mod cancel_cleanup_tests {
+    #[tokio::test]
+    async fn cancellation_keeps_the_instance_guard_until_the_writer_finishes() {
+        let root = tempfile::tempdir().unwrap();
+        crate::paths::TEST_ROOT.scope(root.path().to_owned(), async {
+            use super::{cancel_install, install_cancellations, InstallGuard, RunningInstall};
+            use crate::utils::{install_cancel::{finish_writer, Cancelled, InstallCancel}, lock_or_recover};
+
+            let id = "3a-cancellation-guard";
+            let running = RunningInstall { id: id.into(), _guard: InstallGuard::acquire(id).unwrap() };
+            let cancel = InstallCancel::new();
+            lock_or_recover(install_cancellations()).insert(id.into(), cancel.clone());
+            let (entered, writing) = tokio::sync::oneshot::channel();
+            let (finish, release) = tokio::sync::oneshot::channel();
+            let worker = tokio::spawn(cancel.run(async move {
+                let _running = running;
+                finish_writer(async {
+                    entered.send(()).unwrap();
+                    release.await.unwrap();
+                }).await
+            }));
+
+            writing.await.unwrap();
+            assert!(cancel_install(id));
+            assert!(InstallGuard::acquire(id).is_err());
+            assert!(InstallGuard::acquire("3a-independent-guard").is_ok());
+            finish.send(()).unwrap();
+            assert!(worker.await.unwrap().unwrap_err().is::<Cancelled>());
+            assert!(!cancel_install(id));
+            assert!(InstallGuard::acquire(id).is_ok());
+        }).await;
+    }
+
     use super::NewInstanceDir;
 
     fn temp(name: &str) -> std::path::PathBuf {

@@ -14,7 +14,7 @@ use super::downloader::{fetch_mod_files_batch, verify_file_hash};
 use crate::filesystem;
 use crate::modpack::{integrity, is_plain_file_name};
 
-const PENDING_FILE: &str = "pending_manual_mods.json";
+pub(crate) const PENDING_FILE: &str = "pending_manual_mods.json";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

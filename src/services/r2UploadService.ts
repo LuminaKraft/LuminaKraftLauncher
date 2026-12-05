@@ -1,6 +1,19 @@
 import { supabase } from './supabaseClient';
 import { announceCatalogChange } from './catalogEvents';
 
+export interface OfficialModpackUpdate {
+  expectedVersion: string;
+  version: string;
+  changelog: { en: string; es: string };
+  recommendedRam?: number;
+}
+
+export class OfficialPublicationUnconfirmed extends Error {
+  constructor() {
+    super('Official modpack publication could not be confirmed');
+  }
+}
+
 interface UploadProgress {
   loaded: number;
   total: number;
@@ -23,11 +36,10 @@ export class R2UploadService {
 
   /**
    * Calculate SHA256 hash of a file
-   * @param file - File to hash
+   * @param buffer - Exact bytes sent to R2
    * @returns SHA256 hash as hex string
    */
-  private async calculateSha256(file: File): Promise<string> {
-    const buffer = await file.arrayBuffer();
+  private async calculateSha256(buffer: ArrayBuffer): Promise<string> {
     const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
     const hashArray = Array.from(new Uint8Array(hashBuffer));
     const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
@@ -41,6 +53,7 @@ export class R2UploadService {
    * @param fileType - Type of file: 'modpack', 'logo', 'banner', 'screenshot'
    * @param onProgress - Progress callback
    * @param sortOrder - Sort order for screenshots (optional)
+   * @param officialUpdate - Version details for transactionally updating an official ZIP
    * @returns Upload result with file URL
    */
   async uploadToR2(
@@ -48,7 +61,8 @@ export class R2UploadService {
     modpackId: string,
     fileType: 'modpack' | 'logo' | 'banner' | 'screenshot' = 'modpack',
     onProgress?: (_progress: UploadProgress) => void,
-    sortOrder?: number
+    sortOrder?: number,
+    officialUpdate?: OfficialModpackUpdate
   ): Promise<{ fileUrl: string; fileSize: number; fileSha256?: string }> {
     try {
 
@@ -57,6 +71,9 @@ export class R2UploadService {
       if (!session) {
         throw new Error('Not authenticated');
       }
+
+      const fileBuffer = await file.arrayBuffer();
+      const fileSha256 = fileType === 'modpack' ? await this.calculateSha256(fileBuffer) : undefined;
 
       // Step 1: Get presigned URL from backend
       const presignedUrlResponse = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/get-r2-presigned-url`, {
@@ -69,6 +86,7 @@ export class R2UploadService {
           modpackId,
           filename: file.name,
           fileType,
+          ...(officialUpdate && { officialUpdate, fileSize: file.size, fileSha256 }),
         }),
       });
 
@@ -77,7 +95,11 @@ export class R2UploadService {
         throw new Error(error.error || 'Failed to get presigned URL');
       }
 
-      const { url, signedHeaders, publicUrl, fileKey } = await presignedUrlResponse.json();
+      const presigned = await presignedUrlResponse.json();
+      const { url, signedHeaders, publicUrl, fileKey } = presigned;
+      if (officialUpdate && presigned.officialUpdate !== true) {
+        throw new Error('Backend does not support official release confirmation');
+      }
 
       // Step 2: Upload file directly to R2 using signed headers
 
@@ -86,20 +108,11 @@ export class R2UploadService {
         onProgress({ loaded: 0, total: file.size, percent: 0 });
       }
 
-      const fileBuffer = await file.arrayBuffer();
-
-      // Calculate SHA256 for modpack files (useful for integrity verification)
-      let fileSha256: string | undefined;
-      if (fileType === 'modpack') {
-        fileSha256 = await this.calculateSha256(file);
-      }
-
+      const uploadHeaders = new Headers(signedHeaders);
+      if (!officialUpdate) uploadHeaders.set('Content-Type', file.type || 'application/octet-stream');
       const uploadResponse = await fetch(url, {
         method: 'PUT',
-        headers: {
-          ...signedHeaders,
-          'Content-Type': file.type || 'application/octet-stream',
-        },
+        headers: uploadHeaders,
         body: fileBuffer,
       });
 
@@ -121,6 +134,7 @@ export class R2UploadService {
         fileKey,
         fileSize: file.size,
         fileSha256,
+        ...(officialUpdate && { officialUpdate }),
       };
 
       // Include sortOrder for screenshots
@@ -131,7 +145,27 @@ export class R2UploadService {
       // Step 4: Register upload in database with retry logic
       const registerUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/register-modpack-upload`;
 
+      async function hasCommittedRelease() {
+        if (!officialUpdate) return false;
+        try {
+          const { data, error } = await supabase.from('modpack_versions')
+            .select('file_path, file_url, file_sha256, file_size, changelog_i18n')
+            .eq('modpack_id', modpackId).eq('version', officialUpdate.version).maybeSingle();
+          const row = data as {
+            file_path: string; file_url: string; file_sha256: string; file_size: number;
+            changelog_i18n: { en?: string; es?: string } | null;
+          } | null;
+          return !error && row?.file_path === fileKey && row?.file_url === publicUrl &&
+            row?.file_sha256 === fileSha256 && row?.file_size === file.size &&
+            row?.changelog_i18n?.en === officialUpdate.changelog.en &&
+            row?.changelog_i18n?.es === officialUpdate.changelog.es;
+        } catch {
+          return false;
+        }
+      }
+
       let registerResponse: Response | null = null;
+      let confirmed = false;
       const maxRetries = 2;
 
       for (let retryCount = 0; retryCount <= maxRetries; retryCount++) {
@@ -143,7 +177,7 @@ export class R2UploadService {
 
           // Create abort controller for timeout
           const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 30000); // 30 second timeout
+          const timeoutId = setTimeout(() => controller.abort(), officialUpdate ? 120_000 : 30_000); // 30 second timeout
 
           try {
             registerResponse = await fetch(registerUrl, {
@@ -159,25 +193,43 @@ export class R2UploadService {
             clearTimeout(timeoutId);
           }
 
-          // If we get a response, break the retry loop
-          break;
+          if (!officialUpdate) break;
+          if (registerResponse.ok) {
+            const result = await registerResponse.json();
+            if (result.success === true && typeof result.releaseId === 'string' &&
+              result.version === officialUpdate.version) {
+              confirmed = true;
+              break;
+            }
+          }
+          if (await hasCommittedRelease()) {
+            confirmed = true;
+            break;
+          }
+          if (registerResponse.status >= 400 && registerResponse.status < 500) break;
         } catch (error) {
           console.error(`❌ Attempt ${retryCount + 1} failed:`, error);
 
-          // If this was the last retry, re-throw
-          if (retryCount === maxRetries) {
-            throw error;
+          if (officialUpdate && await hasCommittedRelease()) {
+            confirmed = true;
+            break;
           }
+          if (!officialUpdate && retryCount === maxRetries) throw error;
         }
       }
 
-      if (!registerResponse) {
+      if (officialUpdate && !confirmed &&
+        (!registerResponse || registerResponse.ok || registerResponse.status >= 500)) {
+        throw new OfficialPublicationUnconfirmed();
+      }
+
+      if (!registerResponse && !confirmed) {
         throw new Error('Failed to get response from backend after retries');
       }
       // The edge function writes the catalog on the server: nothing else reports it
-      if (registerResponse.ok) announceCatalogChange();
+      if (confirmed || registerResponse?.ok) announceCatalogChange();
 
-      if (!registerResponse.ok) {
+      if (!confirmed && registerResponse && !registerResponse.ok) {
         let errorMessage = 'Failed to register upload';
         try {
           const errorData = await registerResponse.json();

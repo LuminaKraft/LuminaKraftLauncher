@@ -968,9 +968,9 @@
     "reinstall": {
       "title": "Reinstalar modpack",
       "button": "Reinstalar modpack...",
-      "hint": "Restablece la instancia a su estado original, eliminando cualquier mod que hayas añadido",
+      "hint": "Reinstala los archivos gestionados por el modpack.",
       "confirmTitle": "¿Estás seguro de que quieres reinstalar esta instancia?",
-      "confirmDescription": "Reinstalar restablecerá todo el contenido instalado o modificado a lo que proporciona el modpack, eliminando cualquier mod o contenido que hayas añadido encima de la instalación original. Esto puede arreglar comportamiento inesperado si se han hecho cambios a la instancia, pero si tus mundos ahora dependen de contenido adicional instalado, puede romper mundos existentes.",
+      "confirmDescription": "Se conservan tus mundos, preferencias y archivos personales. Si un archivo entra en conflicto con la política del modpack, el launcher se detiene antes de reemplazar la instalación.",
       "confirm": "Reinstalar modpack",
       "reinstalling": "Reinstalando...",
       "pickFileTitle": "Este modpack se importó desde un archivo: elige el mismo archivo (.mrpack o .zip) para reinstalarlo",
@@ -1489,6 +1489,7 @@
     "uploadFailed": "Error al subir",
     "failedDeleteScreenshot": "Error al eliminar captura de pantalla",
     "failedSaveFeatures": "Error al guardar características",
+    "versionConfirmationPending": "El servidor no confirmó la publicación. Recarga la lista de versiones antes de volver a intentarlo.",
     "failedUploadVersion": "Error al subir versión",
     "versionReverted": "La subida falló. Se ha restaurado la versión anterior.",
     "versionRevertFailed": "La subida falló y no se pudo restaurar la versión anterior: el modpack muestra la versión {{version}} sin su archivo. Vuelve a subirlo.",
@@ -1553,6 +1554,9 @@
       "stop": "detener el juego"
     },
     "reason": {
+      "instanceRecoveryRequired": "El launcher necesita recuperar esta instalación. Los archivos de recuperación están en {{path}}.",
+      "curseforgeCdnDenied": "CF_CDN_UNAUTHORIZED — CurseForge ha rechazado la descarga de archivos. La instalación se ha detenido. Contacta con el soporte del launcher.",
+      "installFileConflict": "La política del modpack es incompatible con estos archivos: {{paths}}. No se aplicaron los cambios.",
       "rateLimit": "has alcanzado el límite de descargas. Inicia sesión en LuminaKraft para aumentarlo.",
       "diskSpace": "no queda espacio suficiente en el disco.",
       "permission": "no hay permisos para escribir en la carpeta del launcher. Revisa el antivirus.",

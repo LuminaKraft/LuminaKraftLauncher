@@ -1,12 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "LuminaKraft Launcher",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "identifier": "LKLauncher",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm run build",
+    "beforeBundleCommand": "node scripts/prepare-webview2.mjs",
     "frontendDist": "../dist"
   },
   "app": {
@@ -57,11 +58,13 @@
     },
     "windows": {
       "webviewInstallMode": {
-        "type": "downloadBootstrapper"
+        "type": "skip"
       },
-      "allowDowngrades": true,
+      "allowDowngrades": false,
       "nsis": {
         "installMode": "currentUser",
+        "installerHooks": "windows/webview2.nsh",
+        "languages": ["English", "Spanish"],
         "displayLanguageSelector": false,
         "compression": "lzma"
       }

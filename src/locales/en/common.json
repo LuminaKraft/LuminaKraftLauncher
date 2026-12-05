@@ -959,9 +959,9 @@
     "reinstall": {
       "title": "Reinstall Modpack",
       "button": "Reinstall modpack...",
-      "hint": "Resets the instance to its original state, removing any mods you have added",
+      "hint": "Reinstall the files managed by the modpack.",
       "confirmTitle": "Are you sure you want to reinstall this instance?",
-      "confirmDescription": "Reinstalling will reset all installed or modified content to what is provided by the modpack, removing any mods or content you have added on top of the original installation. This may fix unexpected behavior if changes have been made to the instance, but if your worlds now depend on additional installed content, it may break existing worlds.",
+      "confirmDescription": "Your worlds, preferences and personal files are kept. If a file conflicts with the modpack policy, the launcher stops before replacing the installation.",
       "confirm": "Reinstall modpack",
       "reinstalling": "Reinstalling...",
       "pickFileTitle": "This modpack was imported from a file: choose the same file (.mrpack or .zip) to reinstall it",
@@ -1478,6 +1478,7 @@
     "uploadFailed": "Upload failed",
     "failedDeleteScreenshot": "Failed to delete screenshot",
     "failedSaveFeatures": "Failed to save features",
+    "versionConfirmationPending": "The server did not confirm the publication. Reload the version list before trying again.",
     "failedUploadVersion": "Failed to upload version",
     "versionReverted": "The upload failed. The previous version has been restored.",
     "versionRevertFailed": "The upload failed and the previous version could not be restored: the modpack now shows version {{version}} without its file. Upload it again.",
@@ -1542,6 +1543,9 @@
       "stop": "stop the game"
     },
     "reason": {
+      "instanceRecoveryRequired": "The launcher needs to recover this installation. Recovery files are in {{path}}.",
+      "curseforgeCdnDenied": "CF_CDN_UNAUTHORIZED — CurseForge denied the file download. Installation stopped. Contact launcher support.",
+      "installFileConflict": "The modpack policy is incompatible with these files: {{paths}}. The changes were blocked.",
       "rateLimit": "you reached the download limit. Sign in to LuminaKraft to raise it.",
       "diskSpace": "there is not enough free disk space.",
       "permission": "the launcher can't write to its folder. Check your antivirus.",

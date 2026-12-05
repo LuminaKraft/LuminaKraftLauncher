@@ -11,10 +11,10 @@ pub fn read_manifest(temp_dir: &Path) -> Result<CurseForgeManifest> {
     if !manifest_path.exists() {
         return Err(anyhow!("INVALID_MODPACK: manifest.json not found in the modpack"));
     }
-    
+
     let manifest_content = fs::read_to_string(&manifest_path)
         .context("Could not read manifest.json")?;
-    
+
     let manifest: CurseForgeManifest = serde_json::from_str(&manifest_content)
         .context("INVALID_MODPACK: could not parse manifest.json")?;
 
@@ -34,12 +34,12 @@ pub fn get_modloader_info(manifest: &CurseForgeManifest) -> Result<(String, Stri
             return parse_loader_id(&loader.id);
         }
     }
-    
+
     // Si no se encuentra un modloader primario, usar el primer modloader disponible
     if let Some(loader) = manifest.minecraft.mod_loaders.first() {
         return parse_loader_id(&loader.id);
     }
-    
+
     Err(anyhow!("INVALID_MODPACK: no modloader information in the manifest"))
 }
 
@@ -59,23 +59,25 @@ fn parse_loader_id(loader_id: &str) -> Result<(String, String)> {
 pub fn process_overrides<F>(
     manifest: &CurseForgeManifest, 
     temp_dir: &Path, 
-    instance_dir: &Path,
+    stage: &mut crate::utils::install_stage::InstallStage,
     emit_progress: F
-) -> Result<()> 
+) -> Result<std::collections::HashSet<String>>
 where
     F: Fn(String, f32, String) + Send + Sync + 'static,
 {
+    crate::utils::install_stage::relative(Path::new(&manifest.overrides))?;
+    let mut inventory = std::collections::HashSet::new();
     let overrides_dir = temp_dir.join(&manifest.overrides);
-    
+
     if overrides_dir.exists() && overrides_dir.is_dir() {
         emit_progress(
             "progress.processingAdditionalFiles".to_string(),
             97.0,
             "processing_overrides".to_string()
         );
-        
-        crate::modpack::move_dir_contents(&overrides_dir, instance_dir)?;
-        
+
+        inventory.extend(stage.stage_overrides(&overrides_dir)?);
+
         emit_progress(
             "progress.additionalFilesCompleted".to_string(),
             99.0,
@@ -88,8 +90,8 @@ where
             "no_overrides_found".to_string()
         );
     }
-    
-    Ok(())
+
+    Ok(inventory)
 }
 
 /// Get relative paths from the overrides folder recursively
@@ -99,33 +101,33 @@ pub fn get_override_relative_paths(manifest: &CurseForgeManifest, temp_dir: &Pat
     let mut paths = std::collections::HashSet::new();
     // The same folder process_overrides copies from (usually "overrides")
     let overrides_dir = temp_dir.join(&manifest.overrides);
-    
+
     if !overrides_dir.exists() || !overrides_dir.is_dir() {
         return paths;
     }
-    
+
     for entry in WalkDir::new(&overrides_dir).into_iter().filter_map(|e| e.ok()) {
         let path = entry.path();
         if path.is_file() {
             if let Ok(relative) = path.strip_prefix(&overrides_dir) {
                 // Normalize to forward slashes for cross-platform consistency
                 let normalized_path = relative.to_string_lossy().replace('\\', "/");
-                
+
                 // RESTRICTION: Only track mods/ and resourcepacks/ for integrity
                 // This avoids tracking config/, scripts/, etc. which are allowed to change
                 let is_managed_path = (normalized_path.starts_with("mods/") && normalized_path.to_lowercase().ends_with(".jar"))
                     || (normalized_path.starts_with("resourcepacks/") && normalized_path.to_lowercase().ends_with(".zip"));
-                
+
                 if is_managed_path {
                     paths.insert(normalized_path);
                 }
             }
         }
     }
-    
+
     if !paths.is_empty() {
         println!("📦 [CurseForge] Found {} files in overrides recursive", paths.len());
     }
-    
+
     paths
 } 

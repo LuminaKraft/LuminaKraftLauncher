@@ -82,12 +82,18 @@ pub(crate) async fn backup_worlds_before_install(app: &tauri::AppHandle, modpack
     let free = launcher::free_disk_bytes(&root);
     let stop = StopOnDrop(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
     let stop_flag = stop.0.clone();
-    let result = tokio::task::spawn_blocking(move || {
+    let mut backup = tokio::task::spawn_blocking(move || {
         world_backup::backup_saves(&instance_dir, &backups_dir, world_backup::KEEP, &world_backup::now_stamp(), free, &stop_flag)
-    })
-    .await
-    .map_err(|e| anyhow::anyhow!(e.to_string()))
-    .and_then(|r| r);
+    });
+    let outcome = tokio::select! {
+        result = &mut backup => result,
+        _ = crate::utils::install_cancel::interruptible(std::future::pending::<()>()) => {
+            drop(stop);
+            let _ = backup.await;
+            return;
+        }
+    };
+    let result = outcome.map_err(|e| anyhow::anyhow!(e.to_string())).and_then(|r| r);
     match result {
         Ok(Some(backup)) => println!("💾 Worlds backed up: {} ({} bytes)", backup.name, backup.bytes),
         Ok(None) => {}
@@ -138,6 +144,36 @@ pub(crate) async fn cancel_install(modpack_id: String) -> Result<bool, String> {
 /// This is a lightweight repair for launcher-related issues, matching Modrinth's repair behavior.
 #[tauri::command]
 pub(crate) async fn repair_minecraft(app: tauri::AppHandle, modpack_id: String, settings: UserSettings) -> Result<(), String> {
+    let event_name = format!("modpack-progress-{modpack_id}");
+    let last_detail_message = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let last_general_message = std::sync::Arc::new(std::sync::Mutex::new("progress.repairing".to_string()));
+    let emit_progress = move |message: String, percentage: f32, step: String| {
+        let (general_message, detail_message) =
+            handle_progress_message(&message, &step, &last_detail_message, &last_general_message);
+        let _ = app.emit(&event_name, serde_json::json!({
+            "generalMessage": general_message,
+            "detailMessage": detail_message,
+            "percentage": percentage,
+            "step": step
+        }));
+    };
+    repair_minecraft_with(modpack_id, settings, emit_progress, |pack, settings, dir, progress| async move {
+        minecraft::install_minecraft_with_lyceris_progress(&pack, &settings, dir, progress).await
+    }).await
+}
+
+pub(crate) async fn repair_minecraft_with<P, I, F, T>(
+    modpack_id: String,
+    settings: UserSettings,
+    progress: P,
+    installer: I,
+) -> Result<(), String>
+where
+    P: Fn(String, f32, String),
+    I: FnOnce(Modpack, UserSettings, std::path::PathBuf, P) -> F,
+    F: std::future::Future<Output = anyhow::Result<T>>,
+{
+    let _guard = launcher::InstallGuard::acquire(&modpack_id).map_err(|e| e.to_string())?;
     // Get instance metadata to know Minecraft version and modloader
     let instance_metadata = filesystem::get_instance_metadata(&modpack_id)
         .await
@@ -179,28 +215,9 @@ pub(crate) async fn repair_minecraft(app: tauri::AppHandle, modpack_id: String, 
     let instance_dir = filesystem::get_instance_dir(&modpack_id)
         .map_err(|e| format!("Failed to get instance directory: {}", e))?;
     
-    // Create progress emitter
-    let emit_progress = {
-        let app = app.clone();
-        let modpack_id = modpack_id.clone();
-        
-        let last_detail_message = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-        let last_general_message = std::sync::Arc::new(std::sync::Mutex::new("progress.repairing".to_string()));
-        
-        move |message: String, percentage: f32, step: String| {
-            let (general_message, detail_message) = handle_progress_message(&message, &step, &last_detail_message, &last_general_message);
-            
-            let _ = app.emit(&format!("modpack-progress-{}", modpack_id), serde_json::json!({
-                "generalMessage": general_message,
-                "detailMessage": detail_message,
-                "percentage": percentage,
-                "step": step
-            }));
-        }
-    };
-    
     // Only reinstall Minecraft dependencies - does NOT touch mods
-    match minecraft::install_minecraft_with_lyceris_progress(&modpack, &settings, instance_dir, emit_progress).await {
+    let _minecraft_guard = launcher::shared_minecraft_guard().await.map_err(|e| e.to_string())?;
+    match installer(modpack, settings, instance_dir, progress).await {
         Ok(_) => {
             println!("✅ Minecraft repair completed for instance: {}", modpack_id);
             Ok(())
@@ -209,7 +226,6 @@ pub(crate) async fn repair_minecraft(app: tauri::AppHandle, modpack_id: String, 
     }
 }
 
-/// Handle progress message parsing and return (general_message, detail_message)
 pub(crate) fn handle_progress_message(
     message: &str,
     step: &str,

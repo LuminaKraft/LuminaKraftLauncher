@@ -1,7 +1,7 @@
 {
   "name": "luminakraft-launcher",
   "private": true,
-  "version": "0.1.13",
+  "version": "0.1.14",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -53,7 +53,7 @@
   "devDependencies": {
     "@eslint/js": "^9.0.0",
     "@tailwindcss/postcss": "^4.2.4",
-    "@tauri-apps/cli": "^2",
+    "@tauri-apps/cli": "2.12.6",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@types/jszip": "^3.4.1",
