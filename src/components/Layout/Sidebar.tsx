@@ -78,7 +78,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeSection, onSectionChange }) => 
   }, []);
 
   // Version is automatically updated by release.js
-  const currentVersion = "0.1.13";
+  const currentVersion = "0.1.14";
 
   const menuItems = useMemo(() => [
     { id: 'home', label: t('navigation.home'), icon: Home, description: t('navigation.homeDesc') },
