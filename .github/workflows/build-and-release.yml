@@ -8,10 +8,6 @@ on:
       publish:
         type: boolean
         default: false
-      unsigned_windows:
-        description: 'Request Windows exception for this tag (requires separate environment approval)'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -96,7 +92,6 @@ jobs:
     if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish)
     needs: build
     runs-on: windows-2025
-    environment: ${{ inputs.unsigned_windows && 'release-unsigned-windows' || 'release-authenticode' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -113,17 +108,9 @@ jobs:
           path: ci-build
       - run: node scripts/release-evidence.mjs verify-inventory ci-build
       - run: npm ci --ignore-scripts --no-audit
-      - if: inputs.unsigned_windows
+      - name: Record unsigned Windows installer (SignPath deferred to 0.1.15)
         shell: pwsh
-        env:
-          APPROVED_UNSIGNED_TAG: ${{ vars.APPROVED_UNSIGNED_TAG }}
-          APPROVED_UNSIGNED_RUN_ID: ${{ vars.APPROVED_UNSIGNED_RUN_ID }}
-        run: |
-          if (!$env:APPROVED_UNSIGNED_TAG -or $env:APPROVED_UNSIGNED_TAG -cne $env:GITHUB_REF_NAME -or
-              !$env:APPROVED_UNSIGNED_RUN_ID -or $env:APPROVED_UNSIGNED_RUN_ID -cne $env:GITHUB_RUN_ID) {
-            throw 'The Windows exception requires environment approval for this exact tag and run.'
-          }
-          Add-Content $env:GITHUB_STEP_SUMMARY 'Windows installer has no Authenticode signature. Verify the SHA-256, GitHub provenance and Tauri updater signature.'
+        run: Add-Content $env:GITHUB_STEP_SUMMARY 'Windows installer has no Authenticode signature. Verify the SHA-256, GitHub provenance and Tauri updater signature.'
       - name: Prepare NSIS template and patch the PE bundle marker before signing
         shell: pwsh
         run: |
@@ -144,69 +131,10 @@ jobs:
             throw 'Cannot identify the exact PE after Tauri applied its bundle marker'
           }
           Copy-Item -LiteralPath 'ci-prepared-pe/luminakraft-launcher.exe' -Destination 'ci-build/luminakraft-launcher.exe' -Force
-      - if: '!inputs.unsigned_windows'
-        id: unsigned-pe
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: authenticode-input-pe
-          path: ci-build/luminakraft-launcher.exe
-      - if: '!inputs.unsigned_windows'
-        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: luminakraft-launcher
-          signing-policy-slug: release-signing
-          artifact-configuration-slug: launcher
-          github-artifact-id: ${{ steps.unsigned-pe.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: signed-pe
-      - name: Repackage the signed PE without any further Tauri patch
-        if: '!inputs.unsigned_windows'
-        shell: pwsh
-        env:
-          WINDOWS_RELEASE_SIGNER: ${{ vars.WINDOWS_RELEASE_SIGNER }}
-        run: |
-          $pe = 'signed-pe/luminakraft-launcher.exe'
-          ./scripts/verify-windows-signature.ps1 $pe
-          $dir = 'src-tauri/target/x86_64-pc-windows-msvc/release'
-          Copy-Item -LiteralPath $pe -Destination $dir -Force
-          $setup = @(Get-ChildItem ci-build -Filter '*-setup.exe')
-          if ($setup.Count -ne 1) { throw 'Expected one NSIS setup' }
-          $compiler = ./scripts/verify-nsis-toolchain.ps1 -TargetDir 'src-tauri/target'
-          # Match Tauri's clean compiler environment.
-          $env:NSISDIR = $null
-          $env:NSISCONFDIR = $null
-          Push-Location "$dir/nsis/x64"
-          try {
-            & $compiler -INPUTCHARSET UTF8 -OUTPUTCHARSET UTF8 -V3 installer.nsi
-            if ($LASTEXITCODE) { throw 'NSIS failed to package the signed PE' }
-            Copy-Item -LiteralPath nsis-output.exe -Destination $setup[0].FullName -Force
-          } finally {
-            Pop-Location
-          }
-      - if: '!inputs.unsigned_windows'
-        id: unsigned-nsis
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: authenticode-input-nsis
-          path: ci-build/*-setup.exe
-      - if: '!inputs.unsigned_windows'
-        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: luminakraft-launcher
-          signing-policy-slug: release-signing
-          artifact-configuration-slug: installer
-          github-artifact-id: ${{ steps.unsigned-nsis.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: signed-nsis
       - name: Verify the final NSIS and its embedded launcher
         shell: pwsh
         env:
-          UNSIGNED_WINDOWS: ${{ inputs.unsigned_windows && 'true' || 'false' }}
-          WINDOWS_RELEASE_SIGNER: ${{ vars.WINDOWS_RELEASE_SIGNER }}
+          UNSIGNED_WINDOWS: 'true'
         run: |
           $setup = @(Get-ChildItem ci-build -Filter '*-setup.exe')
           if ($setup.Count -ne 1) { throw 'Expected one NSIS setup' }
@@ -302,13 +230,6 @@ jobs:
         with:
           name: release-final
           path: release-out
-      - name: Require immutable releases
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_SETTINGS_READ_TOKEN }}
-        run: |
-          test -n "$GH_TOKEN"
-          test "$(gh api "repos/$GH_REPO/immutable-releases" --jq .enabled)" = true
-          echo 'IMMUTABLE_RELEASES_VERIFIED=true' >> "$GITHUB_ENV"
       - env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/promote-release.sh

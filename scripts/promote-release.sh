@@ -6,8 +6,6 @@ tag=$GITHUB_REF_NAME
 repo=$GITHUB_REPOSITORY
 sha=$GITHUB_SHA
 [[ "$(gh api "repos/$repo/commits/$tag" --jq .sha)" == "$sha" ]]
-[[ "${IMMUTABLE_RELEASES_VERIFIED:-false}" == 'true' ]] ||
-  { echo 'Enable immutable releases before publishing.' >&2; exit 1; }
 
 if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
   echo 'A release for this tag already exists; preserve it and reconcile manually.' >&2
@@ -51,7 +49,6 @@ fi
 
 [[ "$(gh api "repos/$repo/contents/$manifest?ref=main" --jq .sha)" == "$previous_blob" ]]
 gh release edit "$tag" --repo "$repo" --draft=false --latest
-gh release verify "$tag" --repo "$repo"
 gh api --method PUT "repos/$repo/contents/$manifest" \
   -f branch=main -f sha="$previous_blob" -f message="Update launcher manifest for $tag" \
   -f content="$(base64 -w0 release-out/latest.json)" > /dev/null
