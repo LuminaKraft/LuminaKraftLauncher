@@ -25,7 +25,7 @@ manifest='latest.json'
 if [[ "$is_prerelease" != 'true' ]]; then
   previous_state=$(gh api "repos/$repo/contents/$manifest?ref=main")
   previous_blob=$(jq -er .sha <<< "$previous_state")
-  previous_version=$(jq -er '.content | @base64d | fromjson | .version' <<< "$previous_state")
+  previous_version=$(jq -er '.content' <<< "$previous_state" | base64 -d | jq -er '.version')
   VERSION_BEFORE="$previous_version" node -e '
     const before = process.env.VERSION_BEFORE.split(".").map(Number);
     const after = require("./release-out/latest.json").version.split(".").map(Number);
