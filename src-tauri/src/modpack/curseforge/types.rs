@@ -48,6 +48,8 @@ pub struct ModFileInfo {
     pub file_name: Option<String>,
     #[serde(default)]
     pub hashes: Vec<FileHash>,
+    #[serde(rename = "fileLength", default)]
+    pub file_length: Option<u64>,
     /// File availability status from CurseForge API - Reserved for future use
     #[serde(rename = "isAvailable", default)]
     #[allow(dead_code)]

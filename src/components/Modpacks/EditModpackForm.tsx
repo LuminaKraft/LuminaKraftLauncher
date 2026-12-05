@@ -12,7 +12,7 @@ import {
   Shield, ShieldOff
 } from 'lucide-react';
 import ModpackManagementService from '../../services/modpackManagementService';
-import R2UploadService from '../../services/r2UploadService';
+import R2UploadService, { OfficialPublicationUnconfirmed } from '../../services/r2UploadService';
 import { publishVersion, type PublishedState } from '../../utils/publishVersion';
 import AuthService from '../../services/authService';
 import { supabase } from '../../services/supabaseClient';
@@ -262,7 +262,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
         name: formData.name,
         shortDescription: formData.shortDescription,
         description: formData.description,
-        version: formData.version,
+        ...(formData.category !== 'official' && { version: formData.version }),
         minecraftVersion: formData.minecraftVersion,
         modloaderVersion: formData.modloaderVersion,
         gamemode: formData.gamemode,
@@ -504,97 +504,115 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     setIsUpdating(true);
     const toastId = toast.loading(t('toast.uploadingVersion'));
     try {
-      await authService.ensureRolesFresh();
+      if (formData?.category === 'official') {
+        const version = newVersion.trim();
+        const file = pendingUploadedFiles && pendingUploadedFiles.size > 0
+          ? await prepareZipForUpload()
+          : zipFile;
+        await R2UploadService.uploadToR2(
+          file, modpackId, 'modpack', progress => setUploadProgress(progress.percent), undefined,
+          {
+            version,
+            expectedVersion: formData.version,
+            changelog,
+            recommendedRam: parsedManifestData?.recommendedRam || undefined,
+          },
+        );
+        toast.success(t('toast.versionPublished'), { id: toastId });
+        setFormData(prev => prev ? ({ ...prev, version }) : null);
+      } else {
+        await authService.ensureRolesFresh();
+        // The version is saved first (the edge function reads it) and put back if the upload fails
+        const next: PublishedState = { version: newVersion };
+        if (parsedManifestData?.recommendedRam) {
+          next.recommendedRam = parsedManifestData.recommendedRam;
+        }
+        const outcome = await publishVersion({
+          readCurrent: async () => {
+            const { data, error } = await supabase
+              .from('modpacks')
+              .select('version, recommended_ram')
+              .eq('id', modpackId)
+              .single();
+            if (error || !data) throw error ?? new Error('Failed to load modpack');
+            const row = data as { version: string; recommended_ram: number | null };
+            return { version: row.version, recommendedRam: row.recommended_ram };
+          },
+          save: (state) => service.updateModpack(modpackId, state as { version: string; recommendedRam?: number }),
+          upload: async () => {
+            const zipToUpload = pendingUploadedFiles && pendingUploadedFiles.size > 0
+              ? await prepareZipForUpload()
+              : zipFile;
+            // The edge function creates the version entry
+            return R2UploadService.uploadToR2(
+              zipToUpload,
+              modpackId,
+              'modpack',
+              (progress) => setUploadProgress(progress.percent)
+            );
+          },
+        }, next);
 
-      // The version is saved first (the edge function reads it) and put back if the upload fails
-      const next: PublishedState = { version: newVersion };
-      if (parsedManifestData?.recommendedRam) {
-        next.recommendedRam = parsedManifestData.recommendedRam;
-      }
-      const outcome = await publishVersion({
-        readCurrent: async () => {
-          const { data, error } = await supabase
-            .from('modpacks')
-            .select('version, recommended_ram')
-            .eq('id', modpackId)
-            .single();
-          if (error || !data) throw error ?? new Error('Failed to load modpack');
-          const row = data as { version: string; recommended_ram: number | null };
-          return { version: row.version, recommendedRam: row.recommended_ram };
-        },
-        save: (state) => service.updateModpack(modpackId, state as { version: string; recommendedRam?: number }),
-        upload: async () => {
-          const zipToUpload = pendingUploadedFiles && pendingUploadedFiles.size > 0
-            ? await prepareZipForUpload()
-            : zipFile;
-          // The edge function creates the version entry
-          return R2UploadService.uploadToR2(
-            zipToUpload,
-            modpackId,
-            'modpack',
-            (progress) => setUploadProgress(progress.percent)
-          );
-        },
-      }, next);
+        if (outcome.status !== 'uploaded') {
+          console.error(outcome.error);
+          const key = outcome.status === 'reverted' ? 'errors.versionReverted'
+            : outcome.status === 'revert-failed' ? 'errors.versionRevertFailed'
+              : 'errors.failedUploadVersion';
+          toast.error(t(key, { version: newVersion }), { id: toastId, duration: 8000 });
+          setUploadProgress(0);
+          return;
+        }
+        const uploadResult = outcome.upload;
 
-      if (outcome.status !== 'uploaded') {
-        console.error(outcome.error);
-        const key = outcome.status === 'reverted' ? 'errors.versionReverted'
-          : outcome.status === 'revert-failed' ? 'errors.versionRevertFailed'
-            : 'errors.failedUploadVersion';
-        toast.error(t(key, { version: newVersion }), { id: toastId, duration: 8000 });
-        setUploadProgress(0);
-        return;
-      }
-      const uploadResult = outcome.upload;
+        // Create or update the version record
+        // register-modpack-upload may have already created this version, so handle duplicates
+        const { data: existingVersion } = await supabase
+          .from('modpack_versions')
+          .select('id')
+          .eq('modpack_id', modpackId)
+          .eq('version', newVersion)
+          .maybeSingle();
 
-      // Create or update the version record
-      // register-modpack-upload may have already created this version, so handle duplicates
-      const { data: existingVersion } = await supabase
-        .from('modpack_versions')
-        .select('id')
-        .eq('modpack_id', modpackId)
-        .eq('version', newVersion)
-        .maybeSingle();
+        let recordError: unknown = null;
+        if (!existingVersion) {
+          // Try to insert new version
+          const { error: insertError } = await supabase.from('modpack_versions').insert({
+            modpack_id: modpackId,
+            version: newVersion,
+            changelog_i18n: changelog,
+            file_url: uploadResult.fileUrl
+          } as any);
 
-      let recordError: unknown = null;
-      if (!existingVersion) {
-        // Try to insert new version
-        const { error: insertError } = await supabase.from('modpack_versions').insert({
-          modpack_id: modpackId,
-          version: newVersion,
-          changelog_i18n: changelog,
-          file_url: uploadResult.fileUrl
-        } as any);
-
-        // If insert fails (e.g., duplicate), try to update instead
-        if (insertError) {
-          console.warn('Insert failed, trying to update existing version:', insertError);
-          ({ error: recordError } = await (supabase.from('modpack_versions') as any)
+          // If insert fails (e.g., duplicate), try to update instead
+          if (insertError) {
+            console.warn('Insert failed, trying to update existing version:', insertError);
+            ({ error: recordError } = await (supabase.from('modpack_versions') as any)
+              .update({
+                changelog_i18n: changelog,
+                file_url: uploadResult.fileUrl
+              })
+              .eq('modpack_id', modpackId)
+              .eq('version', newVersion));
+          }
+        } else {
+          // Update existing version with changelog and file URL
+          ({ error: recordError } = await (supabase
+            .from('modpack_versions') as any)
             .update({
               changelog_i18n: changelog,
               file_url: uploadResult.fileUrl
             })
-            .eq('modpack_id', modpackId)
-            .eq('version', newVersion));
+            .eq('id', (existingVersion as { id: string }).id));
         }
-      } else {
-        // Update existing version with changelog and file URL
-        ({ error: recordError } = await (supabase
-          .from('modpack_versions') as any)
-          .update({
-            changelog_i18n: changelog,
-            file_url: uploadResult.fileUrl
-          })
-          .eq('id', (existingVersion as { id: string }).id));
-      }
 
-      // The file is up and registered, so the version stays; only its notes may be missing
-      if (recordError) {
-        console.error('Error saving the version record:', recordError);
-        toast.error(t('errors.versionRecordFailed'), { id: toastId, duration: 8000 });
-      } else {
-        toast.success(t('toast.versionPublished'), { id: toastId });
+        // The file is up and registered, so the version stays; only its notes may be missing
+        if (recordError) {
+          console.error('Error saving the version record:', recordError);
+          toast.error(t('errors.versionRecordFailed'), { id: toastId, duration: 8000 });
+        } else {
+          toast.success(t('toast.versionPublished'), { id: toastId });
+        }
+        setFormData(prev => prev ? ({ ...prev, version: newVersion }) : null);
       }
       setNewVersion('');
       setChangelog({ en: '', es: '' });
@@ -604,17 +622,20 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
       setUploadProgress(0);
       if (fileInputRef.current) fileInputRef.current.value = '';
 
-      // Update local state
-      setFormData(prev => prev ? ({ ...prev, version: newVersion }) : null);
-
-      // Refresh versions list
-      const versionsResult = await service.getModpackVersions(modpackId);
-      if (versionsResult.success && versionsResult.data) {
-        setVersions(versionsResult.data);
+      // A catalog read after confirmation cannot invalidate the publication.
+      try {
+        const versionsResult = await service.getModpackVersions(modpackId);
+        if (versionsResult.success && versionsResult.data) setVersions(versionsResult.data);
+      } catch (error) {
+        console.error('Could not refresh published versions:', error);
       }
     } catch (error) {
       console.error(error);
-      toast.error(t('errors.failedUploadVersion'), { id: toastId });
+      const key = error instanceof OfficialPublicationUnconfirmed
+        ? 'errors.versionConfirmationPending'
+        : 'errors.failedUploadVersion';
+      toast.error(t(key), { id: toastId });
+      setUploadProgress(0);
     } finally {
       setIsUpdating(false);
     }
@@ -632,20 +653,17 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
         throw new Error(result.error || 'Failed to delete version');
       }
 
+      const currentVersion = result.currentVersion;
+      if (currentVersion !== undefined) {
+        setFormData(prev => prev ? ({ ...prev, version: currentVersion }) : null);
+      }
       toast.success(t('toast.versionDeleted'), { id: toastId });
 
-      // Refresh versions list
-      const versionsResult = await service.getModpackVersions(modpackId);
-      if (versionsResult.success && versionsResult.data) {
-        setVersions(versionsResult.data);
-
-        // If we deleted the current version, update formData to the latest
-        if (formData?.version === versionToDelete.version && versionsResult.data.length > 0) {
-          const latestVersion = versionsResult.data[0].version;
-          setFormData(prev => prev ? ({ ...prev, version: latestVersion }) : null);
-          // Also update the modpack's main version
-          await service.updateModpack(modpackId, { version: latestVersion });
-        }
+      try {
+        const versionsResult = await service.getModpackVersions(modpackId);
+        if (versionsResult.success && versionsResult.data) setVersions(versionsResult.data);
+      } catch (error) {
+        console.error('Could not refresh retired versions:', error);
       }
     } catch (error) {
       console.error('Error deleting version:', error);

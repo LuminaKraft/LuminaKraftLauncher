@@ -758,46 +758,43 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
           }
 
           setUploadProgress(65);
+          const official = formData.category === 'official';
+          const initialChangelog = { en: 'Initial release', es: 'Lanzamiento inicial' };
           const uploadResult = await R2UploadService.uploadToR2(
             zipToUpload,
             modpackId,
             'modpack',
-            (progress) => setUploadProgress(65 + (progress.percent * 0.35))
+            (progress) => setUploadProgress(65 + (progress.percent * 0.35)),
+            undefined,
+            official ? {
+              expectedVersion: formData.version,
+              version: formData.version.trim(),
+              changelog: initialChangelog,
+              recommendedRam: formData.recommendedRam || undefined,
+            } : undefined,
           );
 
-          // Force update the version with the file URL to ensure it's saved
-          // This fixes the issue where modpacks with server IP were missing the ZIP URL
-          if (uploadResult.fileUrl) {
-            await (supabase as any)
-              .from('modpack_versions')
-              .update({
+          if (!official) {
+            if (uploadResult.fileUrl) {
+              await (supabase as any).from('modpack_versions')
+                .update({ file_url: uploadResult.fileUrl, file_size: uploadResult.fileSize })
+                .eq('modpack_id', modpackId)
+                .eq('version', formData.version);
+            }
+
+            setUploadProgress(75);
+            const { data: versions } = await supabase
+              .from('modpack_versions').select('id').eq('modpack_id', modpackId).limit(1);
+            if (!versions || versions.length === 0) {
+              setUploadProgress(80);
+              await supabase.from('modpack_versions').insert({
+                modpack_id: modpackId,
+                version: formData.version,
+                changelog_i18n: initialChangelog,
+                file_path: uploadResult.fileUrl,
                 file_url: uploadResult.fileUrl,
-                file_size: uploadResult.fileSize
-              })
-              .eq('modpack_id', modpackId)
-              .eq('version', formData.version);
-          }
-
-          // uploadResult already contains fileUrl and fileSize
-          // The register-modpack-upload function has already been called by r2UploadService
-          // but we still need to create version entry for coming soon modpacks
-          setUploadProgress(75);
-
-          const { data: versions } = await supabase
-            .from('modpack_versions')
-            .select('id')
-            .eq('modpack_id', modpackId)
-            .limit(1);
-
-          if (!versions || versions.length === 0) {
-            setUploadProgress(80);
-            await supabase.from('modpack_versions').insert({
-              modpack_id: modpackId,
-              version: formData.version,
-              changelog_i18n: { en: 'Initial release', es: 'Lanzamiento inicial' },
-              file_path: uploadResult.fileUrl,
-              file_url: uploadResult.fileUrl
-            } as any);
+              } as any);
+            }
           }
 
           setUploadProgress(90);

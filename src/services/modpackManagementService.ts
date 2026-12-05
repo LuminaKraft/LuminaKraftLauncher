@@ -1,4 +1,5 @@
 import { supabase, supabaseUrl } from './supabaseClient';
+import { announceCatalogChange } from './catalogEvents';
 import type { MicrosoftAccount, CurseForgeManifest, ParsedModpackData } from '../types/launcher';
 import type { ModrinthManifest } from '../types/modrinth';
 import type JSZip from 'jszip';
@@ -482,9 +483,9 @@ export class ModpackManagementService {
         return { success: false, error: error.message };
       }
 
-      // Create initial version entry only for non-coming-soon modpacks
+      // Official versions are created only after the backend verifies the archive.
       // Coming soon modpacks don't need a version entry until they have a file
-      if (data?.id && !modpackData.isComingSoon) {
+      if (data?.id && !modpackData.isComingSoon && category !== 'official') {
         await supabase
           .from('modpack_versions')
           .insert({
@@ -1060,69 +1061,28 @@ export class ModpackManagementService {
    * Delete a modpack version
    * Will also delete the associated file from R2 if it exists
    */
-  async deleteModpackVersion(versionId: string, modpackId: string): Promise<{ success: boolean; error?: string }> {
+  async deleteModpackVersion(versionId: string, modpackId: string): Promise<{
+    success: boolean; currentVersion?: string; error?: string;
+  }> {
     try {
-
-      // 0. Verify permissions first
-      const permissionCheck = await this.verifyModpackOwnership(modpackId);
-      if (!permissionCheck.hasPermission) {
-        console.error('❌ Permission denied:', permissionCheck.error);
-        return { success: false, error: permissionCheck.error || 'Insufficient permissions' };
+      // The server locks the same catalog row as publication and retires only the reference.
+      const catalog = supabase as unknown as {
+        rpc(_name: 'retire_modpack_version', _args: { p_modpack: string; p_version: string }):
+          PromiseLike<{ data: string | null; error: { message: string } | null }>;
+      };
+      const { data, error } = await catalog.rpc('retire_modpack_version', {
+        p_modpack: modpackId,
+        p_version: versionId,
+      });
+      if (error || typeof data !== 'string') {
+        return { success: false, error: error?.message ?? 'Failed to retire modpack version' };
       }
-
-      // 1. Get the version to find the file URL
-      const { data: version, error: versionError } = await supabase
-        .from('modpack_versions')
-        .select('file_url, version')
-        .eq('id', versionId)
-        .single() as { data: { file_url: string | null; version: string } | null; error: any };
-
-      if (versionError) {
-        console.error('Error fetching version:', versionError);
-        return { success: false, error: versionError.message };
-      }
-
-      // 2. Delete the file from R2 if it exists
-      if (version?.file_url) {
-        try {
-          const { data: { session } } = await supabase.auth.getSession();
-          const functionUrl = `${supabaseUrl}/functions/v1/delete-modpack-files`;
-
-          const response = await fetch(functionUrl, {
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${session?.access_token}`,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-              modpackId,
-              filePaths: [version.file_url]
-            })
-          });
-
-          if (!response.ok) {
-            console.warn('⚠️ Failed to delete file from R2 (continuing anyway)');
-          }
-        } catch (r2Error) {
-          console.warn('⚠️ Error deleting file from R2 (continuing anyway):', r2Error);
-        }
-      }
-
-      // 3. Delete the version from the database
-      const { error: deleteError } = await supabase
-        .from('modpack_versions')
-        .delete()
-        .eq('id', versionId);
-
-      if (deleteError) {
-        console.error('Error deleting version:', deleteError);
-        return { success: false, error: deleteError.message };
-      }
-
-      return { success: true };
+      this.invalidateUserModpacks();
+      announceCatalogChange();
+      return { success: true, currentVersion: data };
     } catch (error) {
-      console.error('Error deleting version:', error);
-      return { success: false, error: 'Failed to delete version' };
+      console.error('Error retiring modpack version:', error);
+      return { success: false, error: 'Failed to retire modpack version' };
     }
   }
 

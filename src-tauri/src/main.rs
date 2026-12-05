@@ -13,6 +13,10 @@ mod image_cache;
 mod minecraft;
 mod modpack;
 mod utils;
+#[cfg(test)]
+mod test_harness;
+#[cfg(all(test, windows))]
+mod harness_e2e;
 mod oauth;
 mod secure_store;
 mod virustotal;
@@ -226,6 +230,14 @@ pub struct InstanceMetadata {
     /// switched back on. Missing (older instance.json) = nothing is known, nothing is deleted.
     #[serde(rename = "tierParked", default, skip_serializing_if = "Option::is_none")]
     pub tier_parked: Option<Vec<String>>,
+    /// Signed original hashes of files parked by the tier for this instance.
+    #[serde(
+        rename = "tierParkedProof",
+        default,
+        deserialize_with = "modpack::tiers::deserialize_parked_proof",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tier_parked_proof: Option<modpack::tiers::TierParkedProof>,
 }
 
 #[allow(unused_must_use)]
@@ -366,6 +378,10 @@ fn main() {
                     .join("instances")
             ) {
                 eprintln!("Failed to create instances directory: {}", e);
+            }
+
+            if let Err(error) = utils::install_journal::recover_on_start() {
+                eprintln!("Installer startup recovery: {error:#}");
             }
 
             // Migrate old caches/modpacks to new meta/modpacks location
@@ -577,12 +593,24 @@ mod tests {
     fn an_old_instance_json_without_tier_parked_round_trips_without_writing_it() {
         let old: super::InstanceMetadata = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
         assert_eq!(old.tier_parked, None);
+        assert!(old.tier_parked_proof.is_none());
         let saved = serde_json::to_string(&old).unwrap();
         assert!(!saved.contains("tierParked"));
         let mut with_marker = old;
         with_marker.tier_parked = Some(vec!["mods/a.jar".into()]);
         let back: super::InstanceMetadata = serde_json::from_str(&serde_json::to_string(&with_marker).unwrap()).unwrap();
         assert_eq!(back.tier_parked, Some(vec!["mods/a.jar".to_string()]));
+    }
+
+    #[test]
+    fn malformed_tier_parked_proof_does_not_make_legacy_metadata_unreadable() {
+        let mut bytes: serde_json::Value = serde_json::from_str(OLD_INSTANCE_JSON).unwrap();
+        bytes["tierParked"] = serde_json::json!(["mods/a.jar"]);
+        bytes["tierParkedProof"] = serde_json::json!({"hashes": false, "signature": "bad"});
+        let metadata: super::InstanceMetadata = serde_json::from_value(bytes).unwrap();
+        assert_eq!(metadata.tier_parked.as_deref(), Some(&["mods/a.jar".to_owned()][..]));
+        assert!(metadata.tier_parked_proof.is_none());
+        assert!(serde_json::to_value(metadata).unwrap().get("tierParkedProof").is_none());
     }
 
     #[test]

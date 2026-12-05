@@ -1,364 +1,300 @@
-name: 'Build and Release'
+name: Build and Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
   workflow_dispatch:
     inputs:
-      create_release:
-        description: 'Create a new release'
-        required: true
-        default: 'false'
-        type: choice
-        options:
-          - 'true'
-          - 'false'
+      publish:
+        type: boolean
+        default: false
+      unsigned_windows:
+        description: 'Request Windows exception for this tag (requires separate environment approval)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  CI: true
+  CARGO_HOME: ${{ github.workspace }}/.release-cargo
+  GH_REPO: ${{ github.repository }}
+  NO_UPDATER_CONFIG: src-tauri/ci-no-updater.json
 
 jobs:
-  create-release:
-    permissions:
-      contents: write
-    runs-on: ubuntu-22.04
-    outputs:
-      release_id: ${{ steps.create-release.outputs.result }}
+  security:
+    uses: ./.github/workflows/release-security.yml
 
-    steps:
-      - uses: actions/checkout@v4
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      - name: Get version and prerelease status
-        run: |
-          echo "PACKAGE_VERSION=$(node -pe "require('./package.json').version")" >> $GITHUB_ENV
-          echo "IS_PRERELEASE=$(node -pe "require('./package.json').isPrerelease || false")" >> $GITHUB_ENV
-      - name: Generate release description
-        run: |
-          # Use the generation script
-          DESCRIPTION=$(node scripts/generate-release-description.cjs ${{ env.PACKAGE_VERSION }} ${{ env.IS_PRERELEASE == 'true' && '--prerelease' || '' }})
-          echo "RELEASE_DESCRIPTION<<EOF" >> $GITHUB_ENV
-          echo "$DESCRIPTION" >> $GITHUB_ENV
-          echo "EOF" >> $GITHUB_ENV
-      - name: Delete existing tag if pushed signed
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const version = process.env.PACKAGE_VERSION;
-            const tag = `v${version}`;
-            try {
-              await github.rest.git.deleteRef({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                ref: `tags/${tag}`
-              });
-              console.log(`Deleted pre-existing tag ${tag}`);
-            } catch (e) {
-              console.log(`Tag ${tag} not present or could not be deleted – continuing`);
-            }
-      - name: Create release
-        id: create-release
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const version = process.env.PACKAGE_VERSION;
-            const isPrerelease = process.env.IS_PRERELEASE === 'true';
-            
-            const { data } = await github.rest.repos.createRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              tag_name: `v${version}`,
-              // The tag was deleted above: recreate it on the commit being built, not on
-              // whatever the default branch points to now
-              target_commitish: context.sha,
-              name: `LuminaKraft Launcher v${version}`,
-              body: process.env.RELEASE_DESCRIPTION,
-              draft: true,
-              prerelease: isPrerelease
-            })
-            return data.id
-
-  build-binaries:
-    needs: create-release
-    permissions:
-      contents: write
+  build:
+    needs: security
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: 'macos-latest' # for ARM based macs (M1 and above).
-            args: '--target aarch64-apple-darwin'
-          - platform: 'macos-latest' # for Intel based macs.
-            args: '--target x86_64-apple-darwin'
-          - platform: 'ubuntu-22.04'
-            args: ''
-          - platform: 'windows-latest'
-            args: ''
-
-    runs-on: ${{ matrix.platform }}
+          - { os: ubuntu-22.04, id: linux, target: x86_64-unknown-linux-gnu, bundles: appimage }
+          - { os: macos-15, id: mac-arm, target: aarch64-apple-darwin, bundles: 'app,dmg' }
+          - { os: macos-15, id: mac-x64, target: x86_64-apple-darwin, bundles: 'app,dmg' }
+          - { os: windows-2025, id: windows, target: x86_64-pc-windows-msvc, bundles: nsis }
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          node-version: '20'
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-
-      - name: Install dependencies (ubuntu only)
-        if: matrix.platform == 'ubuntu-22.04'
+          node-version: '22.22.0'
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: '1.100.1'
+          targets: ${{ matrix.target }}
+      - if: matrix.id == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libjavascriptcoregtk-4.1-dev libsoup-3.0-dev
-
-      - name: Check version files are in sync
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev libssl-dev libsoup-3.0-dev
+      - run: npm ci --no-audit
+      - run: node scripts/release-evidence.mjs build-config
+      - run: rustc -Vv && node --version && npm exec -- tauri --version
+      - if: matrix.id == 'windows'
+        shell: pwsh
+        run: |
+          npm exec -- tauri build --target ${{ matrix.target }} --no-bundle -- --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item ci-build -ItemType Directory | Out-Null
+          Copy-Item src-tauri/target/${{ matrix.target }}/release/luminakraft-launcher.exe ci-build/
+      - if: matrix.id != 'windows'
         shell: bash
         run: |
-          PKG=$(node -pe "require('./package.json').version")
-          CONF=$(node -pe "require('./src-tauri/tauri.conf.json').version")
-          CARGO=$(grep -m1 '^version' src-tauri/Cargo.toml | sed -E 's/version *= *"([^"]+)"/\1/')
-          SIDEBAR=$(grep -oE "currentVersion *= *['\"][^'\"]+" src/components/Layout/Sidebar.tsx | grep -oE "[0-9][^'\"]*$")
-          echo "package.json=$PKG tauri.conf.json=$CONF Cargo.toml=$CARGO Sidebar.tsx=$SIDEBAR"
-          if [ "$PKG" != "$CONF" ] || [ "$PKG" != "$CARGO" ] || [ "$PKG" != "$SIDEBAR" ]; then
-            echo "❌ Version files are out of sync: use release.js to bump versions"
-            exit 1
-          fi
-          if [[ "${{ github.ref }}" == refs/tags/* ]] && [ "${{ github.ref_name }}" != "v$PKG" ]; then
-            echo "❌ Tag ${{ github.ref_name }} does not match package.json version $PKG"
-            exit 1
-          fi
-
-      - name: Install frontend dependencies
-        run: npm ci --no-audit
-
-      - uses: tauri-apps/tauri-action@v0.5.20
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-          VITE_R2_PUBLIC_URL: ${{ secrets.VITE_R2_PUBLIC_URL }}
+          npm exec -- tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config "$NO_UPDATER_CONFIG" -- --locked
+          node scripts/release-evidence.mjs collect ${{ matrix.id }} ${{ matrix.target }}
+      - run: node scripts/release-evidence.mjs inventory ci-build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          releaseId: ${{ needs.create-release.outputs.release_id }}
-          # Everything after `--` goes to cargo: build exactly what Cargo.lock says
-          args: ${{ matrix.args }} -- --locked
+          name: build-${{ matrix.id }}
+          path: ci-build/
+          if-no-files-found: error
 
-  # Windows code signing through SignPath Foundation (free for open source).
-  # Inert until the repository variable SIGNPATH_ORGANIZATION_ID exists (set it once
-  # SignPath approves the project): until then the installer stays unsigned.
-  # The installer is signed AFTER tauri-action built it, so the updater signature (.sig)
-  # and the latest.json entry are regenerated here; otherwise auto-update would reject it.
-  sign-windows:
-    if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
-    needs: [create-release, build-binaries]
-    permissions:
-      contents: read
-      actions: read
-    runs-on: ubuntu-22.04
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      REPO: ${{ github.repository }}
-      RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+  windows:
+    if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish)
+    needs: build
+    runs-on: windows-2025
+    environment: ${{ inputs.unsigned_windows && 'release-unsigned-windows' || 'release-authenticode' }}
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          node-version: '20'
-
-      - name: Download unsigned installer from the draft release
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.0'
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: build-windows
+          path: ci-build
+      - run: node scripts/release-evidence.mjs verify-inventory ci-build
+      - run: npm ci --ignore-scripts --no-audit
+      - if: inputs.unsigned_windows
+        shell: pwsh
+        env:
+          APPROVED_UNSIGNED_TAG: ${{ vars.APPROVED_UNSIGNED_TAG }}
+          APPROVED_UNSIGNED_RUN_ID: ${{ vars.APPROVED_UNSIGNED_RUN_ID }}
         run: |
-          mkdir -p unsigned
-          gh api "repos/$REPO/releases/$RELEASE_ID/assets" --paginate > assets.json
-          read -r ID NAME < <(jq -r '.[] | select(.name | endswith("-setup.exe")) | "\(.id) \(.name)"' assets.json | head -n1)
-          if [ -z "$NAME" ]; then echo "❌ No *-setup.exe in the release"; exit 1; fi
-          echo "INSTALLER_NAME=$NAME" >> "$GITHUB_ENV"
-          gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$ID" > "unsigned/$NAME"
-          ls -l unsigned
-
-      - name: Upload unsigned installer (input for SignPath)
-        id: upload-unsigned
-        uses: actions/upload-artifact@v4
+          if (!$env:APPROVED_UNSIGNED_TAG -or $env:APPROVED_UNSIGNED_TAG -cne $env:GITHUB_REF_NAME -or
+              !$env:APPROVED_UNSIGNED_RUN_ID -or $env:APPROVED_UNSIGNED_RUN_ID -cne $env:GITHUB_RUN_ID) {
+            throw 'The Windows exception requires environment approval for this exact tag and run.'
+          }
+          Add-Content $env:GITHUB_STEP_SUMMARY 'Windows installer has no Authenticode signature. Verify the SHA-256, GitHub provenance and Tauri updater signature.'
+      - name: Prepare NSIS template and patch the PE bundle marker before signing
+        shell: pwsh
+        run: |
+          $dir = 'src-tauri/target/x86_64-pc-windows-msvc/release'
+          New-Item $dir -ItemType Directory -Force | Out-Null
+          Copy-Item ci-build/luminakraft-launcher.exe $dir
+          node scripts/release-evidence.mjs build-config
+          npm exec -- tauri bundle --no-sign --target x86_64-pc-windows-msvc --bundles nsis --config $env:NO_UPDATER_CONFIG
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/verify-nsis-toolchain.ps1 -TargetDir 'src-tauri/target' -EvidencePath 'ci-build/windows-toolchain.json'
+          node scripts/release-evidence.mjs collect windows x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = @(Get-ChildItem ci-build -Filter '*-setup.exe')
+          if ($setup.Count -ne 1) { throw 'Expected one NSIS setup' }
+          # Tauri restores the standalone binary after bundling on some paths.
+          & 7z e $setup[0].FullName '-oci-prepared-pe' -r -aou 'luminakraft-launcher.exe'
+          if ($LASTEXITCODE -or @(Get-ChildItem ci-prepared-pe -File).Count -ne 1) {
+            throw 'Cannot identify the exact PE after Tauri applied its bundle marker'
+          }
+          Copy-Item -LiteralPath 'ci-prepared-pe/luminakraft-launcher.exe' -Destination 'ci-build/luminakraft-launcher.exe' -Force
+      - if: '!inputs.unsigned_windows'
+        id: unsigned-pe
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: unsigned-installer
-          path: unsigned/*.exe
-
-      - name: Sign with SignPath
-        uses: signpath/github-action-submit-signing-request@v1
+          name: authenticode-input-pe
+          path: ci-build/luminakraft-launcher.exe
+      - if: '!inputs.unsigned_windows'
+        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: luminakraft-launcher
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: launcher
+          github-artifact-id: ${{ steps.unsigned-pe.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-pe
+      - name: Repackage the signed PE without any further Tauri patch
+        if: '!inputs.unsigned_windows'
+        shell: pwsh
+        env:
+          WINDOWS_RELEASE_SIGNER: ${{ vars.WINDOWS_RELEASE_SIGNER }}
+        run: |
+          $pe = 'signed-pe/luminakraft-launcher.exe'
+          ./scripts/verify-windows-signature.ps1 $pe
+          $dir = 'src-tauri/target/x86_64-pc-windows-msvc/release'
+          Copy-Item -LiteralPath $pe -Destination $dir -Force
+          $setup = @(Get-ChildItem ci-build -Filter '*-setup.exe')
+          if ($setup.Count -ne 1) { throw 'Expected one NSIS setup' }
+          $compiler = ./scripts/verify-nsis-toolchain.ps1 -TargetDir 'src-tauri/target'
+          # Match Tauri's clean compiler environment.
+          $env:NSISDIR = $null
+          $env:NSISCONFDIR = $null
+          Push-Location "$dir/nsis/x64"
+          try {
+            & $compiler -INPUTCHARSET UTF8 -OUTPUTCHARSET UTF8 -V3 installer.nsi
+            if ($LASTEXITCODE) { throw 'NSIS failed to package the signed PE' }
+            Copy-Item -LiteralPath nsis-output.exe -Destination $setup[0].FullName -Force
+          } finally {
+            Pop-Location
+          }
+      - if: '!inputs.unsigned_windows'
+        id: unsigned-nsis
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: authenticode-input-nsis
+          path: ci-build/*-setup.exe
+      - if: '!inputs.unsigned_windows'
+        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
           project-slug: luminakraft-launcher
           signing-policy-slug: release-signing
           artifact-configuration-slug: installer
-          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          github-artifact-id: ${{ steps.unsigned-nsis.outputs.artifact-id }}
           wait-for-completion: true
-          output-artifact-directory: signed
+          output-artifact-directory: signed-nsis
+      - name: Verify the final NSIS and its embedded launcher
+        shell: pwsh
+        env:
+          UNSIGNED_WINDOWS: ${{ inputs.unsigned_windows && 'true' || 'false' }}
+          WINDOWS_RELEASE_SIGNER: ${{ vars.WINDOWS_RELEASE_SIGNER }}
+        run: |
+          $setup = @(Get-ChildItem ci-build -Filter '*-setup.exe')
+          if ($setup.Count -ne 1) { throw 'Expected one NSIS setup' }
+          $pe = 'ci-build/luminakraft-launcher.exe'
+          if ($env:UNSIGNED_WINDOWS -ne 'true') {
+            $pe = 'signed-pe/luminakraft-launcher.exe'
+            Copy-Item -LiteralPath (Join-Path 'signed-nsis' $setup[0].Name) -Destination $setup[0].FullName -Force
+            ./scripts/verify-windows-signature.ps1 $setup[0].FullName
+          }
+          & 7z e $setup[0].FullName '-oci-verify' -r -aou 'luminakraft-launcher.exe' 'WebView2Bootstrapper.exe'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (@(Get-ChildItem ci-verify -File).Count -ne 2) { throw 'Unexpected embedded PE inventory' }
+          if ((Get-FileHash ci-verify/luminakraft-launcher.exe).Hash -cne (Get-FileHash $pe).Hash) { throw 'NSIS changed the staged PE' }
+          if ((Get-FileHash ci-verify/WebView2Bootstrapper.exe).Hash -cne
+              (Get-FileHash src-tauri/windows/WebView2Bootstrapper.exe).Hash) { throw 'NSIS changed the verified Microsoft bootstrapper' }
+          if ($env:UNSIGNED_WINDOWS -ne 'true') { ./scripts/verify-windows-signature.ps1 ci-verify/luminakraft-launcher.exe }
+          if ($env:UNSIGNED_WINDOWS -eq 'true' -and (Get-AuthenticodeSignature $setup[0].FullName).Status -ne 'NotSigned') { throw 'Unexpected Authenticode status' }
+          New-Item windows-out -ItemType Directory | Out-Null
+          Copy-Item -LiteralPath $setup[0].FullName windows-out/
+          Copy-Item -LiteralPath ci-build/windows-toolchain.json windows-out/
+          Set-Content windows-out/windows-signing.txt $(if ($env:UNSIGNED_WINDOWS -eq 'true') { 'unsigned-exception' } else { 'authenticode' })
+          node scripts/release-evidence.mjs inventory windows-out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-final
+          path: windows-out/
+          if-no-files-found: error
 
-      - name: Re-sign for the Tauri updater and replace the release assets
+  evidence:
+    needs: [build, windows]
+    runs-on: ubuntu-22.04
+    environment: release-updater-signing
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.0'
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: '*'
+          path: ci-artifacts
+      - run: npm ci --ignore-scripts --no-audit
+      - run: node scripts/release-evidence.mjs assemble
+      - name: Sign immutable updater assets
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          set -euo pipefail
-          SIGNED=$(find signed -name '*.exe' | head -n1)
-          [ -n "$SIGNED" ] || { echo "❌ SignPath returned no .exe"; exit 1; }
-          cp "$SIGNED" "$INSTALLER_NAME"
-
-          npm ci --no-audit
-          npx tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "$INSTALLER_NAME"
-          [ -s "$INSTALLER_NAME.sig" ] || { echo "❌ updater signature not generated"; exit 1; }
-
-          # latest.json: point the Windows entries at the new signature
-          LID=$(jq -r '.[] | select(.name == "latest.json") | .id' assets.json | head -n1)
-          gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$LID" > latest.json
-          INSTALLER_NAME="$INSTALLER_NAME" node -e "
-            const fs = require('fs');
-            const m = JSON.parse(fs.readFileSync('latest.json', 'utf8'));
-            const sig = fs.readFileSync(process.env.INSTALLER_NAME + '.sig', 'utf8').trim();
-            let n = 0;
-            for (const [k, v] of Object.entries(m.platforms || {})) {
-              if (k.startsWith('windows') && v.url && v.url.endsWith(process.env.INSTALLER_NAME)) { v.signature = sig; n++; }
-            }
-            if (!n) { console.error('no windows entry in latest.json matches the installer'); process.exit(1); }
-            fs.writeFileSync('latest.json', JSON.stringify(m, null, 2));
-          "
-
-          replace_asset() {
-            local file="$1" name old
-            name=$(basename "$file")
-            old=$(jq -r --arg n "$name" '.[] | select(.name == $n) | .id' assets.json | head -n1)
-            if [ -n "$old" ]; then gh api -X DELETE "repos/$REPO/releases/assets/$old"; fi
-            curl -sf -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
-              --data-binary @"$file" "https://uploads.github.com/repos/$REPO/releases/$RELEASE_ID/assets?name=$name" > /dev/null
-            echo "✅ replaced $name"
-          }
-          replace_asset "$INSTALLER_NAME"
-          replace_asset "$INSTALLER_NAME.sig"
-          replace_asset latest.json
-
-  publish-release:
-    permissions:
-      contents: write
-    runs-on: ubuntu-22.04
-    needs: [create-release, build-binaries, sign-windows]
-    # sign-windows is skipped until SignPath is configured: that must not block releases
-    if: ${{ !cancelled() && needs.build-binaries.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.sign-windows.result) }}
-
-    steps:
-      - uses: actions/checkout@v4
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      - name: Get prerelease status
-        run: echo "IS_PRERELEASE=$(node -pe "require('./package.json').isPrerelease || false")" >> $GITHUB_ENV
-      - name: Publish release
-        id: publish-release
-        uses: actions/github-script@v7
-        env:
-          release_id: ${{ needs.create-release.outputs.release_id }}
-          is_prerelease: ${{ env.IS_PRERELEASE }}
-        with:
-          script: |
-            const isPrerelease = process.env.is_prerelease === 'true';
-            await github.rest.repos.updateRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              release_id: process.env.release_id,
-              draft: false,
-              prerelease: isPrerelease
-            })
-
-  update-manifest:
-    permissions:
-      contents: write
-    runs-on: ubuntu-22.04
-    needs: publish-release
-    # Without an explicit condition, a skipped sign-windows further up the chain skips this
-    # job too, and latest.json on main stops following the releases
-    if: ${{ !cancelled() && needs.publish-release.result == 'success' }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Get version and release info
-        run: |
-          echo "PACKAGE_VERSION=$(node -pe "require('./package.json').version")" >> $GITHUB_ENV
-          echo "IS_PRERELEASE=$(node -pe "require('./package.json').isPrerelease || false")" >> $GITHUB_ENV
-
-      - name: Update manifest files
-        env:
-          VERSION: ${{ env.PACKAGE_VERSION }}
-        run: |
-          VERSION="${{ env.PACKAGE_VERSION }}"
-          echo "📝 Handling $([ "${{ env.IS_PRERELEASE }}" = "true" ] && echo prerelease || echo stable) release: $VERSION"
-
-          # Same path for stable and prerelease: take the manifest tauri-action built for
-          # THIS release (it already has the right version, file names and signatures;
-          # /latest/ can still point at the previous one) and retry while GitHub finishes
-          # processing the assets
-          TAG="v$VERSION"
-          for attempt in 1 2 3 4 5 6; do
-            if wget -q -O latest.json "https://github.com/${{ github.repository }}/releases/download/$TAG/latest.json" && [ -s latest.json ]; then
-              break
-            fi
-            echo "⏳ latest.json not available yet (attempt $attempt), waiting..."
-            sleep 15
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          version=$(node -p "require('./package.json').version")
+          for file in release-out/*.AppImage release-out/*.app.tar.gz release-out/*-setup.exe; do
+            npm exec -- tauri signer sign --app-version "$version" "$file"
           done
+      - run: node scripts/release-evidence.mjs finalize
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: release-out/*
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: release-out/SHA256SUMS.txt
+          sbom-path: release-out/release.spdx.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-final
+          path: release-out/
+          if-no-files-found: error
 
-          # Never publish a broken manifest: it would break auto-update for every user.
-          # Every platform we build must be there with a URL and a signature.
-          if ! node -e "
-            const m = require('./latest.json');
-            const need = ['windows-x86_64', 'linux-x86_64', 'darwin-x86_64', 'darwin-aarch64'];
-            const bad = need.filter(p => !m.platforms || !m.platforms[p] || !m.platforms[p].url || !m.platforms[p].signature);
-            if (m.version !== process.env.VERSION || bad.length) {
-              console.error('version', m.version, 'expected', process.env.VERSION, 'missing or unsigned:', bad.join(', '));
-              process.exit(1);
-            }
-          "; then
-            echo "❌ latest.json incomplete; refusing to publish it"
-            exit 1
-          fi
-
-          # Pin download URLs to this version: /releases/latest/download/ URLs change under
-          # the signature as soon as another release is published, and never point at a
-          # prerelease
-          sed -i "s#/releases/latest/download/#/releases/download/$TAG/#g" latest.json
-
-          echo "📄 Current manifest content:"
-          cat latest.json
-
-      - name: Commit and push manifest
+  publish:
+    needs: evidence
+    runs-on: ubuntu-22.04
+    environment: release-publication
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-final
+          path: release-out
+      - name: Require immutable releases
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_SETTINGS_READ_TOKEN }}
         run: |
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
-          # Sync with remote before making changes
-          git fetch origin main
-          git checkout main
-          git pull origin main
-          git add latest.json || true
-          if git diff --cached --quiet; then
-            echo "No changes to commit."
-          else
-            TYPE="${{ env.IS_PRERELEASE == 'true' && 'prerelease' || 'stable' }}"
-            git commit -m "chore(ci): update manifest for $TYPE v${{ env.PACKAGE_VERSION }}"
-            git push origin main
-          fi
-
- 
+          test -n "$GH_TOKEN"
+          test "$(gh api "repos/$GH_REPO/immutable-releases" --jq .enabled)" = true
+          echo 'IMMUTABLE_RELEASES_VERIFIED=true' >> "$GITHUB_ENV"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/promote-release.sh

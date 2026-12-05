@@ -1,0 +1,17 @@
+{
+  "tauri_cli": "2.12.6",
+  "nsis_version": "3.13",
+  "nsis_source": "https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip",
+  "nsis_archive_sha256": "ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8",
+  "tauri_plugin_version": "0.5.3",
+  "tauri_plugin_source": "https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.5.3/nsis_tauri_utils.dll",
+  "files": {
+    "makensis.exe": "4ec390d0f96f9728507fbc2f4e91311dd90bfc6c8ddfe2159357b3651ae151c0",
+    "NSIS.exe": "78e17de55fa013be7620487e85b6676c204c6c51d7ebabb74ee8a9cfce6252a0",
+    "Stubs/lzma_solid-x86-unicode": "8c9b997c456a4e0fef32baf78bb3557e48403efec129d56a311b079a081bc699",
+    "Plugins/x86-unicode/System.dll": "afe032f942e2ed0bf7494ec08ba813f5739fb522c640bde81d30ecaf9f894432",
+    "Plugins/x86-unicode/StartMenu.dll": "39870682e7d1c026cd2b33ca25591db28250dde17de7eb1feec404222d534ffc",
+    "Plugins/x86-unicode/nsDialogs.dll": "9c76f4d53ceee2a471c936e0899688405e1009ce962d140e9acb49ed68d114cb",
+    "Plugins/x86-unicode/additional/nsis_tauri_utils.dll": "5ba143b5db4a87d32d6e7802e033330aae56cbceabe0d1e3ba41948385ad4709"
+  }
+}

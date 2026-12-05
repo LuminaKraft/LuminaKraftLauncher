@@ -142,7 +142,7 @@ pub fn backup_saves(
 
 fn write_zip(saves: &Path, out: &Path, comment: &str, stop: &AtomicBool) -> Result<()> {
     let mut zip = zip::ZipWriter::new(File::create(out)?);
-    zip.set_comment(comment);
+    zip.set_comment(comment)?;
     let base = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     for entry in walkdir::WalkDir::new(saves).min_depth(1) {
         if stop.load(Ordering::Relaxed) {

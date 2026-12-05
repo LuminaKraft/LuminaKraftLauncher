@@ -1,3 +1,4 @@
+import { translateInstallPolicyError } from '../../utils/backendMessages';
 import { useState, useEffect, useRef } from 'react';
 import { RemoteImage } from '../Common/RemoteImage';
 import { useTranslation } from 'react-i18next';
@@ -616,7 +617,7 @@ export function MyModpacksPage({ initialModpackId, onNavigate: _onNavigate }: My
       }
       console.error('[Import] Error installing modpack from ZIP:', error);
       if (!showKnownImportError(error)) {
-        toast.error(t('errors.failedInstallModpack'));
+        toast.error(translateInstallPolicyError(error, t) ?? t('errors.failedInstallModpack'));
       }
     } finally {
       // Clean up temp ZIP file if it was created

@@ -5,12 +5,18 @@ description = "LuminaKraft Studios Official Modpack Launcher"
 authors = ["LuminaKraft Studios"]
 edition = "2021"
 
+[workspace]
+members = ["vendor/lyceris"]
+default-members = ["."]
+resolver = "2"
+
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+tempfile = "=3.27.0"
 tauri = { version = "2", features = [
   "tray-icon",
   # Enable both display backends on Linux via WRY/TAO defaults
@@ -33,8 +39,8 @@ futures = "0.3.31"
 anyhow = "1.0"
 dirs = "6.0"
 chrono = { version = "0.4", features = ["serde"] }
-lyceris = "1.1.3"
-zip = "2.1"
+lyceris = { version = "1.1.3", path = "vendor/lyceris" }
+zip = { version = "=9.9.0", default-features = false, features = ["bzip2", "deflate", "deflate64", "lzma", "xz", "zstd"] }
 base64 = "0.22"
 tiny_http = "0.12"
 portpicker = "0.1"
@@ -72,6 +78,7 @@ tauri-plugin-updater = "2"
 # Microsoft tokens in the OS credential store (see src/secure_store.rs)
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
@@ -80,3 +87,5 @@ keyring = { version = "3", features = ["apple-native"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["async-secret-service", "async-io", "crypto-rust"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"

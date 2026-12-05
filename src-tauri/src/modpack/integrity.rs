@@ -74,6 +74,23 @@ impl IntegrityResult {
 }
 
 /// Calculate SHA256 hash of a file using streaming to avoid memory overhead
+pub fn hash_reader(file: impl std::io::Read) -> Result<String> {
+    use std::io::{Read, BufReader};
+    let mut reader = BufReader::with_capacity(64 * 1024, file);
+
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+
+    loop {
+        let n = reader.read(&mut buffer)?;
+        if n == 0 { break; }
+        hasher.update(&buffer[..n]);
+    }
+
+    let result = hasher.finalize();
+    Ok(hex::encode(result))
+}
+
 pub fn hash_file(path: &PathBuf) -> Result<String> {
     use std::io::{Read, BufReader};
     
@@ -150,7 +167,7 @@ pub fn sanitize_protected_paths(paths: &Option<Vec<String>>) -> Vec<String> {
 /// list also holds other files the pack owns (shader packs, nested jars) so the next
 /// update can clean them up; checking those at launch reported them as missing and
 /// blocked official packs that ship shaders.
-fn is_checked_at_launch(path: &str, protected: &[String]) -> bool {
+pub(crate) fn is_checked_at_launch(path: &str, protected: &[String]) -> bool {
     let top_level = |dir: &str, ext: &str| {
         path.strip_prefix(dir)
             .is_some_and(|rest| !rest.contains('/') && rest.to_lowercase().ends_with(ext))
@@ -158,6 +175,21 @@ fn is_checked_at_launch(path: &str, protected: &[String]) -> bool {
     top_level("mods/", ".jar")
         || top_level("resourcepacks/", ".zip")
         || protected.iter().any(|p| path == p || path.starts_with(&format!("{}/", p)))
+}
+
+pub(crate) fn requires_managed_file(
+    path: &str,
+    allow_custom_mods: bool,
+    allow_custom_resourcepacks: bool,
+    protected: &[String],
+) -> bool {
+    if path.starts_with("mods/") {
+        !allow_custom_mods
+    } else if path.starts_with("resourcepacks/") {
+        !allow_custom_resourcepacks
+    } else {
+        protected.iter().any(|parent| path == parent || path.strip_prefix(parent).is_some_and(|rest| rest.starts_with('/')))
+    }
 }
 
 /// Calculate hashes for all managed directories in an instance (Parallelized)
@@ -245,10 +277,14 @@ pub fn sign_hashes(hashes: &HashMap<String, String>) -> Result<String> {
         data.push('\n');
     }
     
-    // Sign with HMAC-SHA256
+    sign_integrity_payload(data.as_bytes())
+}
+
+/// Sign another integrity record without changing the existing file inventory format.
+pub(crate) fn sign_integrity_payload(data: &[u8]) -> Result<String> {
     let mut mac = HmacSha256::new_from_slice(HMAC_SECRET)
         .map_err(|e| anyhow!("Failed to create HMAC: {}", e))?;
-    mac.update(data.as_bytes());
+    mac.update(data);
     let result = mac.finalize();
     
     Ok(hex::encode(result.into_bytes()))
@@ -263,6 +299,7 @@ pub fn verify_signature(hashes: &HashMap<String, String>, signature: &str) -> bo
 }
 
 /// Create integrity data for an instance by scanning only managed files (Parallelized)
+#[cfg(test)]
 pub fn create_integrity_data_from_list(
     instance_dir: &Path, 
     managed_files: &HashSet<String>,
@@ -297,20 +334,37 @@ pub fn create_integrity_data_from_list(
     })
 }
 
-/// Bring the tracked hashes in line with a tier switch: files the tier switched off stop
-/// being tracked, files it switched back on are tracked again, and the data is re-signed.
-/// Without this, launching would report the renamed mods as missing.
-pub fn sync_tier_hashes(data: &mut IntegrityData, instance_dir: &Path, off: &[String], on: &[String]) -> Result<()> {
-    for rel in off {
-        data.file_hashes.remove(rel);
-    }
-    for rel in on {
-        let full = instance_dir.join(rel);
-        if full.is_file() {
-            data.file_hashes.insert(rel.clone(), hash_file(&full)?);
+/// Compute the inventory against the exact files the stage will leave published.
+pub(crate) fn staged_integrity(
+    stage: &crate::utils::install_stage::InstallStage,
+    managed: &HashSet<String>,
+    zip_sha256: Option<String>,
+) -> Result<IntegrityData> {
+    let mut file_hashes = HashMap::new();
+    for path in managed {
+        if path.to_ascii_lowercase().ends_with(".disabled") {
+            continue;
         }
+        let file = stage.installed_file(Path::new(path))?
+            .ok_or_else(|| anyhow!("INSTANCE_REQUIRED_FILE_MISSING: {path}"))?;
+        file_hashes.insert(path.clone(), hash_reader(file)?);
     }
-    data.signature = sign_hashes(&data.file_hashes)?;
+    let signature = sign_hashes(&file_hashes)?;
+    Ok(IntegrityData { file_hashes, signature, zip_sha256, version: 2 })
+}
+
+/// Update the signed inventory from verified moves; the disk never supplies new reference hashes.
+pub fn sync_tier_hashes(data: &mut IntegrityData, off: &[String], on: &[(String, String)]) -> Result<()> {
+    for relative in off {
+        data.file_hashes.remove(relative);
+    }
+    for (relative, hash) in on {
+        data.file_hashes.remove(&format!("{relative}.disabled"));
+        data.file_hashes.insert(relative.clone(), hash.clone());
+    }
+    if !off.is_empty() || !on.is_empty() {
+        data.signature = sign_hashes(&data.file_hashes)?;
+    }
     Ok(())
 }
 
@@ -397,25 +451,10 @@ pub fn verify_integrity(
     // Check for unauthorized files (only if custom files are not allowed)
     let protected = sanitize_protected_paths(custom_protected_paths);
     for path in current_hashes.keys() {
-        if !integrity_data.file_hashes.contains_key(path) {
-            // Determine if this is a mod, resourcepack, or custom protected path
-            let is_mod = path.starts_with("mods/");
-            let is_resourcepack = path.starts_with("resourcepacks/");
-            let is_custom_protected = protected.iter().any(|p| path == p || path.starts_with(&format!("{}/", p)));
-
-            let should_report = if is_mod {
-                !allow_custom_mods
-            } else if is_resourcepack {
-                !allow_custom_resourcepacks
-            } else if is_custom_protected {
-                true // custom protected paths always enforced
-            } else {
-                false // configs and other dirs change naturally
-            };
-            
-            if should_report {
-                issues.push(IntegrityIssue::UnauthorizedFile { path: path.clone() });
-            }
+        if !integrity_data.file_hashes.contains_key(path)
+            && requires_managed_file(path, allow_custom_mods, allow_custom_resourcepacks, &protected)
+        {
+            issues.push(IntegrityIssue::UnauthorizedFile { path: path.clone() });
         }
     }
     
@@ -717,15 +756,17 @@ mod launch_verification_tests {
         let t = Instance::new("tier_sync", &[("mods/a.jar", "a"), ("mods/b.jar", "b")]);
         let mut data = t.data(&["mods/a.jar", "mods/b.jar"]);
 
+        let reference = data.file_hashes["mods/b.jar"].clone();
+
         // Tier switches b.jar off: renamed on disk, so tracking must drop it
         std::fs::rename(t.0.join("mods/b.jar"), t.0.join("mods/b.jar.disabled")).unwrap();
         assert!(missing(&t.verify(&data, false, false, &[]), "mods/b.jar"), "stale data reports it missing");
-        sync_tier_hashes(&mut data, &t.0, &["mods/b.jar".to_string()], &[]).unwrap();
+        sync_tier_hashes(&mut data, &["mods/b.jar".to_string()], &[]).unwrap();
         assert!(t.verify(&data, false, false, &[]).is_valid);
 
         // ...and back on
         std::fs::rename(t.0.join("mods/b.jar.disabled"), t.0.join("mods/b.jar")).unwrap();
-        sync_tier_hashes(&mut data, &t.0, &[], &["mods/b.jar".to_string()]).unwrap();
+        sync_tier_hashes(&mut data, &[], &[("mods/b.jar".to_string(), reference)]).unwrap();
         assert!(t.verify(&data, false, false, &[]).is_valid);
         assert!(data.file_hashes.contains_key("mods/b.jar"));
     }

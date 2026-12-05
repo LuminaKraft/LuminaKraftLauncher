@@ -1,7 +1,7 @@
 //! Tauri command handlers, grouped by domain.
 //! Re-exported so `main.rs` (and `crate::name` paths) keep seeing every command.
 
-mod instance;
+pub(crate) mod instance;
 mod java;
 mod install;
 mod integrity;

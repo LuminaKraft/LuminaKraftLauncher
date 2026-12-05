@@ -6,6 +6,32 @@
 
 type Translate = (_key: string, _options?: Record<string, unknown>) => string;
 
+export function translateInstallPolicyError(error: unknown, t: Translate): string | null {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/\bCF_CDN_UNAUTHORIZED\b/.test(message)) return t('errors.reason.curseforgeCdnDenied');
+
+  const recovery = message.match(/\bINSTANCE_RECOVERY_REQUIRED:\s*("(?:[^"\\]|\\.)*")/);
+  if (recovery) {
+    try {
+      return t('errors.reason.instanceRecoveryRequired', { path: JSON.parse(recovery[1]) });
+    } catch {
+      return null;
+    }
+  }
+
+  const conflict = message.match(/\bINSTALL_FILE_CONFLICT: (\[[^\n]*\])/);
+  if (!conflict) return null;
+  try {
+    const paths: unknown = JSON.parse(conflict[1]);
+    if (Array.isArray(paths) && paths.every(path => typeof path === 'string')) {
+      return t('errors.reason.installFileConflict', { paths: paths.join(', ') });
+    }
+  } catch {
+    // Match the error even if an older backend returned paths in a different format.
+  }
+  return t('errors.reason.installFileConflict', { paths: conflict[1] });
+}
+
 const INTEGRITY_PATTERNS: Array<[RegExp, string]> = [
   [/^Modified file: (.+?) \(expected:/, 'integrity.issue.modified'],
   [/^Unauthorized file: (.+)$/, 'integrity.issue.unauthorized'],

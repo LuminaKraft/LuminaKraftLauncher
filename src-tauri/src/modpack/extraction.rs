@@ -19,33 +19,26 @@ pub fn extract_zip(zip_path: &PathBuf, extract_to: &PathBuf) -> Result<()> {
         return Err(anyhow!("Failed to create extraction directory {}: {}", extract_to.display(), e));
     }
     
-    // Test write permissions
-    let temp_test_file = extract_to.join("._temp_write_test");
-    if let Err(e) = std::fs::write(&temp_test_file, b"write_test") {
-        return Err(anyhow!("No write permissions in extraction directory {}: {}", extract_to.display(), e));
-    }
-    
-    if temp_test_file.exists() {
-        let _ = std::fs::remove_file(&temp_test_file);
-    }
-    
-    // Parallel extraction
     use rayon::prelude::*;
-    let mut archive = ZipArchive::new(std::fs::File::open(zip_path)?)
-        .map_err(|e| anyhow!("Failed to read ZIP archive: {}", e))?;
-    
-    // Collect file info (index and name) to avoid repeated string searches (O(1) lookup vs O(n))
-    let file_info: Vec<(usize, String)> = (0..archive.len())
-        .filter_map(|i| {
-            if let Ok(file) = archive.by_index(i) {
-                if let Some(name) = file.enclosed_name() {
-                    return Some((i, name.to_string_lossy().into_owned()));
-                }
-            }
-            None
-        })
-        .collect();
-    
+    let mut archive = ZipArchive::new(std::fs::File::open(zip_path)?)?;
+    if archive.has_duplicate_names() {
+        return Err(anyhow!("Duplicate file names in ZIP archive"));
+    }
+
+    // Reject unreadable or ambiguous entries before writing any archive content.
+    // Format-specific exclusions belong to the processors, after successful extraction.
+    let mut file_info = Vec::with_capacity(archive.len());
+    for index in 0..archive.len() {
+        let file = archive.by_index(index)
+            .map_err(|error| anyhow!("Cannot read ZIP entry {index}: {error}"))?;
+        let name = file.enclosed_name()
+            .filter(|path| crate::utils::instance_fs::relative(path))
+            .ok_or_else(|| anyhow!("Invalid path in ZIP entry {index}"))?;
+        if file.is_symlink() {
+            return Err(anyhow!("Unsupported symbolic link in ZIP entry {index}"));
+        }
+        file_info.push((index, name));
+    }
     if file_info.is_empty() {
         return Err(anyhow!("No valid files found in ZIP archive"));
     }
@@ -64,7 +57,7 @@ pub fn extract_zip(zip_path: &PathBuf, extract_to: &PathBuf) -> Result<()> {
             let archive = match archive {
                 Ok(archive) => archive,
                 Err(e) => {
-                    record(format!("{}: could not open ZIP archive: {}", name, e));
+                    record(format!("{}: could not open ZIP archive: {}", name.display(), e));
                     return;
                 }
             };
@@ -76,35 +69,43 @@ pub fn extract_zip(zip_path: &PathBuf, extract_to: &PathBuf) -> Result<()> {
                     // Defense-in-depth: ensure extracted path stays within target dir
                     // enclosed_name() already strips `..`, but verify anyway
                     if !output_path.starts_with(extract_to) {
-                        eprintln!("⚠️ Zip-slip blocked: {} escapes {}", output_path.display(), extract_to.display());
+                        record(format!("ZIP path escaped the extraction folder: {}", output_path.display()));
                         return;
                     }
 
                     if file.is_dir() {
                         if let Err(e) = std::fs::create_dir_all(&output_path) {
-                            record(format!("{}: {}", name, e));
+                            record(format!("{}: {}", name.display(), e));
                         }
                     } else {
                         if let Some(parent) = output_path.parent() {
                             if let Err(e) = std::fs::create_dir_all(parent) {
-                                record(format!("{}: {}", name, e));
+                                record(format!("{}: {}", name.display(), e));
                                 return;
                             }
                         }
 
-                        match std::fs::File::create(&output_path) {
+                        match std::fs::File::create_new(&output_path) {
                             Ok(mut output_file) => {
-                                if let Err(e) = std::io::copy(&mut file, &mut output_file) {
+                                #[cfg(test)]
+                                let copied = crate::test_harness::copy_fixture_entry(&mut file, &mut output_file);
+                                #[cfg(not(test))]
+                                let copied = std::io::copy(&mut file, &mut output_file);
+                                if let Err(e) = copied.and_then(|written| {
+                                    if written == file.size() { Ok(()) } else {
+                                        Err(std::io::Error::other("ZIP entry size mismatch"))
+                                    }
+                                }) {
                                     drop(output_file);
                                     let _ = std::fs::remove_file(&output_path);
-                                    record(format!("{}: {}", name, e));
+                                    record(format!("{}: {}", name.display(), e));
                                 }
                             }
-                            Err(e) => record(format!("{}: {}", name, e)),
+                            Err(e) => record(format!("{}: {}", name.display(), e)),
                         }
                     }
                 },
-                Err(e) => record(format!("{} (index {}): {}", name, index, e)),
+                Err(e) => record(format!("{} (index {}): {}", name.display(), index, e)),
             }
         },
     );
@@ -135,9 +136,47 @@ pub fn extract_zip(zip_path: &PathBuf, extract_to: &PathBuf) -> Result<()> {
     Ok(())
 }
 #[cfg(test)]
+pub(crate) fn invalidate_second_local_header(bytes: &mut [u8]) {
+    let second = bytes.windows(4)
+        .position(|header| header == b"PK\x03\x04")
+        .and_then(|first| bytes[first + 4..].windows(4)
+            .position(|header| header == b"PK\x03\x04").map(|offset| first + 4 + offset))
+        .unwrap();
+    bytes[second] = 0;
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn unreadable_entry_rejects_archive_before_extraction() {
+        let temp = tempfile::tempdir().unwrap();
+        let zip = temp.path().join("invalid.zip");
+        let out = temp.path().join("out");
+        make_zip(&zip, &[("good.txt", b"good"), ("invalid.txt", b"invalid")]);
+        let mut bytes = std::fs::read(&zip).unwrap();
+        invalidate_second_local_header(&mut bytes);
+        std::fs::write(&zip, bytes).unwrap();
+
+        let error = extract_zip(&zip, &out).unwrap_err();
+        assert!(error.to_string().contains("Cannot read ZIP entry 1"), "{error:#}");
+        assert!(!out.join("good.txt").exists());
+    }
+
+    #[test]
+    fn extraction_does_not_overwrite_an_existing_output() {
+        let temp = tempfile::tempdir().unwrap();
+        let zip = temp.path().join("archive.zip");
+        let out = temp.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        std::fs::write(out.join("file.txt"), b"previous").unwrap();
+        make_zip(&zip, &[("file.txt", b"new")]);
+
+        assert!(extract_zip(&zip, &out).is_err());
+        assert_eq!(std::fs::read(out.join("file.txt")).unwrap(), b"previous");
+    }
 
     fn make_zip(path: &PathBuf, files: &[(&str, &[u8])]) {
         let file = std::fs::File::create(path).unwrap();

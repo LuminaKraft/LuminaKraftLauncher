@@ -1,5 +1,10 @@
 pub mod cleanup;
 pub mod downloader;
+pub(crate) mod install_cancel;
+pub(crate) mod game_session;
+pub(crate) mod install_journal;
+pub(crate) mod install_stage;
+pub(crate) mod instance_fs;
 pub mod net;
 #[cfg(test)]
 pub mod test_server;

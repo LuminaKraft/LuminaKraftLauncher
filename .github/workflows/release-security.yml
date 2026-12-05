@@ -1,0 +1,40 @@
+name: Release security gate
+
+on:
+  workflow_call:
+  schedule:
+    - cron: '27 5 * * 2'
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.0'
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: '1.100.1'
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      - name: Require Rust and production JavaScript audits
+        shell: bash
+        run: |
+          mkdir security-results
+          git clone --depth 1 https://github.com/rustsec/advisory-db.git runner-advisories
+          git -C runner-advisories rev-parse HEAD > security-results/rustsec-db.txt
+          rc=0
+          cargo audit --db runner-advisories --no-fetch --file src-tauri/Cargo.lock --json > security-results/rustsec.json || rc=1
+          npm audit --omit=dev --audit-level=high --json > security-results/npm-production.json || rc=1
+          npm audit --audit-level=high --json > security-results/npm-toolchain.json || rc=1
+          exit "$rc"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-security-audit
+          path: security-results/

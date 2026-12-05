@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 /// Modrinth modpack manifest (modrinth.index.json)
 /// Based on the mrpack format specification
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModrinthManifest {
     pub format_version: i32,
@@ -28,11 +28,27 @@ pub struct ModrinthFile {
     pub file_size: u64,
 }
 
+impl ModrinthFile {
+    pub fn is_client_supported(&self) -> bool {
+        self.client_requirement() != Some("unsupported")
+    }
+
+    pub fn is_client_required(&self) -> bool {
+        self.is_client_supported() && self.client_requirement() != Some("optional")
+    }
+
+    fn client_requirement(&self) -> Option<&str> {
+        self.env.as_ref().and_then(|env| env.client.as_deref())
+    }
+}
+
+/// Hash values for file verification
 /// Hash values for file verification
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ModrinthHashes {
     pub sha1: String,
-    pub sha512: String,
+    #[serde(default)]
+    pub sha512: Option<String>,
 }
 
 /// Environment specification (client/server side requirements)

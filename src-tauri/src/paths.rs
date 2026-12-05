@@ -72,6 +72,10 @@ struct LocationConfig {
 
 /// `<data_dir>/LKLauncher`: the default data folder, which also holds the location file
 pub fn default_root() -> Result<PathBuf> {
+    #[cfg(test)]
+    if let Some(fixture) = crate::test_harness::active()? {
+        return Ok(fixture.root.clone());
+    }
     dirs::data_dir()
         .map(|d| d.join("LKLauncher"))
         .ok_or_else(|| anyhow!("Failed to get app data directory"))
@@ -95,8 +99,19 @@ fn pick_root(default: PathBuf, configured: Option<PathBuf>) -> (PathBuf, Option<
     }
 }
 
+#[cfg(test)]
+tokio::task_local! { pub(crate) static TEST_ROOT: PathBuf; }
+
 /// The launcher data folder for this run (custom one if configured, else the default)
 pub fn launcher_root() -> Result<PathBuf> {
+    #[cfg(test)]
+    if let Some(fixture) = crate::test_harness::active()? {
+        return Ok(fixture.root.clone());
+    }
+    #[cfg(test)]
+    if let Ok(root) = TEST_ROOT.try_with(Clone::clone) {
+        return Ok(root);
+    }
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     if let Some(root) = ROOT.get() {
         return Ok(root.clone());
@@ -117,8 +132,26 @@ pub fn launcher_root() -> Result<PathBuf> {
 
 /// Folder that will be used after the next start (differs from launcher_root() right after a change)
 fn configured_root() -> Result<PathBuf> {
+    #[cfg(test)]
+    if let Some(fixture) = crate::test_harness::active()? {
+        return Ok(fixture.root.clone());
+    }
     let default = default_root()?;
     Ok(read_configured(&default).unwrap_or(default))
+}
+
+pub fn validate_active_root(root: &Path) -> Result<()> {
+    #[cfg(test)]
+    if TEST_ROOT.try_with(|test_root| test_root == root).unwrap_or(false) {
+        return Ok(());
+    }
+    let default = default_root()?;
+    let configured = read_configured(&default);
+    let (active, _) = pick_root(default, configured);
+    if active.canonicalize()? != root.canonicalize()? {
+        return Err(anyhow!("DATA_LOCATION_BUSY: restart to use the configured location"));
+    }
+    Ok(())
 }
 
 /// True when the folder already holds launcher data that is not an interrupted copy of ours
@@ -203,6 +236,17 @@ fn copy_data(from: &Path, to: &Path) -> Result<u64> {
 pub fn change_root(new_path: Option<&str>) -> Result<u64> {
     let default = default_root()?;
     let current = launcher_root()?;
+    std::fs::create_dir_all(&current)?;
+    let store = crate::utils::instance_fs::Directory::root(&current)?;
+    let lock = store.lock_file(Path::new(".operations.lock"))?;
+    match lock.try_lock() {
+        Ok(()) => (),
+        Err(std::fs::TryLockError::WouldBlock) => return Err(anyhow!("DATA_LOCATION_BUSY")),
+        Err(error) => return Err(error.into()),
+    }
+    validate_active_root(&current)?;
+    crate::utils::install_journal::check_movable(&current.join("temp"))?;
+    crate::utils::game_session::check_all(&store, &current)?;
     let new_root = match new_path {
         Some(p) => PathBuf::from(p.trim()),
         None => default.clone(),

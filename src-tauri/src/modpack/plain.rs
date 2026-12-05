@@ -2,16 +2,27 @@
 //! `modrinth.index.json`, so the archive itself is the list of what the pack installs.
 
 use anyhow::{anyhow, Result};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use super::modrinth::processor::{cleanup_old_vs_new, cleanup_unauthorized_files};
-use super::{extract_zip, integrity, move_dir_contents, set_aside_unlisted_files};
+use super::modrinth::processor::cleanup_old_vs_new;
+use super::{extract_zip, integrity, move_dir_contents};
+
+#[derive(Debug)]
+pub(crate) struct InstallFileConflict(String);
+
+impl std::fmt::Display for InstallFileConflict {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "INSTALL_FILE_CONFLICT: {}", self.0)
+    }
+}
+
+impl std::error::Error for InstallFileConflict {}
 
 /// Install a plain ZIP into the instance and return the files the pack owns, which become the
 /// integrity list. Without it an official pack rejected all of its own mods at launch.
 ///
-/// The cleanup arguments mean the same as in the Modrinth and CurseForge processors.
+/// The previous hashes must come from verified installation metadata.
 #[allow(clippy::too_many_arguments)]
 pub async fn install_plain_zip(
     zip_path: &Path,
@@ -20,16 +31,18 @@ pub async fn install_plain_zip(
     allow_custom_mods: bool,
     allow_custom_resourcepacks: bool,
     custom_protected_paths: Option<Vec<String>>,
-    old_installed_files: Option<HashSet<String>>,
-    is_legacy_instance: bool,
+    previous_hashes: HashMap<String, String>,
 ) -> Result<HashSet<String>> {
     let zip_path = zip_path.to_path_buf();
     let instance_dir = instance_dir.to_path_buf();
     let is_managed = matches!(category, Some("official" | "partner"));
     tokio::task::spawn_blocking(move || {
-        // Extracted aside first: the old files are only cleaned up once the new ones are known
-        let temp = TempDir(instance_dir.join(format!("temp_extract_{}", chrono::Utc::now().timestamp_millis())));
-        remove_old_temp_dirs(&instance_dir);
+        // Keep the candidate outside the published instance until preflight accepts it.
+        let parent = instance_dir.parent().ok_or_else(|| anyhow!("Instance has no parent"))?;
+        std::fs::create_dir_all(parent)?;
+        let temp_path = parent.join(format!("temp_extract_{}", chrono::Utc::now().timestamp_nanos_opt().ok_or_else(|| anyhow!("Time out of range"))?));
+        std::fs::create_dir(&temp_path)?;
+        let temp = TempDir(temp_path);
         extract_zip(&zip_path, &temp.0)?;
 
         let protected = integrity::sanitize_protected_paths(&custom_protected_paths);
@@ -38,25 +51,38 @@ pub async fn install_plain_zip(
             .filter(|path| is_pack_file(path, &protected))
             .collect();
 
-        if is_legacy_instance {
-            let moved = set_aside_unlisted_files(&instance_dir, &expected);
-            println!("🧹 [ZIP] Set aside {} files in {}/", moved, super::SET_ASIDE_DIR);
-        } else if let Some(old) = &old_installed_files {
-            let removed = cleanup_old_vs_new(old, &expected, &instance_dir);
-            println!("🧹 [ZIP] Update cleanup: removed {} old files", removed);
+        let current = integrity::calculate_instance_hashes(&instance_dir, &custom_protected_paths)?;
+        let mut obsolete = HashSet::new();
+        let mut preserve = Vec::new();
+        let mut conflicts = Vec::new();
+        for (path, actual_hash) in &current {
+            let from_pack = previous_hashes.get(path).is_some_and(|old| old.eq_ignore_ascii_case(actual_hash));
+            if expected.contains(path) {
+                if !from_pack && !integrity::hash_file(&temp.0.join(path))?.eq_ignore_ascii_case(actual_hash) {
+                    if is_managed && integrity::requires_managed_file(path, allow_custom_mods, allow_custom_resourcepacks, &protected) {
+                        conflicts.push(path.clone());
+                    } else {
+                        preserve.push(path.clone());
+                    }
+                }
+            } else if from_pack {
+                obsolete.insert(path.clone());
+            } else if is_managed && integrity::requires_managed_file(path, allow_custom_mods, allow_custom_resourcepacks, &protected) {
+                conflicts.push(path.clone());
+            }
+        }
+        if !conflicts.is_empty() {
+            conflicts.sort_unstable();
+            return Err(InstallFileConflict(serde_json::to_string(&conflicts)?).into());
         }
 
-        let (mods, resourcepacks) = (is_managed && !allow_custom_mods, is_managed && !allow_custom_resourcepacks);
-        if mods || resourcepacks {
-            cleanup_unauthorized_files(&instance_dir, &expected, mods, resourcepacks, &custom_protected_paths)?;
+        for path in preserve {
+            std::fs::remove_file(temp.0.join(&path))?;
+            expected.remove(&path);
         }
-
+        cleanup_old_vs_new(&obsolete, &expected, &instance_dir);
         move_dir_contents(&temp.0, &instance_dir)?;
 
-        // Whatever sits in a protected path is verified at launch, so it is tracked too
-        for dir in &protected {
-            expected.extend(files_under(&instance_dir.join(dir), &instance_dir));
-        }
         Ok(expected)
     })
     .await
@@ -67,16 +93,8 @@ struct TempDir(PathBuf);
 
 impl Drop for TempDir {
     fn drop(&mut self) {
-        // Not fatal (antivirus lock): leftovers are swept by the next install
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn remove_old_temp_dirs(instance_dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(instance_dir) else { return };
-    for entry in entries.flatten() {
-        if entry.file_name().to_string_lossy().starts_with("temp_extract") {
-            let _ = std::fs::remove_dir_all(entry.path());
+        if let Err(error) = std::fs::remove_dir_all(&self.0) {
+            eprintln!("Could not remove extraction folder {}: {error}", self.0.display());
         }
     }
 }
@@ -143,8 +161,8 @@ mod tests {
             self.instance().join(path).exists()
         }
 
-        async fn install(&self, files: &[&str], category: &str, allow: bool, old: Option<HashSet<String>>) -> HashSet<String> {
-            install_plain_zip(&self.zip(files), &self.instance(), Some(category), allow, allow, None, old, false)
+        async fn install(&self, files: &[&str], category: &str, allow: bool, old: HashMap<String, String>) -> HashSet<String> {
+            install_plain_zip(&self.zip(files), &self.instance(), Some(category), allow, allow, None, old)
                 .await
                 .unwrap()
         }
@@ -164,7 +182,7 @@ mod tests {
     async fn an_official_zip_without_manifest_passes_its_own_verification() {
         let f = Fixture::new("verify");
         let managed = f
-            .install(&["mods/a.jar", "resourcepacks/r.zip", "config/c.toml", "minecraftinstance.json"], "official", false, None)
+            .install(&["mods/a.jar", "resourcepacks/r.zip", "config/c.toml", "minecraftinstance.json"], "official", false, HashMap::new())
             .await;
 
         assert_eq!(managed, set(&["mods/a.jar", "resourcepacks/r.zip"]));
@@ -175,43 +193,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_install_keeps_directories_without_proven_launcher_ownership() {
+        let f = Fixture::new("unknown-extraction");
+        f.write("temp_extract_legacy/player-file.txt");
+
+        f.install(&["mods/a.jar"], "community", true, HashMap::new()).await;
+
+        let path = f.instance().join("temp_extract_legacy/player-file.txt");
+        assert_eq!(std::fs::read(path).unwrap(), b"the player's");
+    }
+
+    #[tokio::test]
     async fn an_update_removes_the_mods_the_pack_dropped_and_keeps_the_players() {
         let f = Fixture::new("update");
-        let old = f.install(&["mods/old.jar", "mods/kept.jar"], "community", true, None).await;
+        f.install(&["mods/old.jar", "mods/kept.jar", "mods/modified.jar"], "official", true, HashMap::new()).await;
+        let old = integrity::calculate_instance_hashes(&f.instance(), &None).unwrap();
+        f.write("mods/modified.jar");
         f.write("mods/own.jar");
         f.write("options.txt");
 
-        let new = f.install(&["mods/kept.jar", "mods/new.jar", "options.txt"], "community", true, Some(old)).await;
+        let new = f.install(&["mods/kept.jar", "mods/new.jar", "mods/own.jar", "options.txt"], "official", true, old).await;
 
         assert_eq!(new, set(&["mods/kept.jar", "mods/new.jar"]));
         assert!(!f.has("mods/old.jar"));
-        assert!(f.has("mods/own.jar"));
+        assert_eq!(std::fs::read(f.instance().join("mods/own.jar")).unwrap(), b"the player's");
+        assert_eq!(std::fs::read(f.instance().join("mods/modified.jar")).unwrap(), b"the player's");
         assert_eq!(std::fs::read(f.instance().join("options.txt")).unwrap(), b"the player's");
     }
 
-    /// The instances installed before the list existed have it empty
     #[tokio::test]
-    async fn an_official_pack_without_custom_mods_removes_unlisted_ones() {
+    async fn an_official_restricted_pack_refuses_conflicts_without_changing_the_instance() {
         let f = Fixture::new("managed");
-        f.write("mods/extra.jar");
+        let installed = f.install(&["mods/previous.jar"], "official", false, HashMap::new()).await;
+        let previous = integrity::create_integrity_data_from_list(&f.instance(), &installed, None).unwrap();
+        f.write("mods/extra.JAR");
+        f.write("resourcepacks/extra.zip");
+        f.write("saves/world/level.dat");
+        f.write("options.txt");
+        let paths = files_under(&f.instance(), &f.instance());
+        let before: HashMap<_, _> = paths.into_iter()
+            .map(|path| (path.clone(), std::fs::read(f.instance().join(path)).unwrap()))
+            .collect();
 
-        f.install(&["mods/a.jar"], "official", false, Some(HashSet::new())).await;
+        let error = install_plain_zip(
+            &f.zip(&["mods/new.jar", "options.txt"]),
+            &f.instance(), Some("official"), false, false, None, previous.file_hashes.clone(),
+        ).await.unwrap_err();
 
-        assert!(f.has("mods/a.jar"));
-        assert!(!f.has("mods/extra.jar"));
+        assert_eq!(error.to_string().as_str(), "INSTALL_FILE_CONFLICT: [\"mods/extra.JAR\",\"resourcepacks/extra.zip\"]");
+        let after: HashMap<_, _> = files_under(&f.instance(), &f.instance()).into_iter()
+            .map(|path| (path.clone(), std::fs::read(f.instance().join(path)).unwrap()))
+            .collect();
+        assert_eq!(before, after);
+        assert!(!integrity::verify_integrity(&f.instance(), &previous, false, false, &None).is_valid);
     }
 
     #[tokio::test]
-    async fn a_reinstall_sets_unlisted_mods_aside() {
-        let f = Fixture::new("legacy");
-        f.write("mods/own.jar");
+    async fn a_reinstall_without_path_consent_preserves_a_conflicting_local_file() {
+        let f = Fixture::new("reinstall-conflict");
+        f.write("mods/shared.jar");
 
-        install_plain_zip(&f.zip(&["mods/a.jar"]), &f.instance(), Some("official"), false, false, None, None, true)
-            .await
-            .unwrap();
+        let error = install_plain_zip(
+            &f.zip(&["mods/shared.jar"]), &f.instance(),
+            Some("official"), false, false, None, HashMap::new(),
+        ).await.unwrap_err();
 
-        assert!(!f.has("mods/own.jar"));
-        assert!(f.has(super::super::SET_ASIDE_DIR));
+        assert!(error.is::<InstallFileConflict>());
+        assert!(error.to_string().contains("mods/shared.jar"));
+        assert_eq!(std::fs::read(f.instance().join("mods/shared.jar")).unwrap(), b"the player's");
+        assert!(!f.has(super::super::SET_ASIDE_DIR));
     }
 
     #[tokio::test]
@@ -219,7 +269,7 @@ mod tests {
         let f = Fixture::new("protected");
         let protected = Some(vec!["config/anticheat".to_string()]);
 
-        let managed = install_plain_zip(&f.zip(&["config/anticheat/rules.json"]), &f.instance(), Some("official"), false, false, protected.clone(), None, false)
+        let managed = install_plain_zip(&f.zip(&["config/anticheat/rules.json"]), &f.instance(), Some("official"), false, false, protected.clone(), HashMap::new())
             .await
             .unwrap();
 

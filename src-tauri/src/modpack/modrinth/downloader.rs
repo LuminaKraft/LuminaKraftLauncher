@@ -96,7 +96,7 @@ where
             }
             
             // Check if file already exists with correct hash
-            if verify_file_hash_async(&dest_path, &file.hashes.sha1).await {
+            if verify_manifest_hash_async(&dest_path, &file.hashes).await {
                 let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
                 let mod_progress = start_percentage + (completed as f32 / total_files as f32) * progress_range;
                 emit(format!("progress.downloadingModsProgress|{}|{}", completed, total_files), mod_progress, "file_already_exists".to_string());
@@ -137,13 +137,14 @@ where
             // One clock for everything done for this file (retries, waits, re-downloads)
             let activity = crate::utils::downloader::Activity::new();
             loop {
+                crate::utils::install_cancel::check().ok()?;
                 // All the URLs the pack lists for this file, so a dead one falls back to the next
                 let mut urls = file.downloads.clone();
                 urls.retain(|u| !u.is_empty());
                 if urls.is_empty() { urls.push(download_url.clone()); }
                 match crate::utils::downloader::download_file_budgeted(&urls, &dest_path, &activity).await {
                     Ok(()) => {
-                        if verify_file_hash_async(&dest_path, &file.hashes.sha1).await {
+                        if verify_manifest_hash_async(&dest_path, &file.hashes).await {
                             let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
                             let mod_progress = start_percentage + (completed as f32 / total_files as f32) * progress_range;
                             emit(
@@ -167,7 +168,7 @@ where
                             }
                             println!("⚠️ [Modrinth] Hash mismatch for {} (attempt {}/{}), retrying...", filename, hash_retries, MAX_HASH_RETRIES);
                             let _ = fs::remove_file(&dest_path);
-                            tokio::time::sleep(crate::utils::downloader::HASH_RETRY_WAIT).await;
+                            crate::utils::install_cancel::interruptible(tokio::time::sleep(crate::utils::downloader::HASH_RETRY_WAIT)).await.ok()?;
                             continue;
                         }
                     },
@@ -184,7 +185,7 @@ where
                                     start_percentage + (done as f32 / total_files as f32) * progress_range,
                                     "waiting_for_network".to_string(),
                                 );
-                                tokio::time::sleep(crate::utils::downloader::NETWORK_WAIT).await;
+                                crate::utils::install_cancel::interruptible(tokio::time::sleep(crate::utils::downloader::NETWORK_WAIT)).await.ok()?;
                                 continue;
                             }
                         }
@@ -219,6 +220,8 @@ where
         .collect()
         .await;
     
+    crate::utils::install_cancel::check()?;
+
     // One last try for the files lost to the network: by now the connection has usually come back
     let pending = std::mem::take(&mut *pending_retry.lock().await);
     if !pending.is_empty() {
@@ -232,12 +235,12 @@ where
                 crate::utils::downloader::RetryJob { key: file.path.clone(), urls, dest: instance_dir.join(&file.path) }
             })
             .collect();
-        let sha1_of: std::collections::HashMap<String, String> =
-            pending.iter().map(|(file, _, _)| (file.path.clone(), file.hashes.sha1.clone())).collect();
+        let hashes_by_path: std::collections::HashMap<_, _> =
+            pending.iter().map(|(file, _, _)| (file.path.clone(), file.hashes.clone())).collect();
         let recovered = crate::utils::downloader::retry_failed_downloads(jobs, max_concurrent, move |job| {
-            sha1_of.get(&job.key).is_some_and(|sha1| verify_file_hash(&job.dest, sha1))
+            hashes_by_path.get(&job.key).is_some_and(|hashes| verify_manifest_hash(&job.dest, hashes))
         })
-        .await;
+        .await?;
         println!("✅ [Modrinth] {} file(s) recovered on the final pass", recovered.len());
         for (file, filename, error_msg) in pending {
             if !recovered.contains(&file.path) {
@@ -297,6 +300,10 @@ async fn create_failed_file_info(file: &ModrinthFile, filename: &str, error: Opt
 
 /// Fetch version info from Modrinth API using file hash
 async fn fetch_version_info_by_hash(sha1: &str) -> Option<ModrinthVersion> {
+    #[cfg(test)]
+    if !matches!(crate::test_harness::active(), Ok(None)) {
+        return None;
+    }
     // One client for every lookup (this runs once per failed file)
     static API_CLIENT: std::sync::OnceLock<Option<Client>> = std::sync::OnceLock::new();
     let client = API_CLIENT
@@ -322,7 +329,48 @@ async fn fetch_version_info_by_hash(sha1: &str) -> Option<ModrinthVersion> {
     }
 }
 
+async fn verify_manifest_hash_async(path: &std::path::Path, hashes: &super::types::ModrinthHashes) -> bool {
+    let (path, hashes) = (path.to_path_buf(), hashes.clone());
+    crate::utils::blocking(move || verify_manifest_hash(&path, &hashes)).await.unwrap_or(false)
+}
+
+fn verify_manifest_hash(path: &PathBuf, hashes: &super::types::ModrinthHashes) -> bool {
+    use sha2::{Digest, Sha512};
+    // Only legacy manifests with no SHA-512 may fall back to SHA-1.
+    let Some(expected) = &hashes.sha512 else {
+        return verify_file_hash(path, &hashes.sha1);
+    };
+    if expected.len() != 128 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
+    }
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let mut sha512 = Sha512::new();
+    std::io::copy(&mut file, &mut sha512).is_ok()
+        && format!("{:x}", sha512.finalize()).eq_ignore_ascii_case(expected)
+}
+
+#[cfg(test)]
+#[test]
+fn supplied_sha512_is_required_even_if_sha1_matches() {
+    use sha2::{Digest, Sha512};
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("archive.jar");
+    std::fs::write(&path, b"fixture").unwrap();
+    let mut hashes = super::types::ModrinthHashes {
+        sha1: calculate_sha1(&path).unwrap(),
+        sha512: Some(format!("{:x}", Sha512::digest(b"fixture"))),
+    };
+    assert!(verify_manifest_hash(&path, &hashes));
+    hashes.sha512 = Some("00".repeat(64));
+    assert!(!verify_manifest_hash(&path, &hashes));
+    hashes.sha512 = Some(String::new());
+    assert!(!verify_manifest_hash(&path, &hashes));
+    hashes.sha512 = None;
+    assert!(verify_manifest_hash(&path, &hashes));
+}
+
 /// `verify_file_hash` on the blocking pool, for use inside async tasks
+#[cfg(test)]
 pub async fn verify_file_hash_async(file_path: &std::path::Path, expected_sha1: &str) -> bool {
     let (path, sha1) = (file_path.to_path_buf(), expected_sha1.to_string());
     crate::utils::blocking(move || verify_file_hash(&path, &sha1)).await.unwrap_or(false)
@@ -368,7 +416,7 @@ mod final_pass_tests {
             "formatVersion": 1, "game": "minecraft", "versionId": "1.0", "name": "Test",
             "files": [{
                 "path": "mods/a.jar",
-                "hashes": { "sha1": format!("{:x}", Sha1::digest(&content)), "sha512": "unused" },
+                "hashes": { "sha1": format!("{:x}", Sha1::digest(&content)), "sha512": format!("{:x}", sha2::Sha512::digest(&content)) },
                 "downloads": [server.url("/a.jar")],
                 "fileSize": content.len()
             }],
@@ -441,7 +489,7 @@ mod waiting_message_tests {
             "formatVersion": 1, "game": "minecraft", "versionId": "1.0", "name": "Test",
             "files": [{
                 "path": "mods/a.jar",
-                "hashes": { "sha1": format!("{:x}", Sha1::digest(&content)), "sha512": "unused" },
+                "hashes": { "sha1": format!("{:x}", Sha1::digest(&content)), "sha512": format!("{:x}", sha2::Sha512::digest(&content)) },
                 "downloads": [server.url("/a.jar")],
                 "fileSize": content.len()
             }],

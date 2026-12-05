@@ -1,3 +1,4 @@
+import { translateInstallPolicyError } from '../../utils/backendMessages';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
@@ -66,7 +67,7 @@ export function TierSelector({ modpackId, installed, disabled = false, reloadKey
       toast.success(t('tiers.changed', { tier: t(`tiers.${tier}`) }));
     } catch (err) {
       setInfo(before);
-      toast.error(t(tierErrorKey(err)));
+      toast.error(translateInstallPolicyError(err, t) ?? t(tierErrorKey(err)));
     } finally {
       setSwitching(null);
     }

@@ -25,9 +25,19 @@ vi.mock('../../../services/modpackManagementService', () => ({
 vi.mock('../../../services/authService', () => ({
   default: { getInstance: () => ({ ensureRolesFresh: vi.fn() }) },
 }));
-vi.mock('../../../services/r2UploadService', () => ({ default: { getInstance: () => ({}) } }));
+const { uploadToR2 } = vi.hoisted(() => ({ uploadToR2: vi.fn() }));
+vi.mock('../../../services/r2UploadService', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../services/r2UploadService')>();
+  return { ...actual, default: { uploadToR2 } };
+});
+vi.mock('../../../hooks/useModpackValidation', () => ({
+  useModpackValidation: () => ({
+    manifestParsed: true, validateAndParseManifest: vi.fn().mockResolvedValue(true),
+    resetValidation: vi.fn(), setShowValidationDialog: vi.fn(), showValidationDialog: false,
+  }),
+}));
 
-const modpackRow = { name_i18n: { en: 'Pack', es: 'Pack' }, is_active: true, is_coming_soon: false, category: 'community' };
+const modpackRow = { name_i18n: { en: 'Pack', es: 'Pack' }, is_active: true, is_coming_soon: false, category: 'community', version: '1.2.0' };
 vi.mock('../../../services/supabaseClient', () => {
   const chain: Record<string, unknown> = {};
   chain.select = () => chain;
@@ -37,6 +47,7 @@ vi.mock('../../../services/supabaseClient', () => {
 });
 
 import { EditModpackForm } from '../EditModpackForm';
+import { OfficialPublicationUnconfirmed } from '../../../services/r2UploadService';
 
 function deferred<T>() {
   let resolve!: (_v: T) => void;
@@ -188,5 +199,57 @@ describe('EditModpackForm: optimistic switches and delete', () => {
 
       expect(visibilityBtn().textContent).toBe('editModpack.settings.hideModpack');
     });
+  });
+});
+
+describe('EditModpackForm: official release confirmation', () => {
+  beforeEach(() => {
+    modpackRow.category = 'official';
+    uploadToR2.mockReset();
+    service.updateModpack.mockReset();
+    service.getModpackVersions.mockReset().mockResolvedValue({ success: true, data: [] });
+    vi.mocked(toast.error).mockClear();
+    vi.mocked(toast.success).mockClear();
+  });
+
+  async function submitVersion() {
+    localStorage.setItem('editModpackFormModpackId', 'pack-1');
+    localStorage.setItem('editModpackFormTab', 'versions');
+    const { container } = render(<EditModpackForm modpackId="pack-1" />);
+    const button = await screen.findByRole('button', { name: 'editModpack.versions.publishVersion' });
+    const archive = new File(['synthetic archive'], 'fixture.zip');
+    fireEvent.change(container.querySelector('#zip-upload')!, { target: { files: [archive] } });
+    fireEvent.change(screen.getByPlaceholderText('editModpack.versions.versionPlaceholder'), { target: { value: '1.3.0' } });
+    fireEvent.change(screen.getByPlaceholderText('- Added new items...'), { target: { value: 'New' } });
+    fireEvent.change(screen.getByPlaceholderText('- Nuevos items...'), { target: { value: 'Nuevo' } });
+    fireEvent.click(button);
+    await waitFor(() => expect(uploadToR2).toHaveBeenCalledWith(
+      archive, 'pack-1', 'modpack', expect.any(Function), undefined,
+      expect.objectContaining({ expectedVersion: '1.2.0', version: '1.3.0', changelog: { en: 'New', es: 'Nuevo' } }),
+    ));
+    expect(service.updateModpack).not.toHaveBeenCalled();
+  }
+
+  it('shows success only after confirmation and preserves it if the list refresh fails', async () => {
+    const server = deferred<{ fileUrl: string; fileSize: number }>();
+    uploadToR2.mockReturnValue(server.promise);
+    service.getModpackVersions.mockResolvedValueOnce({ success: true, data: [] })
+      .mockRejectedValueOnce(new Error('Fixture refresh failed'));
+    await submitVersion();
+    expect(toast.success).not.toHaveBeenCalled();
+
+    await act(async () => server.resolve({ fileUrl: 'https://fixture.invalid/release.zip', fileSize: 1 }));
+    expect(toast.success).toHaveBeenCalledWith('toast.versionPublished', { id: 'toast-id' });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.getByText(/^v1.3.0/)).toBeInTheDocument();
+  });
+
+  it('keeps the previous version and entered changelog when the server does not confirm', async () => {
+    uploadToR2.mockRejectedValue(new OfficialPublicationUnconfirmed());
+    await submitVersion();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('errors.versionConfirmationPending', { id: 'toast-id' }));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByText(/^v1.2.0/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('- Nuevos items...')).toHaveValue('Nuevo');
   });
 });

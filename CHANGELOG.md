@@ -5,6 +5,29 @@ All notable changes to the LuminaKraft Launcher will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.14] - Unreleased
+
+### Español
+
+- **Actualización de modpacks oficiales.** El panel confirma el ZIP, la versión y las notas en una sola operación, después de comprobar el archivo. La versión anterior sigue disponible si falla la publicación.
+- **Instalaciones y actualizaciones más seguras.** El launcher verifica los archivos antes de aplicar cambios, conserva los mundos y archivos personales y recupera una instalación interrumpida. Los packs oficiales con restricciones identifican los archivos incompatibles antes de modificar la instancia.
+- **Descargas de CurseForge.** Si la CDN rechaza la autorización, el launcher muestra un aviso localizado y detiene la descarga. Los fallos de red conservan la opción de usar un mirror.
+- **Distribución en Windows.** NSIS 3.13, instalación por usuario y verificación del bootstrapper de WebView2. El instalador estable bloquea la instalación directa de versiones anteriores.
+- **Integridad de dependencias y descargas.** Los instaladores de Forge y NeoForge se verifican antes de utilizarlos, y el flujo de release genera hashes SHA-256 y un inventario de dependencias.
+
+- **Retirada de versiones oficiales.** Se retira la referencia del catálogo conservando el ZIP. Las etiquetas retiradas quedan reservadas, incluso si dos versiones compartían el mismo archivo.
+- **ZIP duplicados.** El launcher rechaza archivos con entradas de nombre duplicado antes de extraerlas. Una actualización rechazada deja intacta la instancia instalada.
+
+### English
+
+- **Official modpack updates.** After verifying the archive, the admin panel confirms the ZIP, version, and release notes together. If publication fails, the previous version remains available.
+- **Safer installs and updates.** The launcher verifies files before applying changes, preserves worlds and personal files, and recovers interrupted installations. Restricted official packs identify conflicting files before changing the instance.
+- **CurseForge downloads.** If the CDN rejects authorization, the launcher shows a localized message and stops the download. Network errors can still fall back to a mirror.
+- **Windows distribution.** NSIS 3.13, per-user installation, and WebView2 bootstrapper verification. The stable installer blocks direct downgrades.
+- **Dependency and download integrity.** Forge and NeoForge installers are verified before use, and the release process generates SHA-256 checksums and a dependency inventory.
+- **Official version retirement.** The catalog reference is withdrawn while the ZIP is retained. Retired labels stay reserved even when two versions shared the same file.
+- **Duplicate ZIP entries.** The launcher rejects archives with duplicate entry names before extraction. A rejected update leaves the installed instance intact.
+
 ## [0.1.13] - 2026-12-03
 
 ### 🐛 **Bug Fixes**
