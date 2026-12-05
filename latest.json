@@ -1,23 +1,23 @@
 {
-  "version": "0.1.13",
-  "notes": "",
-  "pub_date": "2026-12-03T02:21:15.411Z",
+  "version": "0.1.14",
+  "notes": "## 📋 What's New\n\n**🔧 Improvements:**\n- Actualización de modpacks oficiales. El panel confirma el ZIP, la versión y las notas en una sola operación, después de comprobar el archivo. La versión anterior sigue disponible si falla la publicación.\n- Instalaciones y actualizaciones más seguras. El launcher verifica los archivos antes de aplicar cambios, conserva los mundos y archivos personales y recupera una instalación interrumpida. Los packs oficiales con restricciones identifican los archivos incompatibles antes de modificar la instancia.\n- Descargas de CurseForge. Si la CDN rechaza la autorización, el launcher muestra un aviso localizado y detiene la descarga. Los fallos de red conservan la opción de usar un mirror.\n- ...and 11 more improvements\n\n## 📥 Download Instructions\n\n### 🪟 **Windows**\n- **Installer (*_x64-setup.exe)** - Download and run it\n\n### 🐧 **Linux**\n- **AppImage (*.AppImage)** - Portable: make it executable (`chmod +x`) and run it\n\n### 🍎 **macOS**\n- **Apple Silicon DMG (*_aarch64.dmg)** - For M1/M2/M3/M4 Macs\n- **Intel Mac DMG (*_x64.dmg)** - For Intel Macs\n\n_Other files (`.app.tar.gz`, `.sig`, `latest.json`) are used by the automatic updater; you do not need them._\n\n## 🔗 Links\n- 📖 **Full Changelog**: [CHANGELOG.md](https://github.com/LuminaKraft/LuminaKraftLauncher/blob/main/CHANGELOG.md)\n- 💬 **Discord**: [Join our community](https://discord.gg/5wwpdpu83K)\n- 🐛 **Report Bugs**: [GitHub Issues](https://github.com/LuminaKraft/LuminaKraftLauncher/issues)\n- 📖 **Documentation**: [Project README](https://github.com/LuminaKraft/LuminaKraftLauncher/blob/main/README.md)\n\n\nWindows installer has no Authenticode signature.",
+  "pub_date": "2026-12-05T04:06:16.554Z",
   "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNVlLSjhXbjFxT3RYQStPRzA3ZFpRcjZiNXZOUFc1d2liUDFUSXl0UGJRWG1RTmplQ3RySW01ZlVzNjRQVFJCMGNhbjllK3R5M1EyenI4MGcwQTlzbElwb2ZXNlNCRFFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDQzNTc2CWZpbGU6THVtaW5hS3JhZnQuTGF1bmNoZXJfMC4xLjE0X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjEuMTQKV3RiTUxrbmJZWGRUV1dtdFEwNnhwV3ZMZ05xWTBPdUhZZFFxSUhxQjBZOENRQkU3NHlZcXR6aDhoTkxmMEt4TjNIYkZyQ2Rtdm9iY3hoQU5CWnl0Qmc9PQo=",
+      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/download/v0.1.14/LuminaKraft.Launcher_0.1.14_x64-setup.exe"
+    },
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNVlLSjhXbjFxT29uNzJtb0FnRE9GYm53Vk1MWTJ5MVVQMnpSc1RseG9IanFYZFNGeE5teVlJQlpERFRGMHZYWVdXVmowUld5dU92SER6UnlUc0ErVHN1SXFDT2VOOHdRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjY0MTU2CWZpbGU6THVtaW5hS3JhZnQgTGF1bmNoZXJfMC4xLjEzX2FtZDY0LkFwcEltYWdlCkdmcDFSV0p0QVJReDltcjJkajAvQVVUWGVlUmI1a0dQWkpoWSthWTNJalphTThCb2VmOC9RWUhEa09neUpMMTJ2QU1pclZXWVoyRUtaZzJOYWZxUENBPT0K",
-      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/download/v0.1.13/LuminaKraft.Launcher_0.1.13_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNVlLSjhXbjFxT3FZaWFSM0RQWnBhc3lHNmt1TDJDZ05ldWtJTXZvT3VtTXhCbk5tSHFMeDJSQmZmT3RWQ3c1R3hrSFE0cmhPRXJrODZNUE9Na2tVdGVtUU05RGZvSVFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDQzNTc1CWZpbGU6THVtaW5hS3JhZnQuTGF1bmNoZXJfMC4xLjE0X2FtZDY0LkFwcEltYWdlCXZlcnNpb246MC4xLjE0ClNMaC95NmZzaHgxZ1NVd1hud1RVMmwxbUZWbDBvOVZIT1h3SEY4K1FVODF0NUNmdnFVdEQ5OHdkeHo5UjNMSHpRcEVNVkhkRDB5c3JXM1FUMUp1QkNBPT0K",
+      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/download/v0.1.14/LuminaKraft.Launcher_0.1.14_amd64.AppImage"
     },
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNVlLSjhXbjFxT2lnT1o5Ky9qbkxUMWNjYjBjNEhiZFNZdnhETk5mSkpGQk9QN01IT1ZXeXFkVjNPdG4wMUV0ajVNbTFUSzM1dmRvakRPV2tPS21ka1BnU3orMHlRd1FNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjY0NDU1CWZpbGU6THVtaW5hS3JhZnQgTGF1bmNoZXIuYXBwLnRhci5negp3WTZRTU9Oc3VmajB2R2QvWHJ3THAvNGdscm9RNk1GTFFHaG5MSkpLK09TdWZ6WlJXN0czamdYcStrbEh1aGZrVTBoMVV0YXAzWFNtQVFIS1ArMlFEUT09Cg==",
-      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/download/v0.1.13/LuminaKraft.Launcher_aarch64.app.tar.gz"
-    },
-    "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNVlLSjhXbjFxT3BBb2YvTG1VOGYxYThYOG5yMXp6MjJOYy90QSttY0JjdWtwRldSVUdvYnJMb2hJSCtRaU5vdEFBN0xObUFzTnJJR013cGx5NTdkSVVhcFF5Q0o0REFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjY0NDY5CWZpbGU6THVtaW5hS3JhZnQgTGF1bmNoZXJfMC4xLjEzX3g2NC1zZXR1cC5leGUKU2grd2ZQaXRJc1Rhc2ljbXhUZm96SURlcUdIbkpZV1FvNFRtaWJ2UmUvOVRhdVl6SkFRQmg2cEZPVnRha2FoVitXRkE0QW03dURwZG1FZUU4UnRWQWc9PQo=",
-      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/download/v0.1.13/LuminaKraft.Launcher_0.1.13_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNVlLSjhXbjFxT3NBR2lJZ3BFQW9oWUFRcWt6YmNidnE2Rk1FVk1HbFVoV0xpZURFbTd6c0FVa2lpM3ZiVTF2MkdNbHJiMURaVzlxbTNLTjBWOS9tQlltK09NRStvRkFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDQzNTc1CWZpbGU6THVtaW5hS3JhZnQuTGF1bmNoZXJfYWFyY2g2NC5hcHAudGFyLmd6CXZlcnNpb246MC4xLjE0CjdrNGRiVnBBa0laTk84MHd6U251VnR5QXFiWWZKMGZIQm9mNkRxQ2x4M1V5RzYzbVQwejlybllicEJPMEd4TXhDQWdjbjFFcnI5Q2NjSkRtSXovc0RnPT0K",
+      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/download/v0.1.14/LuminaKraft.Launcher_aarch64.app.tar.gz"
     },
     "darwin-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNVlLSjhXbjFxT3RnZ1BhanNxMnV4dUhrd0JLUFRGa0EwUEpPMjJoTXd2VHZ3ZGszQWo4TkdBVExpRG1GWWhRQ09rWGJTSGxBdWJvRFBxNzBWTXlDZm42L1dDYmJSSUFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjY0NDcwCWZpbGU6THVtaW5hS3JhZnQgTGF1bmNoZXIuYXBwLnRhci5negp1a1VlTFFLQUxrZmVFclRlTm53WFBrUlJoWk9CRFFZaHN2WjdBb1Njbm9yLzdudHp1c2pmZXhlOEV5WnR3ZUp3aVdicGZEVDRUM0xPSmNNaWN2b1BEdz09Cg==",
-      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/download/v0.1.13/LuminaKraft.Launcher_x64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNVlLSjhXbjFxT2k2OCt3b2NCVkRTQnVmQlFEVE9GbnV0QmcxTHlPVmtMaFpZUklubjFUMWFXc1pUZWFwRlN1RFlCTm4zYlhMTjM5WnluZFJjWXRvQUt3KzY4MXFuNWdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDQzNTc2CWZpbGU6THVtaW5hS3JhZnQuTGF1bmNoZXJfeDY0LmFwcC50YXIuZ3oJdmVyc2lvbjowLjEuMTQKRHJMN1FGTFF0R2RGMFl4ZVZvVkoxaFdqbUsra0FxdnhvR0NIUFBlRjlMdTJySDNNMXh2YlRpSUwwM2hzM2ZaZWNSV2MydXNxMy9WVFhiVytFNURKQkE9PQo=",
+      "url": "https://github.com/LuminaKraft/LuminaKraftLauncher/releases/download/v0.1.14/LuminaKraft.Launcher_x64.app.tar.gz"
     }
   }
 }
