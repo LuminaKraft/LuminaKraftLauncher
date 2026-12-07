@@ -41,6 +41,18 @@ Open the modpack options and press 'Reinstall modpack' ('Repair' only fixes Mine
 
 ---
 
+## Microsoft Unavailable
+
+**Error patterns:** `microsoft_auth_unavailable`
+
+**Solution:**
+
+Microsoft could not be reached to renew your session, so the game was not started. Your account stays signed in.
+
+Check your internet connection and press Play again in a few minutes, or switch to offline mode.
+
+---
+
 ## Microsoft Session Expired
 
 **Error patterns:** `microsoft_session_expired`
@@ -311,32 +323,72 @@ The Java that the launcher downloaded is incomplete: an antivirus probably quara
 
 ---
 
-## No Internet Connection
+## Secure Connection Rejected
 
-**Error patterns:** `^preflight:network_offline$`
+**Error patterns:** `TLS_CERTIFICATE_ERROR`, `^preflight:network_certificate$`
 
 **Solution:**
 
-The launcher cannot reach the internet, so the download was not started.
+The security certificate of a download server was not accepted, so nothing was downloaded.
 
-1. Check your Wi-Fi or cable
-2. If you use a VPN or proxy, try without it
+1. Check that the date and time of your computer are correct
+2. Disable HTTPS scanning in your antivirus, or try another network
 3. Click Retry
 
 ---
 
-## Download Server Blocked
+## Server Address Not Found
+
+**Error patterns:** `^preflight:network_dns$`
+
+**Solution:**
+
+The launcher could not find the address of: {{detail}}.
+
+1. Check your internet connection
+2. If you use a VPN, proxy or custom DNS, try without it
+3. Click Retry
+
+---
+
+## Connection Refused
+
+**Error patterns:** `^preflight:network_refused$`
+
+**Solution:**
+
+The connection to {{detail}} was refused.
+
+1. If you use a proxy, check that it is running
+2. Check your firewall or antivirus
+3. Click Retry
+
+---
+
+## Server Not Responding
+
+**Error patterns:** `^preflight:network_timeout$`
+
+**Solution:**
+
+{{detail}} did not answer in time.
+
+1. Check your internet connection
+2. Wait a few minutes: the server may be busy
+3. Click Retry
+
+---
+
+## Could Not Connect
 
 **Error patterns:** `^preflight:network_blocked$`
 
 **Solution:**
 
-Your network does not let the launcher reach: {{detail}}.
+The launcher could not connect to: {{detail}}.
 
-This usually happens on school/work networks or with an antivirus web shield.
-
-1. Try another network (e.g. your phone hotspot)
-2. Allow those addresses in your antivirus or firewall
+1. Check your internet connection
+2. Check your proxy, firewall or antivirus, or try another network
 3. Click Retry
 
 ---

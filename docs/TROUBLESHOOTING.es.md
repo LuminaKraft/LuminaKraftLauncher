@@ -41,6 +41,18 @@ Abre las opciones del modpack y pulsa «Reinstalar modpack» («Reparar» solo a
 
 ---
 
+## Microsoft no disponible
+
+**Error patterns:** `microsoft_auth_unavailable`
+
+**Solución:**
+
+No se pudo contactar con Microsoft para renovar tu sesión, así que no se ha abierto el juego. Tu cuenta sigue conectada.
+
+Revisa tu conexión y pulsa Jugar de nuevo en unos minutos, o cambia al modo offline.
+
+---
+
 ## Sesión de Microsoft caducada
 
 **Error patterns:** `microsoft_session_expired`
@@ -311,32 +323,72 @@ El Java que descargó el launcher está incompleto: probablemente el antivirus l
 
 ---
 
-## Sin conexión a internet
+## Conexión segura rechazada
 
-**Error patterns:** `^preflight:network_offline$`
+**Error patterns:** `TLS_CERTIFICATE_ERROR`, `^preflight:network_certificate$`
 
 **Solución:**
 
-El launcher no puede conectarse a internet, así que no se ha empezado la descarga.
+No se ha aceptado el certificado de seguridad de un servidor de descarga, así que no se ha descargado nada.
 
-1. Revisa el Wi-Fi o el cable
-2. Si usas una VPN o un proxy, prueba sin él
+1. Comprueba que la fecha y la hora del equipo son correctas
+2. Desactiva el análisis HTTPS del antivirus o prueba otra red
 3. Haz clic en Reintentar
 
 ---
 
-## Servidor de descarga bloqueado
+## No se encuentra el servidor
+
+**Error patterns:** `^preflight:network_dns$`
+
+**Solución:**
+
+El launcher no ha podido localizar la dirección de: {{detail}}.
+
+1. Revisa tu conexión a internet
+2. Si usas una VPN, un proxy o un DNS propio, prueba sin él
+3. Haz clic en Reintentar
+
+---
+
+## Conexión rechazada
+
+**Error patterns:** `^preflight:network_refused$`
+
+**Solución:**
+
+Se ha rechazado la conexión con {{detail}}.
+
+1. Si usas un proxy, comprueba que está funcionando
+2. Revisa el firewall o el antivirus
+3. Haz clic en Reintentar
+
+---
+
+## El servidor no responde
+
+**Error patterns:** `^preflight:network_timeout$`
+
+**Solución:**
+
+{{detail}} no ha respondido a tiempo.
+
+1. Revisa tu conexión a internet
+2. Espera unos minutos: puede que el servidor esté saturado
+3. Haz clic en Reintentar
+
+---
+
+## No se pudo conectar
 
 **Error patterns:** `^preflight:network_blocked$`
 
 **Solución:**
 
-Tu red no deja al launcher conectarse a: {{detail}}.
+El launcher no ha podido conectarse a: {{detail}}.
 
-Suele pasar en redes de institutos o trabajos, o con el escudo web del antivirus.
-
-1. Prueba otra red (por ejemplo, los datos del móvil)
-2. Permite esas direcciones en el antivirus o el firewall
+1. Revisa tu conexión a internet
+2. Revisa el proxy, el firewall o el antivirus, o prueba otra red
 3. Haz clic en Reintentar
 
 ---
