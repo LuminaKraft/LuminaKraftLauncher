@@ -48,6 +48,15 @@ pub(crate) async fn run_install(app: tauri::AppHandle, modpack: Modpack, setting
     // The id becomes the instance folder, which a cancel deletes
     validate_modpack_id(&modpack.id).map_err(|e| anyhow::anyhow!(e))?;
     let emit_progress = install_progress_emitter(app.clone(), modpack.id.clone(), kind);
+    let (notice_app, notice_id) = (app.clone(), modpack.id.clone());
+    let progress = emit_progress.clone();
+    let install_progress = move |message: String, percentage: f32, step: String| {
+        if step != launcher::KEPT_MODIFIED_STEP {
+            return progress(message, percentage, step);
+        }
+        let files: Vec<String> = serde_json::from_str(&message).unwrap_or_default();
+        let _ = notice_app.emit("modified-files-kept", serde_json::json!({ "modpackId": notice_id, "files": files }));
+    };
     let backup_enabled = settings.backup_worlds_before_update != Some(false);
     let (backup_app, backup_id, backup_progress) = (app.clone(), modpack.id.clone(), emit_progress.clone());
     let before_install = async move {
@@ -55,7 +64,7 @@ pub(crate) async fn run_install(app: tauri::AppHandle, modpack: Modpack, setting
             backup_worlds_before_install(&backup_app, &backup_id, &backup_progress).await;
         }
     };
-    launcher::install_modpack_cancellable(modpack, settings, emit_progress, force_clean_install, before_install).await
+    launcher::install_modpack_cancellable(modpack, settings, install_progress, force_clean_install, before_install).await
 }
 
 /// Sets the flag when dropped: a cancelled install drops the backup future, and the

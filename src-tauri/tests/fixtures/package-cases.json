@@ -1,0 +1,378 @@
+[
+ {
+  "name": "plain instance folder",
+  "ok": true,
+  "files": {
+   "mods/a.jar": "x",
+   "config/a.toml": "x",
+   "options.txt": "x",
+   "minecraftinstance.json": "x",
+   "lkpiece_mapa/x.dat": "x"
+  }
+ },
+ {
+  "name": "plain configs only",
+  "ok": true,
+  "files": {
+   "config/a.toml": "x"
+  }
+ },
+ {
+  "name": "plain player settings only",
+  "ok": true,
+  "files": {
+   "options.txt": "x",
+   "servers.dat": "x"
+  }
+ },
+ {
+  "name": "plain extra folder beside mods",
+  "ok": true,
+  "files": {
+   "mods/a.jar": "x",
+   "extra/readme.txt": "x"
+  }
+ },
+ {
+  "name": "plain installer jar beside mods",
+  "ok": true,
+  "files": {
+   "mods/a.jar": "x",
+   "forge-installer.jar": "x"
+  }
+ },
+ {
+  "name": "plain macOS metadata ignored",
+  "ok": true,
+  "files": {
+   "mods/a.jar": "x",
+   "__MACOSX/mods/a.jar": "x",
+   "mods/.DS_Store": "x"
+  }
+ },
+ {
+  "name": "plain wrapped pack",
+  "ok": false,
+  "files": {
+   "Pack/mods/a.jar": "x",
+   "Pack/config/a.toml": "x"
+  }
+ },
+ {
+  "name": "plain wrapped configs",
+  "ok": false,
+  "files": {
+   "Pack/config/a.toml": "x"
+  }
+ },
+ {
+  "name": "plain wrapped mods with root readme",
+  "ok": false,
+  "files": {
+   "Pack/mods/a.jar": "x",
+   "readme.txt": "x"
+  }
+ },
+ {
+  "name": "plain folder of jars",
+  "ok": false,
+  "files": {
+   "MyMods/a.jar": "x",
+   "MyMods/b.jar": "x"
+  }
+ },
+ {
+  "name": "plain loose jars",
+  "ok": false,
+  "files": {
+   "a.jar": "x",
+   "b.jar": "x"
+  }
+ },
+ {
+  "name": "plain nested curseforge",
+  "ok": false,
+  "files": {
+   "Pack/manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}], \"overrides\": \"overrides\"}",
+   "Pack/overrides/mods/a.jar": "x"
+  }
+ },
+ {
+  "name": "plain overrides without manifest",
+  "ok": false,
+  "files": {
+   "overrides/mods/a.jar": "x"
+  }
+ },
+ {
+  "name": "curseforge references only",
+  "ok": true,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}], \"overrides\": \"overrides\"}",
+   "modlist.html": "x"
+  }
+ },
+ {
+  "name": "curseforge private mods",
+  "ok": true,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [], \"overrides\": \"overrides\"}",
+   "overrides/mods/private.jar": "x",
+   "luminakraft-tiers.json": "x"
+  }
+ },
+ {
+  "name": "curseforge custom folder",
+  "ok": true,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}], \"overrides\": \"custom\"}",
+   "custom/mods/a.jar": "x",
+   "server-overrides/mods/s.jar": "x"
+  }
+ },
+ {
+  "name": "curseforge jars at root",
+  "ok": false,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}], \"overrides\": \"overrides\"}",
+   "mods/a.jar": "x"
+  }
+ },
+ {
+  "name": "curseforge wrong folder",
+  "ok": false,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}], \"overrides\": \"custom\"}",
+   "overrides/mods/a.jar": "x"
+  }
+ },
+ {
+  "name": "curseforge missing declared folder",
+  "ok": false,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}], \"overrides\": \"custom\"}",
+   "overrides/config/a.toml": "x"
+  }
+ },
+ {
+  "name": "curseforge unsafe folder",
+  "ok": false,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}], \"overrides\": \"../x\"}"
+  }
+ },
+ {
+  "name": "curseforge folder differs in case",
+  "ok": true,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}], \"overrides\": \"overrides\"}",
+   "Overrides/mods/a.jar": "x"
+  }
+ },
+ {
+  "name": "curseforge broken json",
+  "ok": false,
+  "files": {
+   "manifest.json": "{ nope",
+   "overrides/mods/a.jar": "x"
+  }
+ },
+ {
+  "name": "curseforge empty object",
+  "ok": false,
+  "files": {
+   "manifest.json": "{}"
+  }
+ },
+ {
+  "name": "curseforge without manifestType",
+  "ok": false,
+  "files": {
+   "manifest.json": "{\"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}], \"overrides\": \"overrides\"}"
+  }
+ },
+ {
+  "name": "curseforge without manifestVersion",
+  "ok": false,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}], \"overrides\": \"overrides\"}"
+  }
+ },
+ {
+  "name": "curseforge without name",
+  "ok": false,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}], \"overrides\": \"overrides\"}"
+  }
+ },
+ {
+  "name": "curseforge without version",
+  "ok": false,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}], \"overrides\": \"overrides\"}"
+  }
+ },
+ {
+  "name": "curseforge without overrides",
+  "ok": false,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}]}"
+  }
+ },
+ {
+  "name": "curseforge without files",
+  "ok": false,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"overrides\": \"overrides\"}"
+  }
+ },
+ {
+  "name": "curseforge without minecraft",
+  "ok": false,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}], \"overrides\": \"overrides\"}"
+  }
+ },
+ {
+  "name": "curseforge file without required",
+  "ok": false,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}, \"files\": [{\"projectID\": 1, \"fileID\": 2}], \"overrides\": \"overrides\"}"
+  }
+ },
+ {
+  "name": "curseforge without modloader",
+  "ok": false,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": []}, \"files\": [{\"projectID\": 1, \"fileID\": 2, \"required\": true}], \"overrides\": \"overrides\"}"
+  }
+ },
+ {
+  "name": "modrinth",
+  "ok": true,
+  "files": {
+   "modrinth.index.json": "{\"formatVersion\": 1, \"game\": \"minecraft\", \"versionId\": \"1\", \"name\": \"p\", \"files\": [{\"path\": \"mods/a.jar\", \"hashes\": {\"sha1\": \"x\"}, \"downloads\": [\"https://example.invalid/a\"], \"fileSize\": 1}], \"dependencies\": {\"minecraft\": \"1.20.1\", \"forge\": \"47.4.29\"}}",
+   "overrides/config/a.toml": "x",
+   "client-overrides/mods/c.jar": "x"
+  }
+ },
+ {
+  "name": "modrinth jars at root",
+  "ok": false,
+  "files": {
+   "modrinth.index.json": "{\"formatVersion\": 1, \"game\": \"minecraft\", \"versionId\": \"1\", \"name\": \"p\", \"files\": [{\"path\": \"mods/a.jar\", \"hashes\": {\"sha1\": \"x\"}, \"downloads\": [\"https://example.invalid/a\"], \"fileSize\": 1}], \"dependencies\": {\"minecraft\": \"1.20.1\", \"forge\": \"47.4.29\"}}",
+   "mods/a.jar": "x"
+  }
+ },
+ {
+  "name": "modrinth other game",
+  "ok": false,
+  "files": {
+   "modrinth.index.json": "{\"formatVersion\": 1, \"game\": \"other\", \"versionId\": \"1\", \"name\": \"p\", \"files\": [{\"path\": \"mods/a.jar\", \"hashes\": {\"sha1\": \"x\"}, \"downloads\": [\"https://example.invalid/a\"], \"fileSize\": 1}], \"dependencies\": {\"minecraft\": \"1.20.1\", \"forge\": \"47.4.29\"}}"
+  }
+ },
+ {
+  "name": "modrinth without formatVersion",
+  "ok": false,
+  "files": {
+   "modrinth.index.json": "{\"game\": \"minecraft\", \"versionId\": \"1\", \"name\": \"p\", \"files\": [{\"path\": \"mods/a.jar\", \"hashes\": {\"sha1\": \"x\"}, \"downloads\": [\"https://example.invalid/a\"], \"fileSize\": 1}], \"dependencies\": {\"minecraft\": \"1.20.1\", \"forge\": \"47.4.29\"}}"
+  }
+ },
+ {
+  "name": "modrinth without versionId",
+  "ok": false,
+  "files": {
+   "modrinth.index.json": "{\"formatVersion\": 1, \"game\": \"minecraft\", \"name\": \"p\", \"files\": [{\"path\": \"mods/a.jar\", \"hashes\": {\"sha1\": \"x\"}, \"downloads\": [\"https://example.invalid/a\"], \"fileSize\": 1}], \"dependencies\": {\"minecraft\": \"1.20.1\", \"forge\": \"47.4.29\"}}"
+  }
+ },
+ {
+  "name": "modrinth without name",
+  "ok": false,
+  "files": {
+   "modrinth.index.json": "{\"formatVersion\": 1, \"game\": \"minecraft\", \"versionId\": \"1\", \"files\": [{\"path\": \"mods/a.jar\", \"hashes\": {\"sha1\": \"x\"}, \"downloads\": [\"https://example.invalid/a\"], \"fileSize\": 1}], \"dependencies\": {\"minecraft\": \"1.20.1\", \"forge\": \"47.4.29\"}}"
+  }
+ },
+ {
+  "name": "modrinth without files",
+  "ok": false,
+  "files": {
+   "modrinth.index.json": "{\"formatVersion\": 1, \"game\": \"minecraft\", \"versionId\": \"1\", \"name\": \"p\", \"dependencies\": {\"minecraft\": \"1.20.1\", \"forge\": \"47.4.29\"}}"
+  }
+ },
+ {
+  "name": "modrinth without dependencies",
+  "ok": false,
+  "files": {
+   "modrinth.index.json": "{\"formatVersion\": 1, \"game\": \"minecraft\", \"versionId\": \"1\", \"name\": \"p\", \"files\": [{\"path\": \"mods/a.jar\", \"hashes\": {\"sha1\": \"x\"}, \"downloads\": [\"https://example.invalid/a\"], \"fileSize\": 1}]}"
+  }
+ },
+ {
+  "name": "modrinth without modloader",
+  "ok": false,
+  "files": {
+   "modrinth.index.json": "{\"formatVersion\": 1, \"game\": \"minecraft\", \"versionId\": \"1\", \"name\": \"p\", \"files\": [{\"path\": \"mods/a.jar\", \"hashes\": {\"sha1\": \"x\"}, \"downloads\": [\"https://example.invalid/a\"], \"fileSize\": 1}], \"dependencies\": {\"minecraft\": \"1.20.1\"}}"
+  }
+ },
+ {
+  "name": "modrinth without minecraft",
+  "ok": false,
+  "files": {
+   "modrinth.index.json": "{\"formatVersion\": 1, \"game\": \"minecraft\", \"versionId\": \"1\", \"name\": \"p\", \"files\": [{\"path\": \"mods/a.jar\", \"hashes\": {\"sha1\": \"x\"}, \"downloads\": [\"https://example.invalid/a\"], \"fileSize\": 1}], \"dependencies\": {\"forge\": \"47\"}}"
+  }
+ },
+ {
+  "name": "modrinth escaping path",
+  "ok": false,
+  "files": {
+   "modrinth.index.json": "{\"formatVersion\": 1, \"game\": \"minecraft\", \"versionId\": \"1\", \"name\": \"p\", \"files\": [{\"path\": \"../a.jar\", \"hashes\": {\"sha1\": \"x\"}, \"downloads\": [], \"fileSize\": 1}], \"dependencies\": {\"minecraft\": \"1.20.1\", \"forge\": \"47.4.29\"}}"
+  }
+ },
+ {
+  "name": "modrinth instance record path",
+  "ok": false,
+  "files": {
+   "modrinth.index.json": "{\"formatVersion\": 1, \"game\": \"minecraft\", \"versionId\": \"1\", \"name\": \"p\", \"files\": [{\"path\": \"Instance.json\", \"hashes\": {\"sha1\": \"x\"}, \"downloads\": [\"https://example.invalid/a\"], \"fileSize\": 1}], \"dependencies\": {\"minecraft\": \"1.20.1\", \"forge\": \"47.4.29\"}}"
+  }
+ },
+ {
+  "name": "modrinth folder differs in case",
+  "ok": true,
+  "files": {
+   "modrinth.index.json": "{\"formatVersion\": 1, \"game\": \"minecraft\", \"versionId\": \"1\", \"name\": \"p\", \"files\": [{\"path\": \"mods/a.jar\", \"hashes\": {\"sha1\": \"x\"}, \"downloads\": [\"https://example.invalid/a\"], \"fileSize\": 1}], \"dependencies\": {\"minecraft\": \"1.20.1\", \"forge\": \"47.4.29\"}}",
+   "Overrides/mods/a.jar": "x"
+  }
+ },
+ {
+  "name": "plain mods folder differs in case",
+  "ok": true,
+  "files": {
+   "Mods/a.jar": "x",
+   "installer.jar": "x"
+  }
+ },
+ {
+  "name": "plain two spellings of one folder holding one name",
+  "ok": false,
+  "files": {
+   "mods/a.jar": "x",
+   "Mods/a.jar": "y"
+  }
+ },
+ {
+  "name": "plain two spellings of one folder holding different names",
+  "ok": true,
+  "files": {
+   "mods/a.jar": "x",
+   "Mods/b.jar": "y"
+  }
+ },
+ {
+  "name": "curseforge colliding overrides",
+  "ok": false,
+  "files": {
+   "manifest.json": "{\"manifestType\": \"minecraftModpack\", \"manifestVersion\": 1, \"name\": \"p\", \"version\": \"1\", \"overrides\": \"overrides\", \"files\": [], \"minecraft\": {\"version\": \"1.20.1\", \"modLoaders\": [{\"id\": \"forge-47.4.29\", \"primary\": true}]}}",
+   "overrides/config/a.toml": "x",
+   "overrides/Config/a.toml": "y"
+  }
+ }
+]

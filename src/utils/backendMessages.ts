@@ -19,17 +19,30 @@ export function translateInstallPolicyError(error: unknown, t: Translate): strin
     }
   }
 
-  const conflict = message.match(/\bINSTALL_FILE_CONFLICT: (\[[^\n]*\])/);
+  // Rust reports these two with the file or id that caused them
+  const unresolved = message.match(/\bINSTANCE_OPTIONAL_FILE_UNRESOLVED: [^\n]*?so ([^\n]+?) cannot be retired safely/);
+  if (unresolved) return t('errors.reason.optionalFileUnresolved', { path: unresolved[1] });
+  const missing = message.match(/\bINSTANCE_REQUIRED_FILE_MISSING: ([^\n]+)/);
+  if (missing) {
+    // CurseForge reports a whole JSON record: the player only needs the file name
+    const name = missing[1].match(/"fileName":("(?:[^"\\]|\\.)*")/);
+    return t('errors.reason.requiredFileMissing', { path: name ? JSON.parse(name[1]) : missing[1].trim() });
+  }
+
+  const conflict = message.match(/\bINSTALL_FILE_CONFLICT: (\[[^\n]*\])(?: reason=(inventory|repair))?/);
   if (!conflict) return null;
+  const key = conflict[2] === 'inventory' ? 'errors.reason.inventoryUntrusted'
+    : conflict[2] === 'repair' ? 'errors.reason.repairIncomplete'
+    : 'errors.reason.installFileConflict';
   try {
     const paths: unknown = JSON.parse(conflict[1]);
     if (Array.isArray(paths) && paths.every(path => typeof path === 'string')) {
-      return t('errors.reason.installFileConflict', { paths: paths.join(', ') });
+      return t(key, { paths: paths.join(', ') });
     }
   } catch {
     // Match the error even if an older backend returned paths in a different format.
   }
-  return t('errors.reason.installFileConflict', { paths: conflict[1] });
+  return t(key, { paths: conflict[1] });
 }
 
 const INTEGRITY_PATTERNS: Array<[RegExp, string]> = [

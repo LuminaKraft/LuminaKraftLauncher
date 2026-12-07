@@ -10,6 +10,7 @@ pub mod modrinth;
 pub mod plain;
 pub mod extraction;
 pub mod integrity;
+pub mod layout;
 pub mod tiers;
  
 pub use extraction::extract_zip;
@@ -21,7 +22,8 @@ pub struct ManifestText {
     /// `modrinth.index.json` (a `.mrpack`) rather than CurseForge's `manifest.json`
     pub is_modrinth: bool,
     pub manifest: String,
-    /// Files the pack already brings in `overrides/mods/` and `overrides/resourcepacks/`
+    /// Mods and resource packs the pack already brings in its overrides folder, listed as
+    /// `overrides/…` whatever the folder is called in the manifest
     pub override_files: Vec<String>,
 }
 
@@ -70,13 +72,18 @@ fn read_manifest(zip_path: &std::path::Path, purpose: ManifestPurpose) -> anyhow
         read.map_err(|e| anyhow::anyhow!("Could not read {} from the ZIP: {}", name, e))?;
         let override_files = match purpose {
             ManifestPurpose::Detect => Vec::new(),
-            ManifestPurpose::Preview => archive
-                .file_names().collect::<std::result::Result<Vec<_>, _>>()?
-                .into_iter()
-                .filter(|name| name.starts_with("overrides/mods/") || name.starts_with("overrides/resourcepacks/"))
-                .filter(|name| !name.ends_with('/'))
-                .map(std::borrow::Cow::into_owned)
-                .collect(),
+            ManifestPurpose::Preview => {
+                let folder = if is_modrinth { "overrides".to_owned() } else { layout::declared_overrides(&manifest) };
+                archive
+                    .file_names().collect::<std::result::Result<Vec<_>, _>>()?
+                    .into_iter()
+                    .filter(|name| !name.ends_with('/'))
+                    .filter(|name| layout::is_inside(name, &folder))
+                    .map(|name| name[folder.len() + 1..].to_owned())
+                    .filter(|rest| rest.starts_with("mods/") || rest.starts_with("resourcepacks/"))
+                    .map(|rest| format!("overrides/{rest}"))
+                    .collect()
+            }
         };
         return Ok(Some(ManifestText { is_modrinth, manifest, override_files }));
     }

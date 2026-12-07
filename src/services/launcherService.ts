@@ -205,11 +205,12 @@ class LauncherService {
    * servers reachable). Returns the problems found; empty when everything is fine
    * or when the check itself can't run.
    */
-  async runPreflight(downloadUrls: string[]): Promise<{ code: string; detail: string }[]> {
+  async runPreflight(downloadUrls: string[], game?: { minecraftVersion: string; modloader: string; modloaderVersion: string }): Promise<{ code: string; detail: string }[]> {
     if (!isTauriContext()) return [];
     try {
       return await safeInvoke<{ code: string; detail: string }[]>('preflight_check', {
         downloadUrls: downloadUrls.filter(url => /^https?:\/\//i.test(url)),
+        game,
       });
     } catch (error) {
       console.warn('Preflight check could not run, continuing:', error);
@@ -238,20 +239,33 @@ class LauncherService {
         microsoftAccount: { ...account, accessToken: '', refreshToken: '', [SECURE_TOKENS_FLAG]: true },
       };
       localStorage.setItem('LuminaKraftLauncher_settings', JSON.stringify(withoutTokens));
-      safeInvoke('secure_store_set', { key: SECURE_MICROSOFT_KEY, value: JSON.stringify(account) })
-        .catch(error => {
+      this.queueSecureStore(
+        () => safeInvoke('secure_store_set', { key: SECURE_MICROSOFT_KEY, value: JSON.stringify(account) }),
+        error => {
           console.warn('Credential store unavailable, keeping Microsoft tokens in localStorage:', error);
           this.secureStoreAvailable = false;
-          localStorage.setItem('LuminaKraftLauncher_settings', JSON.stringify(settings));
-        });
+          // The settings as they are now: the player may have signed out meanwhile
+          localStorage.setItem('LuminaKraftLauncher_settings', JSON.stringify(this.userSettings));
+        },
+      );
       return;
     }
 
     localStorage.setItem('LuminaKraftLauncher_settings', JSON.stringify(settings));
-    if (!account && canUseSecureStore) {
+    if (!account && isTauriContext()) {
       // Signed out of Microsoft: remove the stored tokens too
-      safeInvoke('secure_store_delete', { key: SECURE_MICROSOFT_KEY }).catch(() => { /* nothing stored */ });
+      this.queueSecureStore(
+        () => safeInvoke('secure_store_delete', { key: SECURE_MICROSOFT_KEY }),
+        () => { /* nothing stored */ },
+      );
     }
+  }
+
+  /** Credential store changes run one at a time, in order: a slow write cannot undo a later delete */
+  private secureQueue: Promise<unknown> = Promise.resolve();
+
+  private queueSecureStore(operation: () => Promise<unknown>, onError: (_error: unknown) => void): void {
+    this.secureQueue = this.secureQueue.then(operation).catch(onError);
   }
 
   /**
@@ -270,6 +284,9 @@ class LauncherService {
 
     try {
       const stored = await safeInvoke<string | null>('secure_store_get', { key: SECURE_MICROSOFT_KEY });
+      // Signed out or signed in again while the store was answering
+      const latest = this.userSettings.microsoftAccount as typeof account;
+      if (!latest?.[SECURE_TOKENS_FLAG] || latest.uuid !== account.uuid) return;
       if (stored) {
         const tokens = JSON.parse(stored) as MicrosoftAccount;
         this.userSettings = {
@@ -1137,6 +1154,10 @@ class LauncherService {
       // We clone the object to avoid modifying the reference in modpacksData
       const modpackForLaunch = { ...modpack, urlModpackZip: '' };
       const transformedModpack = this.transformModpackForBackend(modpackForLaunch);
+      // The credential store may have failed at startup: try once more before launching
+      if ((this.userSettings.microsoftAccount as { [SECURE_TOKENS_FLAG]?: boolean } | undefined)?.[SECURE_TOKENS_FLAG]) {
+        await this.loadSecureSettings();
+      }
       const transformedSettings = await this.transformUserSettingsForBackend(this.userSettings);
 
 

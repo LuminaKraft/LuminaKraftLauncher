@@ -16,6 +16,29 @@ interface MgmtCacheEntry<T> {
   expiresAt: number;
 }
 
+export interface DeleteModpackResult {
+  success: boolean;
+  error?: string;
+  /** It was visible and has been left hidden */
+  hidden?: boolean;
+  imagesRemoved?: boolean;
+  unconfirmed?: boolean;
+}
+
+export type FeaturesOutcome = 'done' | 'failed' | 'partial' | 'unconfirmed';
+
+/** Equality of column values: JSON columns come back with their keys in any order */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const keys = Object.keys(a as object);
+  return keys.length === Object.keys(b as object).length
+    && keys.every(key => sameValue((a as any)[key], (b as any)[key]));
+}
+
+const sameFeature = (row: any, item: Record<string, unknown>) =>
+  ['title_i18n', 'description_i18n', 'icon', 'sort_order'].every(column => sameValue(row[column], item[column]));
+
 /**
  * Service for managing modpack creation and updates
  * Used by partners and community members
@@ -396,6 +419,7 @@ export class ModpackManagementService {
    * Create a new modpack
    */
   async createModpack(modpackData: {
+    id?: string;
     slug: string;
     category: 'official' | 'partner' | 'community';
     name: Record<string, string>; // { en: "...", es: "..." }
@@ -451,6 +475,7 @@ export class ModpackManagementService {
       const insertResult = await supabase
         .from('modpacks')
         .insert({
+          ...(modpackData.id && { id: modpackData.id }),
           slug: modpackData.slug,
           category,
           name_i18n: modpackData.name,
@@ -483,18 +508,7 @@ export class ModpackManagementService {
         return { success: false, error: error.message };
       }
 
-      // Official versions are created only after the backend verifies the archive.
-      // Coming soon modpacks don't need a version entry until they have a file
-      if (data?.id && !modpackData.isComingSoon && category !== 'official') {
-        await supabase
-          .from('modpack_versions')
-          .insert({
-            modpack_id: data.id,
-            version: modpackData.version,
-            changelog_i18n: { en: 'Initial release', es: 'Lanzamiento inicial' },
-            file_url: null // Will be updated after file upload
-          } as any);
-      }
+      // Version rows are created by the backend once it has the archive
 
       this.invalidateUserModpacks();
       return { success: true, modpackId: data?.id || '' };
@@ -639,8 +653,9 @@ export class ModpackManagementService {
       allowCustomResourcepacks: boolean;
       customProtectedPaths: string[];
       recommendedRam: number;
+      modloader: string;
     }>
-  ): Promise<{ success: boolean; error?: string }> {
+  ): Promise<{ success: boolean; error?: string; unconfirmed?: boolean }> {
     try {
       // Verify permissions first
       const permissionCheck = await this.verifyModpackOwnership(modpackId);
@@ -656,7 +671,9 @@ export class ModpackManagementService {
       if (updates.description) updateData.description_i18n = updates.description;
       if (updates.version) updateData.version = updates.version;
       if (updates.minecraftVersion) updateData.minecraft_version = updates.minecraftVersion;
+      if (updates.modloader) updateData.modloader = updates.modloader;
       if (updates.modloaderVersion) updateData.modloader_version = updates.modloaderVersion;
+      if (updates.primaryColor !== undefined) updateData.primary_color = updates.primaryColor || null;
       if (updates.gamemode !== undefined) updateData.gamemode = updates.gamemode;
       if (updates.serverIp !== undefined) updateData.server_ip = updates.serverIp;
       if (updates.isComingSoon !== undefined) updateData.is_coming_soon = updates.isComingSoon;
@@ -669,30 +686,26 @@ export class ModpackManagementService {
         // Set published_at and upload_status when making modpack public for the first time
         if (updates.isActive) {
           // Check if published_at is already set
-          const { data: modpack } = await supabase
+          const { data: modpack, error: readError } = await supabase
             .from('modpacks')
             .select('published_at, upload_status')
             .eq('id', modpackId)
             .single();
+          if (readError || !modpack) return { success: false, error: readError?.message ?? 'Modpack not found' };
 
-          if (modpack && !(modpack as any).published_at) {
+          if (!(modpack as any).published_at) {
             updateData.published_at = new Date().toISOString();
           }
           // Ensure upload_status is 'completed' so modpack is visible in public listings
-          if (modpack && (modpack as any).upload_status !== 'completed') {
+          if ((modpack as any).upload_status !== 'completed') {
             updateData.upload_status = 'completed';
           }
         }
       }
 
-      const { error }: any = await (supabase as any)
-        .from('modpacks')
-        .update(updateData)
-        .eq('id', modpackId);
-
-      if (error) {
-        console.error('Error updating modpack:', error);
-        return { success: false, error: error.message };
+      const written = await this.confirmUpdate(modpackId, updateData);
+      if (written !== 'saved') {
+        return { success: false, error: written === 'unknown' ? 'The change could not be confirmed' : written, ...(written === 'unknown' && { unconfirmed: true }) };
       }
 
       this.invalidateUserModpacks();
@@ -772,42 +785,106 @@ export class ModpackManagementService {
   }
 
   /**
-   * Create features for a modpack
+   * Replace a modpack's features. The new rows are written first and the previous ones are
+   * removed only once those are there; what the server holds afterwards decides the answer.
    */
-  async createModpackFeatures(
+  async replaceModpackFeatures(
     modpackId: string,
     features: Array<{
       title: Record<string, string>; // { en: "...", es: "..." }
       description?: Record<string, string>;
       icon?: string;
     }>
-  ): Promise<{ success: boolean; error?: string }> {
-    try {
-      if (features.length === 0) {
-        return { success: true };
+  ): Promise<FeaturesOutcome> {
+    const wanted = features.map((feature, index) => ({
+      modpack_id: modpackId,
+      title_i18n: feature.title,
+      description_i18n: feature.description || { en: '', es: '' },
+      icon: feature.icon || null,
+      sort_order: index
+    }));
+    const table = () => (supabase as any).from('modpack_features');
+    const read = async (): Promise<any[] | null> => {
+      try {
+        const { data, error } = await table().select('id, title_i18n, description_i18n, icon, sort_order').eq('modpack_id', modpackId);
+        return error ? null : data ?? null;
+      } catch {
+        return null;
       }
+    };
+    const remove = async (rows: any[]) => {
+      try {
+        if (rows.length) await table().delete().in('id', rows.map(row => row.id));
+      } catch (error) {
+        console.error('Error removing features:', error);
+      }
+    };
+    const isWanted = (row: any) => wanted.some(item => sameFeature(row, item));
+    const complete = (rows: any[]) => rows.length === wanted.length && wanted.every(item => rows.some(row => sameFeature(row, item)));
 
-      const featureRecords = features.map((feature, index) => ({
-        modpack_id: modpackId,
-        title_i18n: feature.title,
-        description_i18n: feature.description || { en: '', es: '' },
-        icon: feature.icon || null,
-        sort_order: index
-      }));
+    const before = await read();
+    if (!before) return 'failed';
+    if (complete(before)) return 'done';
+    const previous = new Set(before.map(row => row.id));
+    const isPrevious = (row: any) => previous.has(row.id);
+    // Takes back the rows of this attempt, leaving the previous ones as they were
+    const undo = async (rows: any[]): Promise<FeaturesOutcome> => {
+      await remove(rows.filter(row => !isPrevious(row) && isWanted(row)));
+      const left = await read();
+      if (!left) return 'unconfirmed';
+      return left.length === before.length && left.every(isPrevious) ? 'failed' : 'partial';
+    };
 
-      const { error } = await supabase
-        .from('modpack_features')
-        .insert(featureRecords as any) as { error: any };
-
-      if (error) {
+    let answered = true;
+    if (wanted.length) {
+      try {
+        const { error } = await table().insert(wanted);
+        if (error) console.error('Error creating features:', error);
+      } catch (error) {
+        answered = false;
         console.error('Error creating features:', error);
-        return { success: false, error: error.message };
       }
+      const rows = await read();
+      if (!rows) return 'unconfirmed';
+      const added = rows.filter(row => !isPrevious(row) && isWanted(row));
+      if (!complete(added)) {
+        // With no answer, the insert may still arrive
+        if (!added.length) return answered ? 'failed' : 'unconfirmed';
+        return undo(rows);
+      }
+    }
 
-      return { success: true };
+    await remove(before);
+    const final = await read();
+    if (!final) return 'unconfirmed';
+    const old = final.filter(isPrevious);
+    if (!old.length) return complete(final) ? 'done' : 'partial';
+    // Nothing was removed: better the previous features than both lists
+    return old.length === before.length && wanted.length ? undo(final) : 'partial';
+  }
+
+  /**
+   * Writes the columns and makes sure they are there: an update that matches no row (refused
+   * by row security) reports no error, and a lost answer may follow a successful write.
+   */
+  private async confirmUpdate(modpackId: string, updateData: Record<string, unknown>): Promise<string> {
+    let failure = 'No modpack row was updated';
+    try {
+      const { data, error }: any = await (supabase as any)
+        .from('modpacks').update(updateData).eq('id', modpackId).select('id');
+      if (!error && data?.length) return 'saved';
+      if (error) failure = error.message;
     } catch (error) {
-      console.error('Error creating features:', error);
-      return { success: false, error: 'Failed to create features' };
+      failure = String(error);
+    }
+    const columns = Object.keys(updateData).filter(column => column !== 'published_at');
+    try {
+      const { data, error }: any = await (supabase as any)
+        .from('modpacks').select(columns.join(', ')).eq('id', modpackId).maybeSingle();
+      if (error) return 'unknown';
+      return data && columns.every(column => sameValue(data[column], updateData[column])) ? 'saved' : failure;
+    } catch {
+      return 'unknown';
     }
   }
 
@@ -1014,40 +1091,23 @@ export class ModpackManagementService {
   }
 
   /**
-   * Delete a modpack feature
-   */
-  async deleteModpackFeature(featureId: string): Promise<{ success: boolean; error?: string }> {
-    try {
-      const { error } = await supabase
-        .from('modpack_features')
-        .delete()
-        .eq('id', featureId);
-
-      if (error) {
-        console.error('Error deleting feature:', error);
-        return { success: false, error: error.message };
-      }
-
-      return { success: true };
-    } catch (error) {
-      console.error('Error deleting feature:', error);
-      return { success: false, error: 'Failed to delete feature' };
-    }
-  }
-
-  /**
    * Delete a modpack image
    */
   async deleteModpackImage(imageId: string): Promise<{ success: boolean; error?: string }> {
     try {
-      const { error } = await supabase
+      const { data, error }: any = await (supabase as any)
         .from('modpack_images')
         .delete()
-        .eq('id', imageId);
+        .eq('id', imageId)
+        .select('id');
 
       if (error) {
         console.error('Error deleting image:', error);
         return { success: false, error: error.message };
+      }
+      if (!data?.length) {
+        const check: any = await (supabase as any).from('modpack_images').select('id').eq('id', imageId).maybeSingle();
+        if (check.error || check.data) return { success: false, error: 'The image was not deleted' };
       }
 
       return { success: true };
@@ -1089,7 +1149,9 @@ export class ModpackManagementService {
   /**
    * Delete a modpack and all its associated files from R2
    */
-  async deleteModpack(modpackId: string): Promise<{ success: boolean; error?: string }> {
+  async deleteModpack(modpackId: string): Promise<DeleteModpackResult> {
+    // Set once the modpack is hidden, so that no way out of here leaves that unsaid
+    let leftHidden = false;
     try {
 
       // Get authenticated user from Supabase
@@ -1112,6 +1174,7 @@ export class ModpackManagementService {
           partner_id,
           logo_url,
           banner_url,
+          is_active,
           modpack_versions (
             file_url
           )
@@ -1168,6 +1231,14 @@ export class ModpackManagementService {
         return { success: false, error: 'Insufficient permissions to delete this modpack' };
       }
 
+
+      // Hidden first, so players never see it half removed. This also proves the write is
+      // allowed before any image is touched.
+      const hidden = await this.updateModpack(modpackId, { isActive: false });
+      if (!hidden.success) return { success: false, error: hidden.error, unconfirmed: hidden.unconfirmed };
+      const wasActive = modpack.is_active === true;
+      leftHidden = wasActive;
+      let imagesTouched = false;
 
       // Get all screenshot paths
       const { data: images, error: imagesError } = await supabase
@@ -1229,6 +1300,8 @@ export class ModpackManagementService {
           };
 
 
+          const hasImages = Boolean(modpack.logo_url || modpack.banner_url || images?.length);
+          imagesTouched = hasImages;
           const response = await fetch(functionUrl, {
             method: 'POST',
             headers: {
@@ -1239,6 +1312,8 @@ export class ModpackManagementService {
           });
 
 
+          // A refusal removes nothing; any other answer may have removed some
+          if (response.status >= 400 && response.status < 500) imagesTouched = false;
           if (!response.ok) {
             const errorText = await response.text();
             console.error('❌ Failed to delete files from R2:', response.status, errorText);
@@ -1251,21 +1326,36 @@ export class ModpackManagementService {
       }
 
       // Delete modpack from database (cascade will delete related records)
-      const { error: deleteError } = await supabase
-        .from('modpacks')
-        .delete()
-        .eq('id', modpackId);
+      let failure = 'No modpack row was deleted';
+      try {
+        const { data, error: deleteError }: any = await (supabase as any)
+          .from('modpacks')
+          .delete()
+          .eq('id', modpackId)
+          .select('id');
+        if (deleteError) failure = deleteError.message;
+        else if (data?.length) failure = '';
+      } catch (error) {
+        failure = String(error);
+      }
 
-      if (deleteError) {
-        console.error('Error deleting modpack from database:', deleteError);
-        return { success: false, error: deleteError.message };
+      if (failure) {
+        console.error('Error deleting modpack from database:', failure);
+        const check: any = await (supabase as any).from('modpacks').select('id').eq('id', modpackId).maybeSingle();
+        if (check.error) return { success: false, error: failure, unconfirmed: true, hidden: wasActive };
+        if (check.data) {
+          // With its images intact it can go back to how it was
+          const restored = wasActive && !imagesTouched && (await this.updateModpack(modpackId, { isActive: true })).success;
+          this.invalidateUserModpacks();
+          return { success: false, error: failure, hidden: wasActive && !restored, imagesRemoved: imagesTouched };
+        }
       }
 
       this.invalidateUserModpacks();
       return { success: true };
     } catch (error) {
       console.error('Error deleting modpack:', error);
-      return { success: false, error: 'Failed to delete modpack' };
+      return { success: false, error: 'Failed to delete modpack', ...(leftHidden && { hidden: true, unconfirmed: true }) };
     }
   }
 

@@ -44,6 +44,7 @@ pub async fn install_plain_zip(
         std::fs::create_dir(&temp_path)?;
         let temp = TempDir(temp_path);
         extract_zip(&zip_path, &temp.0)?;
+        super::layout::canonicalize_top_folders(&temp.0)?;
 
         let protected = integrity::sanitize_protected_paths(&custom_protected_paths);
         let mut expected: HashSet<String> = files_under(&temp.0, &temp.0)

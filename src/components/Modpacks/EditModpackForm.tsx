@@ -13,13 +13,13 @@ import {
 } from 'lucide-react';
 import ModpackManagementService from '../../services/modpackManagementService';
 import R2UploadService, { OfficialPublicationUnconfirmed } from '../../services/r2UploadService';
-import { publishVersion, type PublishedState } from '../../utils/publishVersion';
+import { publishVersion, UploadUnconfirmed, type PublishedState } from '../../utils/publishVersion';
 import AuthService from '../../services/authService';
 import { supabase } from '../../services/supabaseClient';
 import { LegacyConfirmDialog as ConfirmDialog } from '../Common/ConfirmDialog';
 import { useModpackValidation } from '../../hooks/useModpackValidation';
 import { ModpackValidationDialog } from './ModpackValidationDialog';
-import JSZip from 'jszip';
+import { prepareModpackZip } from '../../utils/modpackPackage';
 import { classifyProtectedPath, normalizeProtectedPath } from '../../utils/protectedPaths';
 import { openExternal } from '../../utils/openExternal';
 import { compareVersions } from '../../utils/version';
@@ -128,6 +128,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     showValidationDialog,
     setShowValidationDialog,
     manifestParsed,
+    validationStatus,
     validateAndParseManifest,
     resetValidation
   } = useModpackValidation({
@@ -258,7 +259,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     setIsUpdating(true);
     try {
       await authService.ensureRolesFresh();
-      const { success } = await service.updateModpack(modpackId, {
+      const { success, unconfirmed } = await service.updateModpack(modpackId, {
         name: formData.name,
         shortDescription: formData.shortDescription,
         description: formData.description,
@@ -271,7 +272,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
       });
 
       if (success) toast.success(t('toast.generalSettingsSaved'));
-      else toast.error(t('errors.failedSaveChanges'));
+      else toast.error(t(unconfirmed ? 'errors.saveUnconfirmed' : 'errors.failedSaveChanges'));
     } catch {
       toast.error(t('errors.failedSaveChanges'));
     } finally {
@@ -310,7 +311,8 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
       toast.success(t('toast.imageUploaded'), { id: toastId });
     } catch (error) {
       console.error('❌ Image upload failed:', error);
-      toast.error(t('errors.uploadFailed'), { id: toastId });
+      const key = error instanceof UploadUnconfirmed ? 'errors.saveUnconfirmed' : 'errors.uploadFailed';
+      toast.error(t(key), { id: toastId });
     } finally {
       setIsUpdating(false);
     }
@@ -319,7 +321,8 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
   const handleDeleteScreenshot = async (imageId: string) => {
     setIsUpdating(true);
     try {
-      await service.deleteModpackImage(imageId);
+      const { success } = await service.deleteModpackImage(imageId);
+      if (!success) throw new Error('not deleted');
       setImages(prev => prev.filter(img => img.id !== imageId));
       toast.success(t('toast.screenshotDeleted'));
     } catch {
@@ -358,23 +361,16 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     setIsUpdating(true);
     const toastId = toast.loading(t('toast.savingFeatures'));
     try {
-      // 1. Delete existing features (simplest way to handle reordering/updates)
-      // Get all current feature IDs from DB to delete them
-      const { data: existingFeatures } = await supabase
-        .from('modpack_features')
-        .select('id')
-        .eq('modpack_id', modpackId);
-
-      if (existingFeatures) {
-        for (const f of (existingFeatures as any[])) {
-          await service.deleteModpackFeature(f.id);
-        }
+      const outcome = await service.replaceModpackFeatures(modpackId, features);
+      // What was typed stays on screen unless it is known to be saved
+      if (outcome !== 'done') {
+        const key = outcome === 'failed' ? 'errors.failedSaveFeatures'
+          : outcome === 'partial' ? 'errors.featuresPartial' : 'errors.saveUnconfirmed';
+        toast.error(t(key), { id: toastId, duration: 10000 });
+        return;
       }
 
-      // 2. Create new features
-      await service.createModpackFeatures(modpackId, features);
-
-      // 3. Reload to get new IDs
+      // Reload to get new IDs
       const result = await service.getModpackFeatures(modpackId);
       if (result.success && result.data) {
         setFeatures(result.data.map(f => ({
@@ -405,6 +401,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     setZipFile(file);
     setParsedManifestData(null);
     resetValidation();
+    setPendingUploadedFiles(null);
     await validateAndParseManifest(file);
     extractZipInstancePaths(file).then(setZipPaths).catch(() => {});
   };
@@ -433,53 +430,18 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     toast.error(t('validation.validZipRequired'));
   };
 
-  // Prepare ZIP with overrides if needed (adds pending uploaded files to the ZIP)
-  const prepareZipForUpload = async (): Promise<File> => {
-    // If no pending files, return original ZIP
-    if (!pendingUploadedFiles || pendingUploadedFiles.size === 0 || !zipFile) {
-      return zipFile!;
-    }
-
-    // Create updated ZIP with overrides using JSZip. A failure goes up to the caller:
-    // uploading the original instead would publish the version without the added files
-    // Read original ZIP
-    const originalZipBuffer = await zipFile.arrayBuffer();
-    const originalZip = new JSZip();
-    await originalZip.loadAsync(originalZipBuffer);
-
-    // Add uploaded files to appropriate overrides folder based on file type
-    for (const file of pendingUploadedFiles.values()) {
-      const fileBuffer = await file.arrayBuffer();
-
-      // Determine target folder based on file extension
-      let filePath: string;
-      if (file.name.endsWith('.jar')) {
-        filePath = `overrides/mods/${file.name}`;
-      } else if (file.name.endsWith('.zip')) {
-        filePath = `overrides/resourcepacks/${file.name}`;
-      } else {
-        console.warn(`[ZIP] Unknown file extension, skipping: ${file.name}`);
-        continue;
-      }
-
-      originalZip.file(filePath, fileBuffer);
-    }
-
-    // Generate new ZIP
-    const updatedZipBlob = await originalZip.generateAsync({ type: 'blob' });
-    const updatedFile = new File([updatedZipBlob], zipFile.name, { type: 'application/zip' });
-
-    return updatedFile;
-  };
-
   const handleUploadNewVersion = async () => {
     if (!zipFile || !newVersion) {
       toast.error(t('validation.versionAndZipRequired'));
       return;
     }
 
-    // Ensure manifest is parsed/validated if not already (though UI should enforce this)
-    if (!manifestParsed) {
+    if (isParsing) {
+      toast.error(t('errors.validationPending'));
+      return;
+    }
+    // Validate now if the selected file has not passed yet
+    if (!manifestParsed && validationStatus !== 'plain') {
       const isValid = await validateAndParseManifest(zipFile);
       if (!isValid) return;
     }
@@ -506,9 +468,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     try {
       if (formData?.category === 'official') {
         const version = newVersion.trim();
-        const file = pendingUploadedFiles && pendingUploadedFiles.size > 0
-          ? await prepareZipForUpload()
-          : zipFile;
+        const file = await prepareModpackZip(zipFile, pendingUploadedFiles?.values());
         await R2UploadService.uploadToR2(
           file, modpackId, 'modpack', progress => setUploadProgress(progress.percent), undefined,
           {
@@ -522,6 +482,8 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
         setFormData(prev => prev ? ({ ...prev, version }) : null);
       } else {
         await authService.ensureRolesFresh();
+        // Built before the version number is touched
+        const zipToUpload = await prepareModpackZip(zipFile, pendingUploadedFiles?.values());
         // The version is saved first (the edge function reads it) and put back if the upload fails
         const next: PublishedState = { version: newVersion };
         if (parsedManifestData?.recommendedRam) {
@@ -540,9 +502,6 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
           },
           save: (state) => service.updateModpack(modpackId, state as { version: string; recommendedRam?: number }),
           upload: async () => {
-            const zipToUpload = pendingUploadedFiles && pendingUploadedFiles.size > 0
-              ? await prepareZipForUpload()
-              : zipFile;
             // The edge function creates the version entry
             return R2UploadService.uploadToR2(
               zipToUpload,
@@ -555,54 +514,60 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
 
         if (outcome.status !== 'uploaded') {
           console.error(outcome.error);
-          const key = outcome.status === 'reverted' ? 'errors.versionReverted'
-            : outcome.status === 'revert-failed' ? 'errors.versionRevertFailed'
-              : 'errors.failedUploadVersion';
+          const key = {
+            reverted: 'errors.versionReverted',
+            'revert-failed': 'errors.versionRevertFailed',
+            partial: 'errors.versionPartial',
+            unconfirmed: 'errors.versionConfirmationPending',
+            'not-started': 'errors.failedUploadVersion',
+          }[outcome.status];
           toast.error(t(key, { version: newVersion }), { id: toastId, duration: 8000 });
           setUploadProgress(0);
+          // The list shows what the server really holds
+          const current = await service.getModpackVersions(modpackId);
+          if (current.success && current.data) setVersions(current.data);
           return;
         }
         const uploadResult = outcome.upload;
 
         // Create or update the version record
         // register-modpack-upload may have already created this version, so handle duplicates
-        const { data: existingVersion } = await supabase
+        const { data: existingVersion, error: lookupError } = await supabase
           .from('modpack_versions')
           .select('id')
           .eq('modpack_id', modpackId)
           .eq('version', newVersion)
           .maybeSingle();
 
-        let recordError: unknown = null;
-        if (!existingVersion) {
+        let recordError: unknown = lookupError;
+        const updateRecord = async (column: string, value: string) => {
+          let query = (supabase.from('modpack_versions') as any)
+            .update({ changelog_i18n: changelog, file_url: uploadResult.fileUrl })
+            .eq(column, value);
+          if (column === 'modpack_id') query = query.eq('version', newVersion);
+          const { data, error } = await query.select('id');
+          return error ?? (data?.length ? null : new Error('The version record was not updated'));
+        };
+        if (lookupError) {
+          // Nothing is written on a guess
+        } else if (!existingVersion) {
           // Try to insert new version
           const { error: insertError } = await supabase.from('modpack_versions').insert({
             modpack_id: modpackId,
             version: newVersion,
             changelog_i18n: changelog,
+            file_path: uploadResult.fileUrl,
             file_url: uploadResult.fileUrl
           } as any);
 
           // If insert fails (e.g., duplicate), try to update instead
           if (insertError) {
             console.warn('Insert failed, trying to update existing version:', insertError);
-            ({ error: recordError } = await (supabase.from('modpack_versions') as any)
-              .update({
-                changelog_i18n: changelog,
-                file_url: uploadResult.fileUrl
-              })
-              .eq('modpack_id', modpackId)
-              .eq('version', newVersion));
+            recordError = await updateRecord('modpack_id', modpackId);
           }
         } else {
           // Update existing version with changelog and file URL
-          ({ error: recordError } = await (supabase
-            .from('modpack_versions') as any)
-            .update({
-              changelog_i18n: changelog,
-              file_url: uploadResult.fileUrl
-            })
-            .eq('id', (existingVersion as { id: string }).id));
+          recordError = await updateRecord('id', (existingVersion as { id: string }).id);
         }
 
         // The file is up and registered, so the version stays; only its notes may be missing
@@ -677,6 +642,33 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
 
   // --- Settings Tab Handlers ---
 
+  // Shown at once; if it was not saved, the screen goes back to what the server holds
+  const saveProtection = async (patch: { allowCustomMods?: boolean; allowCustomResourcepacks?: boolean; customProtectedPaths?: string[] }) => {
+    if (!formData) return false;
+    const previous = {
+      allowCustomMods: formData.allowCustomMods,
+      allowCustomResourcepacks: formData.allowCustomResourcepacks,
+      customProtectedPaths: formData.customProtectedPaths,
+    };
+    setFormData(prev => prev ? ({ ...prev, ...patch }) : null);
+    const result = await service.updateModpack(modpackId, patch);
+    if (result.success) return true;
+
+    toast.error(t(result.unconfirmed ? 'errors.saveUnconfirmed' : 'errors.failedSaveChanges'));
+    const { data } = await supabase.from('modpacks')
+      .select('allow_custom_mods, allow_custom_resourcepacks, custom_protected_paths')
+      .eq('id', modpackId).maybeSingle();
+    const row = data as any;
+    const actual = row ? {
+      allowCustomMods: row.allow_custom_mods ?? true,
+      allowCustomResourcepacks: row.allow_custom_resourcepacks ?? true,
+      customProtectedPaths: row.custom_protected_paths || [],
+    } : previous;
+    setFormData(prev => prev ? ({ ...prev, ...actual }) : null);
+    setTopProtectionMode(actual.allowCustomMods && actual.allowCustomResourcepacks ? 'open' : 'protected');
+    return false;
+  };
+
   // Optimistic: flip the switch right away and fall back to what the server holds if it refuses
   const toggleSwitch = (field: 'isActive' | 'isComingSoon', errorMessage: string) => {
     if (!formData) return;
@@ -709,6 +701,11 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
       if (result.success) {
         toast.dismiss(toastId);
         onNavigate?.('my-modpacks');
+      } else if (result.hidden || result.unconfirmed) {
+        toast.error(t(result.hidden ? 'errors.deleteLeftHidden' : 'errors.saveUnconfirmed'), { id: toastId, duration: 15000 });
+        setFormData(prev => prev && result.hidden ? ({ ...prev, isActive: false }) : prev);
+        if (result.hidden) confirmedSwitches.current.isActive = false;
+        setIsUpdating(false);
       } else {
         throw new Error(result.error);
       }
@@ -1440,12 +1437,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         onClick={async () => {
                           if (!formData) return;
                           setTopProtectionMode('protected');
-                          setFormData(prev => prev ? ({
-                            ...prev,
-                            allowCustomMods: false,
-                            allowCustomResourcepacks: false,
-                          }) : null);
-                          await service.updateModpack(modpackId, {
+                          await saveProtection({
                             allowCustomMods: false,
                             allowCustomResourcepacks: false,
                           });
@@ -1474,12 +1466,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                           if (!formData) return;
                           setTopProtectionMode('open');
                           setShowAdvancedProtection(false);
-                          setFormData(prev => prev ? ({
-                            ...prev,
-                            allowCustomMods: true,
-                            allowCustomResourcepacks: true,
-                          }) : null);
-                          await service.updateModpack(modpackId, {
+                          await saveProtection({
                             allowCustomMods: true,
                             allowCustomResourcepacks: true,
                           });
@@ -1533,8 +1520,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                                     type="button"
                                     onClick={async () => {
                                       const allowed = !formData.allowCustomMods;
-                                      setFormData(prev => prev ? ({ ...prev, allowCustomMods: allowed }) : null);
-                                      await service.updateModpack(modpackId, { allowCustomMods: allowed });
+                                      await saveProtection({ allowCustomMods: allowed });
                                     }}
                                     className={`text-xs px-2.5 py-1 rounded-lg font-medium transition-colors ${!formData.allowCustomMods
                                       ? 'bg-blue-900/40 text-accent'
@@ -1552,8 +1538,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                                     type="button"
                                     onClick={async () => {
                                       const allowed = !formData.allowCustomResourcepacks;
-                                      setFormData(prev => prev ? ({ ...prev, allowCustomResourcepacks: allowed }) : null);
-                                      await service.updateModpack(modpackId, { allowCustomResourcepacks: allowed });
+                                      await saveProtection({ allowCustomResourcepacks: allowed });
                                     }}
                                     className={`text-xs px-2.5 py-1 rounded-lg font-medium transition-colors ${!formData.allowCustomResourcepacks
                                       ? 'bg-blue-900/40 text-accent'
@@ -1579,8 +1564,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                                               {p}
                                               <button type="button" onClick={async () => {
                                                 const paths = formData.customProtectedPaths!.filter((_, j) => j !== i);
-                                                setFormData(prev => prev ? ({ ...prev, customProtectedPaths: paths }) : null);
-                                                await service.updateModpack(modpackId, { customProtectedPaths: paths });
+                                                await saveProtection({ customProtectedPaths: paths });
                                               }} className="hover:text-red-500 transition-colors">×</button>
                                             </span>
                                           );
@@ -1597,9 +1581,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                                           return;
                                         }
                                         const merged = Array.from(new Set([...(formData.customProtectedPaths ?? []), p]));
-                                        setFormData(prev => prev ? ({ ...prev, customProtectedPaths: merged }) : null);
-                                        await service.updateModpack(modpackId, { customProtectedPaths: merged });
-                                        if (status === 'risky') {
+                                        if (await saveProtection({ customProtectedPaths: merged }) && status === 'risky') {
                                           toast(t('profileOptions.stability.customPaths.volatileWarn'), {
                                             style: { background: '#fffbeb', color: '#92400e', border: '1px solid #fde68a', fontSize: '13px' },
                                             duration: 6000,

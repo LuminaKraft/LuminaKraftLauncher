@@ -246,11 +246,13 @@ const AccountPage: React.FC = () => {
           }
         };
         window.addEventListener('luminakraft:profile-updated', handleProfileUpdateEvent);
+        window.addEventListener('luminakraft:sign-in-failed', handleSignInFailed);
 
         // Cleanup subscription on unmount
         return () => {
           subscription.unsubscribe();
           window.removeEventListener('luminakraft:profile-updated', handleProfileUpdateEvent);
+          window.removeEventListener('luminakraft:sign-in-failed', handleSignInFailed);
         };
       } catch (error) {
         console.error('Error loading LuminaKraft session:', error);
@@ -270,6 +272,8 @@ const AccountPage: React.FC = () => {
     await authService.signInToLuminaKraftAccount();
   };
 
+  const handleSignInFailed = React.useCallback(() => setIsSigningIn(false), []);
+
   const handleSignUpToLuminaKraft = async () => {
     setIsSigningIn(true);
     const authService = AuthService.getInstance();
@@ -283,7 +287,8 @@ const AccountPage: React.FC = () => {
   const performSignOut = async () => {
     try {
       const authService = AuthService.getInstance();
-      await authService.signOutSupabase();
+      const result = await authService.signOutSupabase();
+      if (result?.remote === false) toast.error(t('auth.signOutLocalOnly'), { duration: 8000 });
       // Force state update to ensure UI reflects sign out immediately
       setLuminaKraftUser(null);
       setDiscordAccount(null);

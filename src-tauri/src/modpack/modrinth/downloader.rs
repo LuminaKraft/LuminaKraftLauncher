@@ -248,6 +248,7 @@ where
                 failed_files.lock().await.push(failed_info);
             }
         }
+        crate::utils::install_cancel::check()?;
     }
 
     // Extract results
@@ -304,6 +305,10 @@ async fn fetch_version_info_by_hash(sha1: &str) -> Option<ModrinthVersion> {
     if !matches!(crate::test_harness::active(), Ok(None)) {
         return None;
     }
+    version_info_from("https://api.modrinth.com", sha1).await
+}
+
+async fn version_info_from(api: &str, sha1: &str) -> Option<ModrinthVersion> {
     // One client for every lookup (this runs once per failed file)
     static API_CLIENT: std::sync::OnceLock<Option<Client>> = std::sync::OnceLock::new();
     let client = API_CLIENT
@@ -316,17 +321,40 @@ async fn fetch_version_info_by_hash(sha1: &str) -> Option<ModrinthVersion> {
         })
         .as_ref()?;
     
-    let url = format!(
-        "https://api.modrinth.com/v2/version_file/{}?algorithm=sha1",
-        sha1
-    );
+    let url = format!("{api}/v2/version_file/{sha1}?algorithm=sha1");
     
-    match client.get(&url).send().await {
-        Ok(response) if response.status().is_success() => {
-            response.json::<ModrinthVersion>().await.ok()
-        },
-        _ => None
-    }
+    // Only extra detail for the failure report: it must not delay a cancellation
+    crate::utils::install_cancel::interruptible(async {
+        match client.get(&url).send().await {
+            Ok(response) if response.status().is_success() => {
+                response.json::<ModrinthVersion>().await.ok()
+            },
+            _ => None
+        }
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// AUD-036: the lookup for the failure report must not hold back a cancellation
+#[cfg(test)]
+#[tokio::test]
+async fn cancelling_does_not_wait_for_a_silent_modrinth_lookup() {
+    use crate::utils::{install_cancel::InstallCancel, test_server};
+    let server = test_server::spawn(|_| test_server::Response::Hang).await;
+    let api = server.url("").trim_end_matches('/').to_string();
+    let cancel = InstallCancel::new();
+    let trigger = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        trigger.request();
+    });
+    let started = std::time::Instant::now();
+    assert!(cancel.run(version_info_from(&api, "0000")).await.is_none());
+    // The client's own timeout is 10 s: only the cancellation can end it this soon
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(server.requests(), 1);
 }
 
 async fn verify_manifest_hash_async(path: &std::path::Path, hashes: &super::types::ModrinthHashes) -> bool {

@@ -13,8 +13,6 @@ pub(crate) async fn create_microsoft_auth_link() -> Result<String, String> {
 /// HTTP client for the Microsoft sign-in calls. `Client::new()` has no timeouts at all, so a
 /// network that accepts the connection and then goes silent left the login waiting forever.
 /// The read timeout is per read (idle), not a cap on the whole sign-in chain.
-/// Not covered: lyceris builds its own client for the last profile request
-/// (`get_profile`), which keeps having no timeout.
 pub(crate) fn auth_client() -> reqwest::Client {
     auth_client_with(std::time::Duration::from_secs(10), std::time::Duration::from_secs(30))
 }
@@ -41,30 +39,59 @@ pub(crate) async fn authenticate_microsoft(code: String) -> Result<MicrosoftAcco
             refresh_token: account.refresh_token,
             client_id: account.client_id,
         }),
-        Err(e) => Err(format!("Failed to authenticate with Microsoft: {}", e)),
+        Err(e) => Err(format!("Failed to authenticate with Microsoft: {}", crate::auth_refresh::describe(&e))),
     }
 }
 
 #[tauri::command]
 pub(crate) async fn refresh_microsoft_token(refresh_token: String) -> Result<MicrosoftAccount, String> {
-    let client = auth_client();
-    match lyceris::auth::microsoft::refresh(refresh_token, &client).await {
-        Ok(account) => Ok(MicrosoftAccount {
-            xuid: account.xuid,
-            exp: account.exp,
-            uuid: account.uuid,
-            username: account.username,
-            access_token: account.access_token,
-            refresh_token: account.refresh_token,
-            client_id: account.client_id,
-        }),
-        Err(e) => Err(format!("Failed to refresh Microsoft token: {}", e)),
-    }
+    let account = crate::auth_refresh::refresh_session(&refresh_token).await?;
+    Ok(MicrosoftAccount {
+        xuid: account.xuid,
+        exp: account.exp,
+        uuid: account.uuid,
+        username: account.username,
+        access_token: account.access_token,
+        refresh_token: account.refresh_token,
+        client_id: account.client_id,
+    })
 }
 
 #[tauri::command]
 pub(crate) async fn validate_microsoft_token(exp: u64) -> Result<bool, String> {
     Ok(lyceris::auth::microsoft::validate(exp))
+}
+
+/// The outcome carried by Microsoft's redirect page; None while the player is still signing in
+fn read_microsoft_redirect(url: &tauri::Url, expected_state: &str) -> Option<Result<String, String>> {
+    let redirect: tauri::Url = lyceris::auth::microsoft::REDIRECT_URI.parse().ok()?;
+    if url.scheme() != redirect.scheme() || url.host_str() != redirect.host_str() || url.path() != redirect.path() {
+        return None;
+    }
+    let value = |name: &str| url.query_pairs().find(|(key, _)| key == name).map(|(_, v)| v.into_owned());
+    if let Some(error) = value("error") {
+        return Some(Err(format!("Microsoft authentication error: {error}")));
+    }
+    let code = value("code")?;
+    Some(if value("state").as_deref() == Some(expected_state) {
+        Ok(code)
+    } else {
+        Err("Microsoft authentication error: unexpected state".to_string())
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn microsoft_redirect_needs_the_state_of_this_attempt() {
+    let read = |url: &str| read_microsoft_redirect(&url.parse().unwrap(), "current");
+    let page = "https://login.live.com/oauth20_desktop.srf";
+    assert_eq!(read(&format!("{page}?code=c&state=current")), Some(Ok("c".to_string())));
+    for bad in ["code=c", "code=c&state=other", "code=c&state=", "error=access_denied"] {
+        assert!(matches!(read(&format!("{page}?{bad}")), Some(Err(_))), "{bad}");
+    }
+    assert_eq!(read(page), None);
+    assert_eq!(read("https://evil.example/oauth20_desktop.srf?code=c&state=current"), None);
+    assert_eq!(read("https://login.live.com/oauth20_authorize.srf?code=c"), None);
 }
 
 #[tauri::command]
@@ -78,6 +105,13 @@ pub(crate) async fn open_microsoft_auth_modal(app: tauri::AppHandle) -> Result<S
         Ok(url) => url,
         Err(e) => return Err(format!("Failed to create auth URL: {}", e)),
     };
+
+    // The value this attempt expects back; the redirect of any other attempt is refused
+    let expected_state = auth_url
+        .parse::<tauri::Url>()
+        .ok()
+        .and_then(|url| url.query_pairs().find(|(key, _)| key == "state").map(|(_, value)| value.into_owned()))
+        .ok_or("Microsoft auth URL has no state")?;
 
     // Store the result
     let result = Arc::new(Mutex::new(None::<Result<String, String>>));
@@ -108,37 +142,15 @@ pub(crate) async fn open_microsoft_auth_modal(app: tauri::AppHandle) -> Result<S
         loop {
             // Get current URL from the window
             if let Ok(current_url) = window_check.url() {
-                let url_str = current_url.as_str();
-                
-                // Check if URL is the redirect URL or contains auth parameters
-                if url_str.contains("code=") || url_str.contains("error=") || url_str.contains("login.live.com/oauth20_desktop.srf") {
-                    let mut found_code = None;
-                    let mut found_error = None;
-                    
-                    for (key, value) in current_url.query_pairs() {
-                        if key == "code" {
-                            found_code = Some(value.into_owned());
-                        } else if key == "error" {
-                            found_error = Some(value.into_owned());
-                        }
+                if let Some(outcome) = read_microsoft_redirect(&current_url, &expected_state) {
+                    if let Ok(mut result_guard) = result_check.lock() {
+                        *result_guard = Some(outcome);
                     }
-
-                    if let Some(code) = found_code {
-                        if let Ok(mut result_guard) = result_check.lock() {
-                            *result_guard = Some(Ok(code));
-                        }
-                        let _ = window_check.close();
-                        break;
-                    } else if let Some(error) = found_error {
-                        if let Ok(mut result_guard) = result_check.lock() {
-                            *result_guard = Some(Err(format!("Microsoft authentication error: {}", error)));
-                        }
-                        let _ = window_check.close();
-                        break;
-                    }
+                    let _ = window_check.close();
+                    break;
                 }
             }
-            
+
             // Check if window is still visible
             if !window_check.is_visible().unwrap_or(false) {
                 break;

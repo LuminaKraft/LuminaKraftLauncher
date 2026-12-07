@@ -1,6 +1,7 @@
 // Web Worker for processing large ZIP files without blocking the UI
 import JSZip from 'jszip';
 import { modsInOverrides } from '../utils/modsInOverrides';
+import { checkManifest, checkPackageLayout, isInside, overridesDir } from '../utils/modpackPackage';
 
 interface ModpackManifest {
   name: string;
@@ -35,6 +36,8 @@ interface ValidationResult {
   modsInOverrides: string[];
   error?: string;
   fileIds?: number[];
+  /** A ZIP of the instance folder, with no manifest */
+  isPlain?: boolean;
 }
 
 interface ValidationRequest {
@@ -54,6 +57,16 @@ self.onmessage = async (event: MessageEvent<ValidationRequest>) => {
     // Try to find manifest (CurseForge or Modrinth)
     const curseforgeManifestFile = zip.file('manifest.json');
     const modrinthManifestFile = zip.file('modrinth.index.json');
+
+    // The installer refuses these layouts, so they must not be published
+    const format = modrinthManifestFile ? 'modrinth' : curseforgeManifestFile ? 'curseforge' : 'plain';
+    const index = format === 'plain'
+      ? null
+      : JSON.parse(await (modrinthManifestFile ?? curseforgeManifestFile)!.async('text'));
+    const declared = format === 'curseforge' ? overridesDir(index) : 'overrides';
+    const problem = (format === 'plain' ? null : checkManifest(index, format))
+      ?? checkPackageLayout(Object.keys(zip.files), format, declared);
+    if (problem) throw new Error(`INVALID_MODPACK: ${problem}`);
 
     // Modrinth modpacks have direct download URLs in the manifest, no validation needed
     if (modrinthManifestFile) {
@@ -80,14 +93,14 @@ self.onmessage = async (event: MessageEvent<ValidationRequest>) => {
       return;
     }
 
-    // CurseForge format
+    // A plain ZIP is the list of its own files: there is nothing to resolve
     if (!curseforgeManifestFile) {
       self.postMessage({
-        success: false,
+        success: true,
+        isPlain: true,
         modsWithoutUrl: [],
         modsInOverrides: [],
-        fileIds: [],
-        error: 'No manifest found in ZIP file (expected manifest.json or modrinth.index.json)'
+        fileIds: []
       } as ValidationResult);
       return;
     }
@@ -112,8 +125,10 @@ self.onmessage = async (event: MessageEvent<ValidationRequest>) => {
     if (modsInfo && modsInfo.length > 0) {
       const modsWithoutUrl = modsInfo.filter((mod: ModFileInfo) => !mod.downloadUrl || mod.downloadUrl === '');
 
-      // Check which mods and resourcepacks are in overrides/
-      const modsInOverridesList = modsInOverrides(modsWithoutUrl, (path) => !!zip.file(path));
+      // Check which mods and resourcepacks are in overrides/ (the folder in any letter case)
+      const entries = new Set(Object.keys(zip.files)
+        .map(name => isInside(name, declared) ? declared + name.slice(declared.length) : name));
+      const modsInOverridesList = modsInOverrides(modsWithoutUrl, (path) => entries.has(path), declared);
 
       // Send result back to main thread
       self.postMessage({

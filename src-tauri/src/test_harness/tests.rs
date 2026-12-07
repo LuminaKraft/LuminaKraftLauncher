@@ -86,6 +86,15 @@ fn seed_instance(root: &Path, id: &str) -> PathBuf {
     path
 }
 
+/// A signed, empty file list: what `seed_instance` put in mods/ is known to be the player's.
+/// Without any list an update is refused, which `matrix-untrusted` covers.
+fn sign_empty_inventory(live: &Path) {
+    let mut seeded: serde_json::Value = serde_json::from_slice(&fs::read(live.join("instance.json")).unwrap()).unwrap();
+    seeded["integrity"] = json!({"file_hashes":{},"version":2,
+        "signature":crate::modpack::integrity::sign_hashes(&Default::default()).unwrap()});
+    put(&live.join("instance.json"), &serde_json::to_vec(&seeded).unwrap());
+}
+
 fn snapshots(path: &Path) -> BTreeMap<PathBuf, String> {
     walkdir::WalkDir::new(path)
         .into_iter()
@@ -212,6 +221,10 @@ impl Drop for Server {
 }
 
 fn child(case: &str) {
+    child_within(case, Duration::from_secs(25));
+}
+
+fn child_within(case: &str, limit: Duration) {
     let root = tempfile::Builder::new()
         .prefix("lk-harness-")
         .tempdir()
@@ -235,7 +248,7 @@ fn child(case: &str) {
         .env(MODE, nonce)
         .env("LK_HARNESS_CASE", case)
         .stdin(Stdio::null());
-    for key in ["SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "PATH"] {
+    for key in ["SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "PATH", "LK_TEST_PACKS"] {
         if let Some(value) = std::env::var_os(key) {
             process.env(key, value);
         }
@@ -250,7 +263,7 @@ fn child(case: &str) {
             );
             break;
         }
-        if started.elapsed() > Duration::from_secs(25) {
+        if started.elapsed() > limit {
             process.kill().unwrap();
             let _ = process.wait();
             panic!("Fixture subprocess timed out: {case}");
@@ -367,6 +380,10 @@ async fn harness_child() {
         "curseforge-required-manual" | "curseforge-optional-manual"
     ) {
         curseforge_manual_case(case == "curseforge-required-manual").await;
+        return;
+    }
+    if case.starts_with("matrix-") {
+        package_matrix::run(&case).await;
         return;
     }
     let zip = if case == "incomplete-zip" {
@@ -622,6 +639,7 @@ async fn safe_update_constraints(case: &str) {
     let fixture = initialize(Some(server.address.port()), Some(SPACE)).unwrap();
     seed_minecraft(&fixture.root);
     let live = seed_instance(&fixture.root, INSTALL_ID);
+    sign_empty_inventory(&live);
     let before = snapshots(&live);
     let zip = fixture.root.join("constraints.mrpack");
     let file_size = if case == "operation-space" {
@@ -695,6 +713,7 @@ async fn curseforge_manual_case(required: bool) {
     let fixture = initialize(Some(server.address.port()), Some(SPACE)).unwrap();
     seed_minecraft(&fixture.root);
     let live = seed_instance(&fixture.root, INSTALL_ID);
+    sign_empty_inventory(&live);
     let before = snapshots(&live);
     let zip = fixture.root.join("manual.zip");
     let manifest = serde_json::to_vec(&json!({
@@ -957,3 +976,5 @@ async fn repair(root: &Path) {
 fn write_repair_marker(meta: &Path, id: &str) {
     fs::write(meta.join(format!("repair-{id}")), b"synthetic shared write").unwrap();
 }
+
+mod package_matrix;

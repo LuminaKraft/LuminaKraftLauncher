@@ -8,6 +8,8 @@ pub(crate) mod instance_fs;
 pub mod net;
 #[cfg(test)]
 pub mod test_server;
+#[cfg(test)]
+pub mod tls_test_server;
 
 pub use cleanup::{cleanup_temp_file};
 

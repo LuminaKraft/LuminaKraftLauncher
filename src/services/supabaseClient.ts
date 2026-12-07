@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database, Tables, Updates } from '../types/supabase';
 import { announceCatalogChange, isCatalogWrite } from './catalogEvents';
+import { SESSION_STORAGE_KEY, sessionStorageAdapter } from './sessionGuard';
 
 // Export types for use in other services
 export type { Tables, Updates };
@@ -41,9 +42,15 @@ export function fetchWithTimeout(...[input, init]: Parameters<typeof fetch>): Pr
 /** fetchWithTimeout that also reports successful catalog writes, wherever they are made from */
 async function fetchAndAnnounce(...args: Parameters<typeof fetch>): Promise<Response> {
   const [input, init] = args;
-  const response = await fetchWithTimeout(input, init);
+  let response = await fetchWithTimeout(input, init);
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const method = init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET');
+  // auth-js deletes the session when a refresh fails with anything it does not know is
+  // temporary, rate limits and plain 500s included
+  if (url.includes('/auth/v1/token') && url.includes('grant_type=refresh_token')
+    && (response.status === 429 || response.status >= 500)) {
+    response = new Response(response.body, { status: 503, headers: response.headers });
+  }
   if (response.ok && isCatalogWrite(url, method)) announceCatalogChange();
   return response;
 }
@@ -57,7 +64,8 @@ export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
     // Detect session from URL (useful for OAuth callbacks)
     detectSessionInUrl: true,
     // Storage key
-    storageKey: 'luminakraft-auth',
+    storageKey: SESSION_STORAGE_KEY,
+    storage: sessionStorageAdapter,
   },
   global: {
     headers: {

@@ -48,6 +48,8 @@ import AuthService from '../services/authService';
 import { ModpackManagementService } from '../services/modpackManagementService';
 import { listen } from '@tauri-apps/api/event';
 import { supabase, getUserProfile } from '../services/supabaseClient';
+import { useMicrosoftTokenRefresh } from '../hooks/useMicrosoftTokenRefresh';
+import { isUsableAccount } from '../utils/microsoftSession';
 import RateLimitDialog from '../components/RateLimitDialog';
 import { KnownErrorModal } from '../components/KnownErrorModal';
 import { updateService } from '../services/updateService';
@@ -439,6 +441,15 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   // ---------------------------------------------------------------------------
   // Eclipse Temurin could not be downloaded: the standard Java keeps working; tell once per session
   useEffect(() => {
+    const unlisten = listen<{ files: string[] }>('modified-files-kept', ({ payload }) => {
+      toast(t('modpacks.modifiedFilesKept', { files: payload.files.join(', ') }), { duration: 12000 });
+    });
+    return () => {
+      void unlisten.then((fn) => fn()).catch(() => {});
+    };
+  }, [t]);
+
+  useEffect(() => {
     const unlisten = listenJavaRuntimeFailed(() => {
       toast.error(t('settings.javaRuntime.failed'));
     });
@@ -481,59 +492,16 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   // ---------------------------------------------------------------------------
   // Automatic Microsoft token refresh
   // ---------------------------------------------------------------------------
-  useEffect(() => {
-    const { authMethod, microsoftAccount } = state.userSettings;
-
-    // Only handle automatic refresh for Microsoft accounts
-    if (authMethod !== 'microsoft' || !microsoftAccount) {
-      return;
-    }
-
-    const authService = AuthService.getInstance();
-
-    // Helper that performs the refresh call and updates settings
-    const doRefresh = async () => {
-      // Read the token when the timer fires: the effect may have run before the tokens
-      // came back from the OS credential store, when it was still ''
-      const refreshToken = launcherService.getUserSettings().microsoftAccount?.refreshToken;
-      if (!refreshToken) return;
-      try {
-        const refreshedAccount = await authService.refreshMicrosoftToken(refreshToken);
-        if (refreshedAccount) {
-          // Persist the new tokens and expiration
-          updateUserSettings({
-            authMethod: 'microsoft',
-            microsoftAccount: refreshedAccount,
-            username: refreshedAccount.username,
-          });
-        }
-      } catch (error) {
-        console.error('Automatic Microsoft token refresh failed:', error);
-      }
-    };
-
-    // Determine when to refresh (2 minutes before expiration)
-    const nowSec = Math.floor(Date.now() / 1000);
-    const bufferSec = 120;
-    const secsUntilExpiry = microsoftAccount.exp - nowSec;
-    const secsUntilRefresh = Math.max(0, secsUntilExpiry - bufferSec);
-
-    // If already expired (or about to), refresh immediately; else schedule
-    if (secsUntilRefresh === 0) {
-      void doRefresh();
-      return; // Effect cleanup will be handled on re-render after state update
-    }
-
-    const timeoutId = setTimeout(() => {
-      void doRefresh();
-    }, secsUntilRefresh * 1000);
-
-    // Cleanup when component unmounts or dependencies change
-    return () => {
-      clearTimeout(timeoutId);
-    };
-    // refreshToken: run again once the tokens load from the credential store
-  }, [state.userSettings.authMethod, state.userSettings.microsoftAccount?.exp, state.userSettings.microsoftAccount?.refreshToken]);
+  useMicrosoftTokenRefresh(
+    state.userSettings,
+    () => launcherService.getUserSettings(),
+    account => void updateUserSettings({
+      authMethod: 'microsoft',
+      microsoftAccount: account,
+      username: account.username,
+    }),
+    () => toast.error(i18n.t('auth.microsoftSessionExpired'), { duration: 10000 }),
+  );
 
   // Discord Rich Presence: "In the menu" while idle (the launch flow switches it to playing)
   const playingCountRef = useRef(0);
@@ -553,6 +521,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       try {
         const unlisten = await listen<MicrosoftAccount>('microsoft-token-refreshed', (event) => {
           const refreshedAccount = event.payload;
+          // The player may have signed out or changed account while the launch was refreshing
+          const { authMethod, microsoftAccount } = launcherService.getUserSettings();
+          if (authMethod !== 'microsoft' || !isUsableAccount(refreshedAccount)
+            || microsoftAccount?.uuid !== refreshedAccount.uuid || refreshedAccount.exp < microsoftAccount.exp) return;
 
           // Update user settings with the new token
           updateUserSettings({
@@ -672,6 +644,17 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
     return () => {
       subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    const onSignInFailed = () => toast.error(i18n.t('auth.signInFailed'), { duration: 8000 });
+    const onSignInPending = () => toast(i18n.t('auth.signInPending'), { duration: 8000 });
+    window.addEventListener('luminakraft:sign-in-failed', onSignInFailed);
+    window.addEventListener('luminakraft:sign-in-pending', onSignInPending);
+    return () => {
+      window.removeEventListener('luminakraft:sign-in-failed', onSignInFailed);
+      window.removeEventListener('luminakraft:sign-in-pending', onSignInPending);
     };
   }, []);
 
@@ -1047,7 +1030,11 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     // Check disk, Java and network before downloading anything, so the player gets the
     // reason and the fix up front instead of a download that fails half way
     if ((action === 'install' || action === 'update') && modpack) {
-      const issues = await launcherService.runPreflight(modpack.urlModpackZip ? [modpack.urlModpackZip] : []);
+      const issues = await launcherService.runPreflight(modpack.urlModpackZip ? [modpack.urlModpackZip] : [], {
+        minecraftVersion: modpack.minecraftVersion ?? '',
+        modloader: modpack.modloader ?? '',
+        modloaderVersion: modpack.modloaderVersion ?? '',
+      });
       if (issues.length > 0) {
         const issue = issues[0];
         const knownError = matchKnownError(`preflight:${issue.code}`);

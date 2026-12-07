@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { isInside, readPackageShape } from './modpackPackage';
 
 export const COMMON_INSTANCE_PATHS = [
   'config', 'mods', 'resourcepacks', 'shaderpacks',
@@ -8,11 +9,13 @@ export const COMMON_INSTANCE_PATHS = [
 export async function extractZipInstancePaths(zipFile: File): Promise<string[]> {
   const zip = await JSZip.loadAsync(zipFile);
   const paths = new Set<string>();
+  // Only suggestions: an unreadable manifest is the validator's business
+  const { overrides } = await readPackageShape(zip).catch(() => ({ overrides: 'overrides' }));
 
   for (const zipPath of Object.keys(zip.files)) {
     let relative = '';
-    if (zipPath.startsWith('overrides/')) relative = zipPath.slice('overrides/'.length);
-    else if (zipPath.startsWith('client-overrides/')) relative = zipPath.slice('client-overrides/'.length);
+    if (isInside(zipPath, overrides)) relative = zipPath.slice(overrides.length + 1);
+    else if (isInside(zipPath, 'client-overrides')) relative = zipPath.slice('client-overrides/'.length);
     else continue;
 
     relative = relative.replace(/\/$/, '');

@@ -664,11 +664,11 @@ pub async fn get_instance_last_modified(modpack_id: &str) -> Result<Option<DateT
     Ok(Some(datetime))
 }
 
-/// Folder of `overrides/` that a file added by hand goes into, by its extension
+/// Folder inside the overrides that a file added by hand goes into, by its extension
 fn override_folder(path: &Path) -> Option<&'static str> {
     match path.extension().and_then(|s| s.to_str()) {
-        Some("jar") => Some("overrides/mods"),
-        Some("zip") => Some("overrides/resourcepacks"),
+        Some("jar") => Some("mods"),
+        Some("zip") => Some("resourcepacks"),
         _ => None,
     }
 }
@@ -712,6 +712,16 @@ fn write_zip_with_overrides(
     target: &Path,
     progress: &impl Fn(&str, &str, usize, usize),
 ) -> Result<usize> {
+    let mut original = ZipArchive::new(BufReader::new(fs::File::open(original_zip_path)?))?;
+    // CurseForge names its overrides folder in the manifest; anything else uses `overrides`
+    let overrides = match original.by_name("manifest.json") {
+        Ok(mut entry) => {
+            let mut manifest = String::new();
+            std::io::Read::read_to_string(&mut entry, &mut manifest)?;
+            crate::modpack::layout::declared_overrides(&manifest)
+        }
+        Err(_) => "overrides".to_owned(),
+    };
     // Keyed by path inside the ZIP: a repeated name keeps the last file
     let mut additions = std::collections::BTreeMap::new();
     for path in added_files {
@@ -720,11 +730,10 @@ fn write_zip_with_overrides(
             .and_then(|n| n.to_str())
             .ok_or_else(|| anyhow!("Invalid file name: {:?}", path))?;
         if let Some(folder) = override_folder(path) {
-            additions.insert(format!("{}/{}", folder, name), path);
+            additions.insert(format!("{}/{}/{}", overrides, folder, name), path);
         }
     }
 
-    let mut original = ZipArchive::new(BufReader::new(fs::File::open(original_zip_path)?))?;
     let mut output = ZipWriter::new(BufWriter::new(fs::File::create(target)?));
 
     let entries = original.len();

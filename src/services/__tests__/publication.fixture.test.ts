@@ -115,7 +115,8 @@ it('denies removing another author’s pack without issuing a mutation', async (
 });
 
 it('allows an owner to update only the selected personal pack with its translated names', async () => {
-    const mutation = { eq: vi.fn().mockResolvedValue({ error: null }) };
+    const written = vi.fn().mockResolvedValue({ data: [{ id: 'personal-fixture' }], error: null });
+    const mutation = { eq: vi.fn().mockReturnValue({ select: written }) };
     const pack = {
         ...readRow({ author_id: 'fixture-user', category: 'community', partner_id: null }),
         update: vi.fn().mockReturnValue(mutation),

@@ -36,6 +36,7 @@ export function classifyMicrosoftAuthError(error: unknown): MicrosoftAuthErrorKe
     return 'auth.noMinecraftProfile';
   }
   if (
+    message.includes('microsoft_auth_unavailable') ||
     message.includes('error sending request') ||
     // reqwest's text when the connection goes silent while the body is being read (read timeout)
     message.includes('error decoding response body') ||

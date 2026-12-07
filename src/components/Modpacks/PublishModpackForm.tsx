@@ -9,11 +9,14 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
 import { createZipWithOverrides } from '../../utils/modpackOverridesZip';
 import JSZip from 'jszip';
+import { prepareModpackZip } from '../../utils/modpackPackage';
+import { clearDraft, inputsKey, resolveDraft, storedDraft, saveDraft } from '../../utils/publishDraft';
+import { UploadUnconfirmed } from '../../utils/publishVersion';
 import PathAutocompleteInput from '../Common/PathAutocompleteInput';
 import { extractZipInstancePaths, COMMON_INSTANCE_PATHS } from '../../utils/modpackZipPaths';
 import { supabase } from '../../services/supabaseClient';
 import ModpackManagementService from '../../services/modpackManagementService';
-import R2UploadService from '../../services/r2UploadService';
+import R2UploadService, { OfficialPublicationUnconfirmed } from '../../services/r2UploadService';
 import { useModpackValidation } from '../../hooks/useModpackValidation';
 import { ModpackValidationDialog } from './ModpackValidationDialog';
 import { LegacyConfirmDialog as ConfirmDialog } from '../Common/ConfirmDialog';
@@ -233,6 +236,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
     showValidationDialog,
     setShowValidationDialog,
     manifestParsed,
+    validationStatus,
     validateAndParseManifest,
     resetValidation
   } = useModpackValidation({
@@ -364,7 +368,15 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
           return;
         }
 
-        if (data && data.length > 0) {
+        // The draft of an interrupted publication holds its own name
+        let taken = Boolean(data && data.length > 0);
+        if (taken && formData.category) {
+          const { data: auth } = await supabase.auth.getUser();
+          const own = auth?.user && storedDraft(auth.user.id, slug)?.id === (data as Array<{ id: string }>)[0].id;
+          if (own) taken = (await resolveDraft(auth.user.id, slug, formData.category)).kind !== 'resume';
+        }
+
+        if (taken) {
           setNameError(t('publishModpack.validation.nameAlreadyExists'));
         } else {
           setNameError(null);
@@ -379,7 +391,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
     // Debounce validation (only check after user stops typing for 500ms)
     const timeoutId = setTimeout(validateName, 500);
     return () => clearTimeout(timeoutId);
-  }, [formData.name.en, t]);
+  }, [formData.name.en, formData.category, t]);
 
 
   const updateFormData = (field: string, value: any) => {
@@ -427,8 +439,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
     }));
   };
 
-  // `plain`: a ZIP built from dropped files has no manifest on purpose, so there is nothing to parse
-  const handleZipFile = async (file: File, plain = false) => {
+  const handleZipFile = async (file: File) => {
     const fileName = file.name.toLowerCase();
     if (!fileName.endsWith('.zip') && !fileName.endsWith('.mrpack')) {
       toast.error(t('publishModpack.validation.zipRequired'));
@@ -436,7 +447,9 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
     }
     setZipFile(file);
     resetValidation();
-    if (!plain) await validateAndParseManifest(file);
+    // Added files belong to the previous ZIP
+    setPendingUploadedFiles(null);
+    await validateAndParseManifest(file);
     extractZipInstancePaths(file).then(setZipPaths).catch(() => {});
   };
 
@@ -503,57 +516,6 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
     return zipFile.size + uploadedFilesSize + droppedSize;
   };
 
-  // Prepare ZIP with overrides if needed
-  const prepareZipForUpload = async (): Promise<File> => {
-    const hasDropped = droppedFiles.some(f => f.selected);
-    // If no pending files, return original ZIP
-    if (((!pendingUploadedFiles || pendingUploadedFiles.size === 0) && !hasDropped) || !zipFile) {
-      return zipFile!;
-    }
-
-    // Create updated ZIP with overrides using JSZip
-    try {
-      // Read original ZIP
-      const originalZipBuffer = await zipFile.arrayBuffer();
-      const originalZip = new JSZip();
-      await originalZip.loadAsync(originalZipBuffer);
-
-      // Add uploaded files to appropriate overrides folder based on file type
-      for (const file of (pendingUploadedFiles ?? new Map<string, File>()).values()) {
-        const fileBuffer = await file.arrayBuffer();
-
-        // Determine target folder based on file extension
-        let filePath: string;
-        if (file.name.endsWith('.jar')) {
-          filePath = `overrides/mods/${file.name}`;
-        } else if (file.name.endsWith('.zip')) {
-          filePath = `overrides/resourcepacks/${file.name}`;
-        } else {
-          console.warn(`[ZIP] Unknown file extension, skipping: ${file.name}`);
-          continue;
-        }
-
-        originalZip.file(filePath, fileBuffer);
-      }
-
-      // Dropped files/folders: `overrides/` for packs with a manifest, the root for a plain ZIP
-      const hasManifest = !!(originalZip.file('manifest.json') || originalZip.file('modrinth.index.json'));
-      await addSelectedToZip(originalZip, droppedFiles, hasManifest ? 'overrides/' : '');
-
-      // Generate new ZIP
-      const updatedZipBlob = await originalZip.generateAsync({ type: 'blob' });
-      const updatedFile = new File([updatedZipBlob], zipFile.name, { type: 'application/zip' });
-
-      return updatedFile;
-    } catch (error) {
-      console.error('[ZIP] Failed to create updated ZIP, using original:', error);
-      toast.error(t('toast.zipOverridesFailed'));
-      return zipFile!;
-    }
-  };
-
-
-
   // No base ZIP: the selection becomes a plain ZIP (paths at the root)
   const createZipFromDropped = async () => {
     const zip = new JSZip();
@@ -561,7 +523,7 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
     const blob = await zip.generateAsync({ type: 'blob' });
     setDroppedFiles([]);
     setDropScans({});
-    await handleZipFile(new File([blob], 'custom-modpack.zip', { type: 'application/zip' }), true);
+    await handleZipFile(new File([blob], 'custom-modpack.zip', { type: 'application/zip' }));
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -655,6 +617,10 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
     e.preventDefault();
     if (currentStep !== effectiveSteps.length) return; // Prevent submission if not on the final step
     if (!validateForm()) return;
+    if (zipFile && validationStatus !== 'valid' && validationStatus !== 'plain') {
+      toast.error(t(validationStatus === 'pending' ? 'errors.validationPending' : 'errors.validationRequired'));
+      return;
+    }
 
     try {
       await authService.ensureRolesFresh();
@@ -671,9 +637,34 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
 
     setIsUploading(true);
     try {
-      const { success, modpackId, error } = await service.createModpack({
-        slug: formData.name.en.toLowerCase().replace(/\s+/g, '-'),
-        category: formData.category!, // Category is required (admin or partner only)
+      // Built before anything is created, so a failure leaves nothing half published
+      let zipToUpload: File | null = null;
+      if (zipFile) {
+        try {
+          zipToUpload = await prepareModpackZip(zipFile, pendingUploadedFiles?.values(), droppedFiles);
+        } catch (error) {
+          console.error('[ZIP] Failed to prepare the modpack:', error);
+          toast.error(t('toast.zipOverridesFailed'));
+          return;
+        }
+      }
+
+      const slug = formData.name.en.toLowerCase().replace(/\s+/g, '-');
+      const { data: auth } = await supabase.auth.getUser();
+      if (!auth?.user) {
+        toast.error(t('publishModpack.validation.permissionError'));
+        return;
+      }
+      const resolution = await resolveDraft(auth.user.id, slug, formData.category!);
+      if (resolution.kind === 'unverified' || resolution.kind === 'changed') {
+        toast.error(t(resolution.kind === 'changed' ? 'publishModpack.messages.draftChanged' : 'publishModpack.messages.draftUnverified'), { duration: 10000 });
+        return;
+      }
+      const { draft } = resolution;
+      const modpackId = draft.id;
+      const record = resolution.kind === 'resume' ? resolution.record : null;
+
+      const details = {
         name: formData.name,
         shortDescription: formData.shortDescription,
         description: formData.description,
@@ -689,122 +680,161 @@ export function PublishModpackForm({ onNavigate }: PublishModpackFormProps) {
         allowCustomMods: formData.allowCustomMods,
         allowCustomResourcepacks: formData.allowCustomResourcepacks,
         customProtectedPaths: formData.customProtectedPaths,
-      });
+      };
 
-      if (!success || !modpackId) {
-        // Handle specific database constraint errors
-        if (error && typeof error === 'string' && error.includes('modpacks_slug_key')) {
-          toast.error(t('publishModpack.messages.createError', { error: 'A modpack with this name already exists. Please choose a different name.' }));
-        } else if (error && typeof error === 'string' && error.includes('duplicate key')) {
-          toast.error(t('publishModpack.messages.createError', { error: 'This modpack name is already taken.' }));
-        } else {
-          toast.error(t('publishModpack.messages.createError', { error: error || 'Unknown error' }));
+      // What the server already holds of a draft being resumed
+      let storedVersions: Array<{ version: string; file_url: string | null }> = [];
+      let storedImages: string[] = [];
+      if (record) {
+        const [versions, images] = await Promise.all([
+          (supabase as any).from('modpack_versions').select('version, file_url').eq('modpack_id', modpackId),
+          (supabase as any).from('modpack_images').select('image_url').eq('modpack_id', modpackId),
+        ]);
+        if (versions.error || images.error) {
+          toast.error(t('publishModpack.messages.draftUnverified'), { duration: 10000 });
+          return;
         }
-        return;
-      }
-
-      if (logoFile) {
-        try {
-          setUploadProgress(10);
-          await R2UploadService.uploadToR2(logoFile, modpackId, 'logo', (progress) => {
-            setUploadProgress(10 + (progress.percent * 0.1));
-          });
-        } catch (error) {
-          console.error('[Logo] Upload failed:', error);
-          toast.error(t('publishModpack.messages.uploadError', { error: String(error) }));
+        storedVersions = versions.data ?? [];
+        storedImages = (images.data ?? []).map((image: { image_url: string }) => image.image_url);
+        // A second number would leave two versions in a pack that was never published
+        if (storedVersions.length && !storedVersions.some(row => row.version === formData.version)) {
+          toast.error(t('publishModpack.messages.draftVersionLocked', { version: storedVersions[0].version }), { duration: 10000 });
           return;
         }
       }
-      if (bannerFile) {
-        try {
-          setUploadProgress(20);
-          await R2UploadService.uploadToR2(bannerFile, modpackId, 'banner', (progress) => {
-            setUploadProgress(20 + (progress.percent * 0.1));
-          });
-        } catch (error) {
-          console.error('[Banner] Upload failed:', error);
-          toast.error(t('publishModpack.messages.uploadError', { error: String(error) }));
-          return;
-        }
-      }
-      if (screenshotFiles.length > 0) {
-        try {
-          setUploadProgress(30);
-          for (let i = 0; i < screenshotFiles.length; i++) {
-            const startProgress = 30 + (i * (10 / screenshotFiles.length));
-            await R2UploadService.uploadToR2(screenshotFiles[i], modpackId, 'screenshot', (progress) => {
-              setUploadProgress(startProgress + (progress.percent * (10 / screenshotFiles.length) / 100));
-            }, i); // Pass sort order (index)
+
+      if (!record) {
+        const { success, error } = await service.createModpack({ id: modpackId, slug, category: formData.category!, ...details });
+        if (!success) {
+          // Handle specific database constraint errors
+          if (error && typeof error === 'string' && error.includes('modpacks_slug_key')) {
+            toast.error(t('publishModpack.messages.createError', { error: 'A modpack with this name already exists. Please choose a different name.' }));
+          } else if (error && typeof error === 'string' && error.includes('duplicate key')) {
+            toast.error(t('publishModpack.messages.createError', { error: 'This modpack name is already taken.' }));
+          } else {
+            toast.error(t('publishModpack.messages.createError', { error: error || 'Unknown error' }));
           }
-        } catch (error) {
-          console.error('[Screenshot] Upload failed:', error);
-          toast.error(t('publishModpack.messages.uploadError', { error: String(error) }));
           return;
         }
       }
-      if (formData.features.length > 0) {
-        setUploadProgress(40);
-        await service.createModpackFeatures(modpackId, formData.features);
-      }
-      if (zipFile) {
-        try {
-          setUploadProgress(50);
 
-          // Prepare ZIP with overrides if needed
-          let zipToUpload = zipFile;
-          if ((pendingUploadedFiles && pendingUploadedFiles.size > 0) || droppedFiles.some(f => f.selected)) {
-            setUploadProgress(60);
-            zipToUpload = await prepareZipForUpload();
+      // From here the record exists: whatever fails, publishing again resumes it
+      try {
+        if (record) {
+          const { success, error } = await service.updateModpack(modpackId, details);
+          if (!success) throw new Error(error);
+        }
+
+        // Skips a file only if this very content was stored and the server still points at it
+        const send = async (
+          file: File, type: 'logo' | 'banner' | 'screenshot', isStored: (_url: string) => boolean,
+          from: number, span: number, sortOrder?: number,
+        ) => {
+          const key = await inputsKey(type, [['', file]]);
+          const previous = key ? draft.uploads[key] : undefined;
+          if (previous && isStored(previous)) return previous;
+          setUploadProgress(from);
+          const result = await R2UploadService.uploadToR2(
+            file, modpackId, type, (progress) => setUploadProgress(from + progress.percent * span / 100), sortOrder, undefined,
+            (url) => {
+              if (key) {
+                draft.uploads[key] = url;
+                saveDraft(draft);
+              }
+            },
+          );
+          return result.fileUrl;
+        };
+
+        if (logoFile) await send(logoFile, 'logo', url => record?.logo_url === url, 10, 10);
+        if (bannerFile) await send(bannerFile, 'banner', url => record?.banner_url === url, 20, 10);
+        const screenshots: string[] = [];
+        for (let i = 0; i < screenshotFiles.length; i++) {
+          const span = 10 / screenshotFiles.length;
+          screenshots.push(await send(screenshotFiles[i], 'screenshot', url => storedImages.includes(url), 30 + i * span, span, i));
+        }
+        // Left by an earlier attempt with other files; nothing is deleted on its own
+        const leftovers = storedImages.filter(url => !screenshots.includes(url)).length;
+
+        if (formData.features.length > 0 || record) {
+          setUploadProgress(40);
+          if (await service.replaceModpackFeatures(modpackId, formData.features) !== 'done') {
+            throw new Error(t('publishModpack.messages.featuresStep'));
           }
+        }
 
+        if (zipToUpload) {
           setUploadProgress(65);
           const official = formData.category === 'official';
           const initialChangelog = { en: 'Initial release', es: 'Lanzamiento inicial' };
-          const uploadResult = await R2UploadService.uploadToR2(
-            zipToUpload,
-            modpackId,
-            'modpack',
-            (progress) => setUploadProgress(65 + (progress.percent * 0.35)),
-            undefined,
-            official ? {
-              expectedVersion: formData.version,
-              version: formData.version.trim(),
-              changelog: initialChangelog,
-              recommendedRam: formData.recommendedRam || undefined,
-            } : undefined,
-          );
+          const key = await inputsKey('modpack', [
+            ['zip', zipFile!],
+            ...Array.from(pendingUploadedFiles?.values() ?? [], (file): [string, Blob] => [file.name, file]),
+            ...droppedFiles.filter(file => file.selected).map((file): [string, Blob] => [file.path, file.file]),
+          ]);
+          const stored = storedVersions.find(row => row.version === formData.version);
+          const alreadyThere = Boolean(stored && key && draft.uploads[key] === stored.file_url && record?.upload_status === 'completed');
+          if (!alreadyThere) {
+            // An official revision cannot be replaced
+            if (official && stored) throw new Error(t('publishModpack.messages.officialZipChanged'));
+            const uploadResult = await R2UploadService.uploadToR2(
+              zipToUpload,
+              modpackId,
+              'modpack',
+              (progress) => setUploadProgress(65 + (progress.percent * 0.25)),
+              undefined,
+              official ? {
+                expectedVersion: formData.version,
+                version: formData.version.trim(),
+                changelog: initialChangelog,
+                recommendedRam: formData.recommendedRam || undefined,
+              } : undefined,
+              (url) => {
+                if (key) {
+                  draft.uploads[key] = url;
+                  saveDraft(draft);
+                }
+              },
+            );
 
-          if (!official) {
-            if (uploadResult.fileUrl) {
-              await (supabase as any).from('modpack_versions')
-                .update({ file_url: uploadResult.fileUrl, file_size: uploadResult.fileSize })
-                .eq('modpack_id', modpackId)
-                .eq('version', formData.version);
-            }
-
-            setUploadProgress(75);
-            const { data: versions } = await supabase
-              .from('modpack_versions').select('id').eq('modpack_id', modpackId).limit(1);
-            if (!versions || versions.length === 0) {
-              setUploadProgress(80);
-              await supabase.from('modpack_versions').insert({
-                modpack_id: modpackId,
-                version: formData.version,
-                changelog_i18n: initialChangelog,
-                file_path: uploadResult.fileUrl,
-                file_url: uploadResult.fileUrl,
-              } as any);
+            if (!official) {
+              const { data: rows, error: readError } = await (supabase as any)
+                .from('modpack_versions').select('id, file_url').eq('modpack_id', modpackId).eq('version', formData.version);
+              if (readError) throw new UploadUnconfirmed();
+              const values = { file_url: uploadResult.fileUrl, file_size: uploadResult.fileSize };
+              if (!rows?.length) {
+                const { error } = await (supabase as any).from('modpack_versions').insert({
+                  modpack_id: modpackId,
+                  version: formData.version,
+                  changelog_i18n: initialChangelog,
+                  file_path: uploadResult.fileUrl,
+                  ...values,
+                });
+                if (error) throw new Error(error.message);
+              } else if (rows[0].file_url !== uploadResult.fileUrl) {
+                const { data, error } = await (supabase as any)
+                  .from('modpack_versions').update(values).eq('id', rows[0].id).select('id');
+                if (error || !data?.length) throw new Error(error?.message ?? 'The version record was not updated');
+              }
             }
           }
 
           setUploadProgress(90);
-          await service.updateModpack(modpackId, { isActive: false });
+          const { success, error } = await service.updateModpack(modpackId, { isActive: false });
+          if (!success) throw new Error(error);
           setUploadProgress(95);
-        } catch (error) {
-          console.error('[Modpack ZIP] Upload failed:', error);
-          toast.error(t('publishModpack.messages.uploadError', { error: String(error) }));
-          return;
         }
+
+        clearDraft(draft);
+        if (leftovers) toast(t('publishModpack.messages.leftoverScreenshots', { count: leftovers }), { duration: 10000 });
+      } catch (error) {
+        console.error('Publication incomplete:', error);
+        const pending = error instanceof UploadUnconfirmed || error instanceof OfficialPublicationUnconfirmed;
+        toast.error(t(pending ? 'publishModpack.messages.unconfirmed' : 'publishModpack.messages.incomplete', {
+          error: error instanceof Error ? error.message : String(error),
+        }), { duration: 12000 });
+        setUploadProgress(0);
+        return;
       }
 
       setUploadProgress(100);

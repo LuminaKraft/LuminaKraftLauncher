@@ -67,16 +67,18 @@ where
 {
     crate::utils::install_stage::relative(Path::new(&manifest.overrides))?;
     let mut inventory = std::collections::HashSet::new();
-    let overrides_dir = temp_dir.join(&manifest.overrides);
+    let folders = crate::modpack::layout::matching_folders(temp_dir, &manifest.overrides);
 
-    if overrides_dir.exists() && overrides_dir.is_dir() {
+    if !folders.is_empty() {
         emit_progress(
             "progress.processingAdditionalFiles".to_string(),
             97.0,
             "processing_overrides".to_string()
         );
 
-        inventory.extend(stage.stage_overrides(&overrides_dir)?);
+        for folder in &folders {
+            inventory.extend(stage.stage_overrides(folder)?);
+        }
 
         emit_progress(
             "progress.additionalFilesCompleted".to_string(),
@@ -100,13 +102,8 @@ pub fn get_override_relative_paths(manifest: &CurseForgeManifest, temp_dir: &Pat
     use walkdir::WalkDir;
     let mut paths = std::collections::HashSet::new();
     // The same folder process_overrides copies from (usually "overrides")
-    let overrides_dir = temp_dir.join(&manifest.overrides);
-
-    if !overrides_dir.exists() || !overrides_dir.is_dir() {
-        return paths;
-    }
-
-    for entry in WalkDir::new(&overrides_dir).into_iter().filter_map(|e| e.ok()) {
+    for overrides_dir in crate::modpack::layout::matching_folders(temp_dir, &manifest.overrides) {
+      for entry in WalkDir::new(&overrides_dir).into_iter().filter_map(|e| e.ok()) {
         let path = entry.path();
         if path.is_file() {
             if let Ok(relative) = path.strip_prefix(&overrides_dir) {
@@ -123,6 +120,7 @@ pub fn get_override_relative_paths(manifest: &CurseForgeManifest, temp_dir: &Pat
                 }
             }
         }
+      }
     }
 
     if !paths.is_empty() {

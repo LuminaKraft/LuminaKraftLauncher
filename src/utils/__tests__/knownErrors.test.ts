@@ -35,6 +35,12 @@ describe('matchKnownError', () => {
     expect(e?.canRetry).toBe(false);
   });
 
+  it('tells a Microsoft outage apart from an expired session', () => {
+    const e = matchKnownError('MICROSOFT_AUTH_UNAVAILABLE: Microsoft sign-in unavailable: Xbox returned HTTP 503');
+    expect(e?.id).toBe('microsoft_auth_unavailable');
+    expect(e?.canRetry).toBe(true);
+  });
+
   it('matches eocd / corrupted zip patterns case-insensitively', () => {
     const e = matchKnownError('Error: Could not find EOCD signature');
     expect(e?.id).toBe('eocd');
