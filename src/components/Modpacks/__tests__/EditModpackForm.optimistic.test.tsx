@@ -32,7 +32,7 @@ vi.mock('../../../services/r2UploadService', async importOriginal => {
 });
 vi.mock('../../../hooks/useModpackValidation', () => ({
   useModpackValidation: () => ({
-    manifestParsed: true, validateAndParseManifest: vi.fn().mockResolvedValue(true),
+    manifestParsed: true, validationStatus: 'valid', validateAndParseManifest: vi.fn().mockResolvedValue(true),
     resetValidation: vi.fn(), setShowValidationDialog: vi.fn(), showValidationDialog: false,
   }),
 }));

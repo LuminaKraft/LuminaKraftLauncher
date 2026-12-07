@@ -129,6 +129,7 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
     setShowValidationDialog,
     manifestParsed,
     validationStatus,
+    validationError,
     validateAndParseManifest,
     resetValidation
   } = useModpackValidation({
@@ -399,6 +400,8 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
       return;
     }
     setZipFile(file);
+    // The number may come from the previous file's manifest
+    setNewVersion('');
     setParsedManifestData(null);
     resetValidation();
     setPendingUploadedFiles(null);
@@ -1304,9 +1307,12 @@ export function EditModpackForm({ modpackId, onNavigate }: EditModpackFormProps)
                         )}
                       </label>
                     </div>
+                    {validationError && (
+                      <p role="alert" className="mt-2 text-sm text-red-500 break-words">{validationError}</p>
+                    )}
                   </div>
 
-                  {manifestParsed && (
+                  {(validationStatus === 'valid' || validationStatus === 'plain') && (
                     <>
                       <FormField label={t('editModpack.versions.newVersionNumber')}>
                         {(field) => (

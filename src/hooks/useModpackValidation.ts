@@ -24,6 +24,8 @@ export function useModpackValidation({ onManifestParsed }: UseModpackValidationP
     const [showValidationDialog, setShowValidationDialog] = useState(false);
     const [manifestParsed, setManifestParsed] = useState(false);
     const [validationStatus, setValidationStatus] = useState<ValidationStatus>('idle');
+    // Why the selected file was refused; stays until another one is selected
+    const [validationError, setValidationError] = useState<string | null>(null);
     // Only the latest request may answer: an older file's result must not approve a newer one
     const latestRequest = useRef(0);
 
@@ -36,8 +38,10 @@ export function useModpackValidation({ onManifestParsed }: UseModpackValidationP
         setIsParsing(true);
         setManifestParsed(false);
         setValidationStatus('pending');
+        setValidationError(null);
         const fail = (message: string) => {
             setValidationStatus('invalid');
+            setValidationError(message);
             toast.error(message);
             return false;
         };
@@ -107,6 +111,7 @@ export function useModpackValidation({ onManifestParsed }: UseModpackValidationP
         latestRequest.current++;
         setIsParsing(false);
         setValidationStatus('idle');
+        setValidationError(null);
         setValidationData(null);
         setShowValidationDialog(false);
         setManifestParsed(false);
@@ -115,6 +120,7 @@ export function useModpackValidation({ onManifestParsed }: UseModpackValidationP
     return {
         isParsing,
         validationStatus,
+        validationError,
         validationData,
         showValidationDialog,
         setShowValidationDialog,

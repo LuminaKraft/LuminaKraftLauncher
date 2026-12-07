@@ -5,6 +5,15 @@ All notable changes to the LuminaKraft Launcher will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.16] - 2026-12-07
+
+### 🐛 Bug Fixes
+
+- **New versions from ZIPs without a manifest:** the version, changelog and publish button appear again; type the version number by hand.
+  - ES: Nuevas versiones desde ZIP sin manifiesto. Vuelven a aparecer la versión, el changelog y el botón de publicar; el número de versión se escribe a mano.
+- **Rejected packages:** the reason stays on screen under the selected file, and choosing another file clears the previous result.
+  - ES: Paquetes rechazados. El motivo queda visible bajo el archivo seleccionado, y al elegir otro se descarta el resultado anterior.
+
 ## [0.1.15] - 2026-12-07
 
 ### 🐛 Bug Fixes
