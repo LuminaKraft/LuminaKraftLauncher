@@ -1,7 +1,7 @@
 {
   "name": "luminakraft-launcher",
   "private": true,
-  "version": "0.1.15",
+  "version": "0.1.15-rc.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -75,5 +75,5 @@
     "vite": "^8.0.10",
     "vitest": "^4.1.5"
   },
-  "isPrerelease": false
+  "isPrerelease": true
 }
