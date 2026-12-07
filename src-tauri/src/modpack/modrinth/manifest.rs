@@ -20,7 +20,7 @@ pub fn read_manifest(temp_dir: &Path) -> Result<ModrinthManifest> {
     let manifest_content = fs::read_to_string(&manifest_path)
         .context("Could not read modrinth.index.json")?;
     
-    let manifest: ModrinthManifest = serde_json::from_str(&manifest_content)
+    let mut manifest: ModrinthManifest = serde_json::from_str(&manifest_content)
         .context("INVALID_MODPACK: could not parse modrinth.index.json")?;
     
     // Validate that this is a Minecraft modpack
@@ -34,7 +34,15 @@ pub fn read_manifest(temp_dir: &Path) -> Result<ModrinthManifest> {
     }) {
         return Err(anyhow!("INVALID_MODPACK: unsafe file path in modrinth.index.json: {}", bad.path));
     }
-    
+
+    let mut paths = std::collections::HashSet::new();
+    for file in &mut manifest.files {
+        file.path = crate::modpack::layout::canonical_top(&file.path);
+        if !paths.insert(file.path.to_lowercase()) {
+            return Err(anyhow!("INVALID_MODPACK: modrinth.index.json lists {} twice", file.path));
+        }
+    }
+
     Ok(manifest)
 }
 
@@ -81,8 +89,7 @@ where
 {
     // Process main overrides folder
     let mut inventory = std::collections::HashSet::new();
-    let overrides_dir = temp_dir.join("overrides");
-    if overrides_dir.exists() && overrides_dir.is_dir() {
+    for overrides_dir in crate::modpack::layout::matching_folders(temp_dir, "overrides") {
         emit_progress(
             "progress.processingAdditionalFiles".to_string(),
             97.0,
@@ -93,8 +100,7 @@ where
     }
     
     // Process client-overrides folder (client-side only files)
-    let client_overrides_dir = temp_dir.join("client-overrides");
-    if client_overrides_dir.exists() && client_overrides_dir.is_dir() {
+    for client_overrides_dir in crate::modpack::layout::matching_folders(temp_dir, "client-overrides") {
         emit_progress(
             "progress.processingClientOverrides".to_string(),
             98.0,
@@ -120,13 +126,10 @@ pub fn get_override_relative_paths(temp_dir: &Path) -> std::collections::HashSet
     let mut paths = std::collections::HashSet::new();
     
     // Check both overrides and client-overrides
-    for override_folder in &["overrides", "client-overrides"] {
-        let overrides_dir = temp_dir.join(override_folder);
-        
-        if !overrides_dir.exists() || !overrides_dir.is_dir() {
-            continue;
-        }
-        
+    let folders = ["overrides", "client-overrides"]
+        .iter()
+        .flat_map(|folder| crate::modpack::layout::matching_folders(temp_dir, folder));
+    for overrides_dir in folders {
         for entry in WalkDir::new(&overrides_dir).into_iter().filter_map(|e| e.ok()) {
             let path = entry.path();
             if path.is_file() {

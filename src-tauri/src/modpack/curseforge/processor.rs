@@ -60,6 +60,10 @@ where
         "modpack_info".to_string()
     );
 
+    for folder in crate::modpack::layout::matching_folders(&temp_dir, &manifest.overrides) {
+        crate::modpack::layout::canonicalize_top_folders(&folder)?;
+    }
+
     // Get override filenames BEFORE downloading mods
     let override_paths = get_override_relative_paths(&manifest, &temp_dir);
 
@@ -74,7 +78,7 @@ where
         "preparing_mod_downloads".to_string()
     );
 
-    let (failed_mods, expected_names) = download_mods_with_filenames(&manifest, stage, emit_progress.clone(), 20.0, 90.0, auth_token, anon_key, &override_paths, max_concurrent_downloads).await?;
+    let (failed_mods, expected_names, resolved) = download_mods_with_filenames(&manifest, stage, emit_progress.clone(), 20.0, 90.0, auth_token, anon_key, &override_paths, max_concurrent_downloads).await?;
 
     let mut all_new_expected: HashSet<String> = HashSet::new();
 
@@ -107,6 +111,21 @@ where
     );
 
     all_new_expected.extend(process_overrides(&manifest, &temp_dir, stage, emit_progress.clone())?);
+
+    // Optional references still in the manifest that could not be obtained: an update must not
+    // take that for the author having retired them. Manual downloads (no "error") are expected.
+    stage.hold_removals(
+        manifest.files.iter()
+            .filter(|file| !file.required)
+            .filter(|file| {
+                !resolved.contains(&file.file_id)
+                    || failed_mods.iter().any(|failure| {
+                        failure["fileId"].as_i64() == Some(file.file_id) && failure.get("error").is_some()
+                    })
+            })
+            .map(|file| format!("fileID {}", file.file_id))
+            .collect(),
+    );
 
     for failure in &failed_mods {
         if stage.is_update() {

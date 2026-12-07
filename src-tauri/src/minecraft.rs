@@ -160,77 +160,67 @@ fn get_loader_by_name(name: &str, loader_version: &str) -> Result<Box<dyn Loader
 /// Get the appropriate auth method based on user settings with token validation and refresh
 /// Returns (AuthMethod, Option<RefreshedAccount>) where RefreshedAccount contains the new token if refreshed
 ///
-/// `allow_offline_fallback` must be false when launching the game: silently falling back to an
-/// offline profile gets the player kicked from online-mode servers with no explanation.
-/// Install flows can pass true because they only need a profile to build the loader config.
-async fn get_auth_method_with_validation(settings: &UserSettings, allow_offline_fallback: bool) -> Result<(AuthMethod, Option<lyceris::auth::microsoft::MinecraftAccount>)> {
-    match settings.auth_method.as_str() {
-        "microsoft" => {
-            if let Some(ref account) = settings.microsoft_account {
-                // Check if token is expired or will expire in the next 5 minutes
-                let current_time = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_err(|e| anyhow!("System time error: {}", e))?
-                    .as_secs();
-                
-                let buffer_time = 300; // 5 minutes buffer
-                let is_token_expired = account.exp <= (current_time + buffer_time);
-                
-                if is_token_expired {
-                    println!("🔄 Microsoft token is expired or expiring soon, attempting refresh...");
-                    
-                    // Use Lyceris to refresh the token
-                    let client = reqwest::Client::new();
-                    match lyceris::auth::microsoft::refresh(account.refresh_token.clone(), &client).await {
-                        Ok(refreshed_account) => {
-                            println!("✅ Microsoft token refreshed successfully");
-                            let auth_method = AuthMethod::Microsoft {
-                                username: refreshed_account.username.clone(),
-                                xuid: refreshed_account.xuid.clone(),
-                                uuid: refreshed_account.uuid.clone(),
-                                access_token: refreshed_account.access_token.clone(),
-                                refresh_token: refreshed_account.refresh_token.clone(),
-                            };
-                            Ok((auth_method, Some(refreshed_account)))
-                        }
-                        Err(e) => {
-                            println!("❌ Failed to refresh Microsoft token: {}", e);
-                            if !allow_offline_fallback {
-                                return Err(anyhow!("MICROSOFT_SESSION_EXPIRED: could not refresh Microsoft session: {}", e));
-                            }
-                            println!("🔄 Falling back to offline mode (install only)");
-                            Ok((AuthMethod::Offline {
-                                username: settings.username.clone(),
-                                uuid: None,
-                            }, None))
-                        }
-                    }
-                } else {
-                    println!("✅ Microsoft token is still valid");
-                    Ok((AuthMethod::Microsoft {
-                        username: account.username.clone(),
-                        xuid: account.xuid.clone(),
-                        uuid: account.uuid.clone(),
-                        access_token: account.access_token.clone(),
-                        refresh_token: account.refresh_token.clone(),
-                    }, None))
-                }
-            } else {
-                if !allow_offline_fallback {
-                    return Err(anyhow!("MICROSOFT_SESSION_EXPIRED: Microsoft account data is missing"));
-                }
-                // Install only: an offline profile is enough to build the loader config
-                Ok((AuthMethod::Offline {
-                    username: settings.username.clone(),
-                    uuid: None,
-                }, None))
-            }
-        }
-        _ => Ok((AuthMethod::Offline {
-            username: settings.username.clone(),
-            uuid: None,
-        }, None))
+/// `for_install` is true when only a profile to build the loader config is needed: it never
+/// refreshes (a rotated token would be thrown away) and an offline profile is enough.
+/// Launching never falls back to offline: that gets the player kicked from online-mode servers
+/// with no explanation.
+async fn get_auth_method_with_validation(settings: &UserSettings, for_install: bool) -> Result<(AuthMethod, Option<lyceris::auth::microsoft::MinecraftAccount>)> {
+    auth_method_with(settings, for_install, |token| async move {
+        crate::auth_refresh::refresh_session(&token).await
+    })
+    .await
+}
+
+async fn auth_method_with<F, Fut>(settings: &UserSettings, for_install: bool, refresh: F) -> Result<(AuthMethod, Option<lyceris::auth::microsoft::MinecraftAccount>)>
+where
+    F: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Result<lyceris::auth::microsoft::MinecraftAccount, String>>,
+{
+    let offline = || AuthMethod::Offline {
+        username: settings.username.clone(),
+        uuid: None,
+    };
+    if settings.auth_method != "microsoft" {
+        return Ok((offline(), None));
     }
+    let Some(account) = settings.microsoft_account.as_ref() else {
+        if for_install {
+            return Ok((offline(), None));
+        }
+        return Err(anyhow!("{}: Microsoft account data is missing", crate::auth_refresh::SESSION_EXPIRED));
+    };
+
+    let current_time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| anyhow!("System time error: {}", e))?
+        .as_secs();
+    let complete = !account.access_token.is_empty() && !account.uuid.is_empty() && !account.username.is_empty();
+    // 5 minutes of margin
+    if complete && account.exp > current_time + 300 {
+        return Ok((AuthMethod::Microsoft {
+            username: account.username.clone(),
+            xuid: account.xuid.clone(),
+            uuid: account.uuid.clone(),
+            access_token: account.access_token.clone(),
+            refresh_token: account.refresh_token.clone(),
+        }, None));
+    }
+    if for_install {
+        return Ok((offline(), None));
+    }
+    if account.refresh_token.is_empty() {
+        return Err(anyhow!("{}: the stored Microsoft credentials are missing", crate::auth_refresh::SESSION_EXPIRED));
+    }
+
+    let refreshed = refresh(account.refresh_token.clone()).await.map_err(|e| anyhow!(e))?;
+    // Its `exp` is not compared again: a PC with its clock ahead would never be able to play
+    Ok((AuthMethod::Microsoft {
+        username: refreshed.username.clone(),
+        xuid: refreshed.xuid.clone(),
+        uuid: refreshed.uuid.clone(),
+        access_token: refreshed.access_token.clone(),
+        refresh_token: refreshed.refresh_token.clone(),
+    }, Some(refreshed)))
 }
 
 /// Install Minecraft and mod loader using parallel downloads (Modrinth-style)
@@ -1294,3 +1284,99 @@ fn version_compare(version1: &str, version2: &str) -> i32 {
     
     0
 } 
+#[cfg(test)]
+mod auth_launch_tests {
+    use super::*;
+    use crate::auth_refresh::{RefreshCoordinator, AUTH_UNAVAILABLE, SESSION_EXPIRED};
+    use lyceris::auth::microsoft::MinecraftAccount;
+
+    fn now() -> u64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+    }
+
+    fn settings(method: &str, exp: u64, access: &str, refresh: &str) -> UserSettings {
+        serde_json::from_value(serde_json::json!({
+            "username": "Offline", "allocatedRam": 4, "language": "en", "authMethod": method,
+            "microsoftAccount": { "xuid": "x", "exp": exp, "uuid": "uuid", "username": "Fake",
+                "accessToken": access, "refreshToken": refresh, "clientId": "c" },
+        }))
+        .unwrap()
+    }
+
+    fn fresh() -> MinecraftAccount {
+        MinecraftAccount {
+            uuid: "uuid".into(), username: "Fake".into(), exp: 1,
+            access_token: "FAKE-NEW".into(), refresh_token: "FAKE-NEW-REFRESH".into(),
+            ..Default::default()
+        }
+    }
+
+    async fn launch(settings: &UserSettings, outcome: Result<MinecraftAccount, String>) -> Result<(AuthMethod, bool)> {
+        auth_method_with(settings, false, |_| async move { outcome })
+            .await
+            .map(|(method, refreshed)| (method, refreshed.is_some()))
+    }
+
+    fn token(method: &AuthMethod) -> &str {
+        match method {
+            AuthMethod::Microsoft { access_token, .. } => access_token,
+            _ => "offline",
+        }
+    }
+
+    #[tokio::test]
+    async fn offline_mode_is_unchanged() {
+        let (method, _) = launch(&settings("offline", 0, "", ""), Err("never called".into())).await.unwrap();
+        assert!(matches!(method, AuthMethod::Offline { .. }));
+    }
+
+    #[tokio::test]
+    async fn a_microsoft_account_never_launches_without_credentials() {
+        // Token lost from the credential store while `exp` is still in the future
+        let error = launch(&settings("microsoft", now() + 3600, "", ""), Ok(fresh())).await.err().unwrap();
+        assert!(error.to_string().starts_with(SESSION_EXPIRED), "{error}");
+        for code in [SESSION_EXPIRED, AUTH_UNAVAILABLE] {
+            let expired = settings("microsoft", now() - 10, "FAKE-OLD", "FAKE-REFRESH");
+            let error = launch(&expired, Err(format!("{code}: test"))).await.err().unwrap();
+            assert!(error.to_string().starts_with(code), "{error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_valid_token_is_used_and_a_missing_one_is_refreshed() {
+        let valid = settings("microsoft", now() + 3600, "FAKE-OLD", "FAKE-REFRESH");
+        let (method, refreshed) = launch(&valid, Err("never called".into())).await.unwrap();
+        assert_eq!((token(&method), refreshed), ("FAKE-OLD", false));
+        // Clock ahead: the new token already looks expired here, it is still used
+        let expired = settings("microsoft", now() + 3600, "", "FAKE-REFRESH");
+        let (method, refreshed) = launch(&expired, Ok(fresh())).await.unwrap();
+        assert_eq!((token(&method), refreshed), ("FAKE-NEW", true));
+    }
+
+    #[tokio::test]
+    async fn installing_never_spends_the_refresh_token() {
+        let expired = settings("microsoft", now() - 10, "FAKE-OLD", "FAKE-REFRESH");
+        let (method, refreshed) = auth_method_with(&expired, true, |_| async { panic!("refreshed") }).await.unwrap();
+        assert!(matches!(method, AuthMethod::Offline { .. }) && refreshed.is_none());
+    }
+
+    #[tokio::test]
+    async fn launch_and_frontend_refresh_together_only_once() {
+        let shared = RefreshCoordinator::default();
+        let coordinator = &shared;
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let provider = || async {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            Ok(fresh())
+        };
+        let expired = settings("microsoft", now() - 10, "FAKE-OLD", "FAKE-REFRESH");
+        let from_launch = auth_method_with(&expired, false, |token| async move {
+            coordinator.run(&token, |_| provider()).await
+        });
+        let from_frontend = coordinator.run("FAKE-REFRESH", |_| provider());
+        let (launched, front) = tokio::join!(from_launch, from_frontend);
+        assert_eq!(token(&launched.unwrap().0), front.unwrap().access_token);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+}

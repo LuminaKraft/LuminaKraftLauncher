@@ -85,20 +85,44 @@ const LOCAL_FALLBACK: KnownError[] = [
         es: { title: "Java ha sido eliminado", solution: "El Java que descargó el launcher está incompleto: probablemente el antivirus lo puso en cuarentena.\n\n1. Restaura java.exe desde la cuarentena del antivirus, o añade una excepción para la carpeta del launcher\n2. Después pulsa Reintentar: el launcher descargará lo que falte" }
     },
     {
-        id: 'preflight_network_offline',
-        patterns: ['^preflight:network_offline$'],
+        id: 'preflight_tls_certificate',
+        patterns: ['TLS_CERTIFICATE_ERROR', '^preflight:network_certificate$'],
         canRetry: true,
         isAutoRetryable: false,
-        en: { title: "No Internet Connection", solution: "The launcher cannot reach the internet, so the download was not started.\n\n1. Check your Wi-Fi or cable\n2. If you use a VPN or proxy, try without it\n3. Click Retry" },
-        es: { title: "Sin conexión a internet", solution: "El launcher no puede conectarse a internet, así que no se ha empezado la descarga.\n\n1. Revisa el Wi-Fi o el cable\n2. Si usas una VPN o un proxy, prueba sin él\n3. Haz clic en Reintentar" }
+        en: { title: "Secure Connection Rejected", solution: "The security certificate of a download server was not accepted, so nothing was downloaded.\n\n1. Check that the date and time of your computer are correct\n2. Disable HTTPS scanning in your antivirus, or try another network\n3. Click Retry" },
+        es: { title: "Conexión segura rechazada", solution: "No se ha aceptado el certificado de seguridad de un servidor de descarga, así que no se ha descargado nada.\n\n1. Comprueba que la fecha y la hora del equipo son correctas\n2. Desactiva el análisis HTTPS del antivirus o prueba otra red\n3. Haz clic en Reintentar" }
+    },
+    {
+        id: 'preflight_network_dns',
+        patterns: ['^preflight:network_dns$'],
+        canRetry: true,
+        isAutoRetryable: false,
+        en: { title: "Server Address Not Found", solution: "The launcher could not find the address of: {{detail}}.\n\n1. Check your internet connection\n2. If you use a VPN, proxy or custom DNS, try without it\n3. Click Retry" },
+        es: { title: "No se encuentra el servidor", solution: "El launcher no ha podido localizar la dirección de: {{detail}}.\n\n1. Revisa tu conexión a internet\n2. Si usas una VPN, un proxy o un DNS propio, prueba sin él\n3. Haz clic en Reintentar" }
+    },
+    {
+        id: 'preflight_network_refused',
+        patterns: ['^preflight:network_refused$'],
+        canRetry: true,
+        isAutoRetryable: false,
+        en: { title: "Connection Refused", solution: "The connection to {{detail}} was refused.\n\n1. If you use a proxy, check that it is running\n2. Check your firewall or antivirus\n3. Click Retry" },
+        es: { title: "Conexión rechazada", solution: "Se ha rechazado la conexión con {{detail}}.\n\n1. Si usas un proxy, comprueba que está funcionando\n2. Revisa el firewall o el antivirus\n3. Haz clic en Reintentar" }
+    },
+    {
+        id: 'preflight_network_timeout',
+        patterns: ['^preflight:network_timeout$'],
+        canRetry: true,
+        isAutoRetryable: false,
+        en: { title: "Server Not Responding", solution: "{{detail}} did not answer in time.\n\n1. Check your internet connection\n2. Wait a few minutes: the server may be busy\n3. Click Retry" },
+        es: { title: "El servidor no responde", solution: "{{detail}} no ha respondido a tiempo.\n\n1. Revisa tu conexión a internet\n2. Espera unos minutos: puede que el servidor esté saturado\n3. Haz clic en Reintentar" }
     },
     {
         id: 'preflight_network_blocked',
         patterns: ['^preflight:network_blocked$'],
         canRetry: true,
         isAutoRetryable: false,
-        en: { title: "Download Server Blocked", solution: "Your network does not let the launcher reach: {{detail}}.\n\nThis usually happens on school/work networks or with an antivirus web shield.\n\n1. Try another network (e.g. your phone hotspot)\n2. Allow those addresses in your antivirus or firewall\n3. Click Retry" },
-        es: { title: "Servidor de descarga bloqueado", solution: "Tu red no deja al launcher conectarse a: {{detail}}.\n\nSuele pasar en redes de institutos o trabajos, o con el escudo web del antivirus.\n\n1. Prueba otra red (por ejemplo, los datos del móvil)\n2. Permite esas direcciones en el antivirus o el firewall\n3. Haz clic en Reintentar" }
+        en: { title: "Could Not Connect", solution: "The launcher could not connect to: {{detail}}.\n\n1. Check your internet connection\n2. Check your proxy, firewall or antivirus, or try another network\n3. Click Retry" },
+        es: { title: "No se pudo conectar", solution: "El launcher no ha podido conectarse a: {{detail}}.\n\n1. Revisa tu conexión a internet\n2. Revisa el proxy, el firewall o el antivirus, o prueba otra red\n3. Haz clic en Reintentar" }
     },
     {
         id: 'crash_out_of_memory',
@@ -195,6 +219,14 @@ const LOCAL_FALLBACK: KnownError[] = [
         isAutoRetryable: false,
         en: { title: 'Microsoft Session Expired', solution: 'Your Microsoft session could not be renewed, so the game was not started (you would be kicked from the server).\n\n1. Go to Settings and sign out of your Microsoft account\n2. Sign in again with Microsoft\n3. Press Play again' },
         es: { title: 'Sesión de Microsoft Caducada', solution: 'No se pudo renovar tu sesión de Microsoft, así que no se ha abierto el juego (el servidor te expulsaría).\n\n1. Ve a Ajustes y cierra sesión en tu cuenta de Microsoft\n2. Vuelve a iniciar sesión con Microsoft\n3. Pulsa Jugar de nuevo' }
+    },
+    {
+        id: 'microsoft_auth_unavailable',
+        patterns: ['microsoft_auth_unavailable'],
+        canRetry: true,
+        isAutoRetryable: false,
+        en: { title: 'Microsoft Unavailable', solution: 'Microsoft could not be reached to renew your session, so the game was not started. Your account stays signed in.\n\nCheck your internet connection and press Play again in a few minutes, or switch to offline mode.' },
+        es: { title: 'Microsoft no disponible', solution: 'No se pudo contactar con Microsoft para renovar tu sesión, así que no se ha abierto el juego. Tu cuenta sigue conectada.\n\nRevisa tu conexión y pulsa Jugar de nuevo en unos minutos, o cambia al modo offline.' }
     },
     {
         id: 'curseforge_api',

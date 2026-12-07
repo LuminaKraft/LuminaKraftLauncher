@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient';
 import { announceCatalogChange } from './catalogEvents';
+import { UploadPartial, UploadUnconfirmed } from '../utils/publishVersion';
 
 export interface OfficialModpackUpdate {
   expectedVersion: string;
@@ -62,7 +63,9 @@ export class R2UploadService {
     fileType: 'modpack' | 'logo' | 'banner' | 'screenshot' = 'modpack',
     onProgress?: (_progress: UploadProgress) => void,
     sortOrder?: number,
-    officialUpdate?: OfficialModpackUpdate
+    officialUpdate?: OfficialModpackUpdate,
+    /** Called once the file is in storage, before it is registered, with its public URL */
+    onStored?: (_publicUrl: string) => void
   ): Promise<{ fileUrl: string; fileSize: number; fileSha256?: string }> {
     try {
 
@@ -121,6 +124,8 @@ export class R2UploadService {
       }
 
 
+      onStored?.(publicUrl);
+
       // Report progress completion
       if (onProgress) {
         onProgress({ loaded: file.size, total: file.size, percent: 100 });
@@ -164,7 +169,33 @@ export class R2UploadService {
         }
       }
 
+      // What the catalog holds for this very file, asked when the answer does not settle it
+      async function registered(): Promise<'yes' | 'no' | 'partial' | 'unknown'> {
+        try {
+          const table = (name: string) => (supabase as any).from(name);
+          if (fileType === 'screenshot') {
+            const { data, error } = await table('modpack_images')
+              .select('id').eq('modpack_id', modpackId).eq('image_url', publicUrl).limit(1);
+            return error ? 'unknown' : data?.length ? 'yes' : 'no';
+          }
+          if (fileType !== 'modpack') {
+            const { data, error } = await table('modpacks').select(`${fileType}_url`).eq('id', modpackId).single();
+            return error ? 'unknown' : data?.[`${fileType}_url`] === publicUrl ? 'yes' : 'no';
+          }
+          const version = await table('modpack_versions')
+            .select('id').eq('modpack_id', modpackId).eq('file_url', publicUrl).limit(1);
+          if (version.error) return 'unknown';
+          if (!version.data?.length) return 'no';
+          const pack = await table('modpacks').select('upload_status').eq('id', modpackId).single();
+          return pack.error ? 'unknown' : pack.data?.upload_status === 'completed' ? 'yes' : 'partial';
+        } catch {
+          return 'unknown';
+        }
+      }
+
       let registerResponse: Response | null = null;
+      // A request that got no real answer may still be running
+      let ambiguous = false;
       let confirmed = false;
       const maxRetries = 2;
 
@@ -193,7 +224,21 @@ export class R2UploadService {
             clearTimeout(timeoutId);
           }
 
-          if (!officialUpdate) break;
+          if (!officialUpdate) {
+            if (registerResponse.ok) {
+              confirmed = true;
+              break;
+            }
+            if (await registered() === 'yes') {
+              confirmed = true;
+              break;
+            }
+            if (registerResponse.status < 500) break;
+            if (registerResponse.status > 500) ambiguous = true;
+            // Registering a screenshot again would add it twice
+            if (fileType === 'screenshot') break;
+            continue;
+          }
           if (registerResponse.ok) {
             const result = await registerResponse.json();
             if (result.success === true && typeof result.releaseId === 'string' &&
@@ -214,13 +259,28 @@ export class R2UploadService {
             confirmed = true;
             break;
           }
-          if (!officialUpdate && retryCount === maxRetries) throw error;
+          if (!officialUpdate) {
+            ambiguous = true;
+            if (await registered() === 'yes') {
+              confirmed = true;
+              break;
+            }
+            if (fileType === 'screenshot') break;
+          }
         }
       }
 
       if (officialUpdate && !confirmed &&
         (!registerResponse || registerResponse.ok || registerResponse.status >= 500)) {
         throw new OfficialPublicationUnconfirmed();
+      }
+
+      if (!officialUpdate && !confirmed) {
+        const state = await registered();
+        if (state === 'yes') confirmed = true;
+        else if (state !== 'no') announceCatalogChange();
+        if (state === 'partial') throw new UploadPartial();
+        if (state === 'unknown' || (state === 'no' && ambiguous)) throw new UploadUnconfirmed();
       }
 
       if (!registerResponse && !confirmed) {
@@ -248,6 +308,7 @@ export class R2UploadService {
         fileSha256,
       };
     } catch (error) {
+      if (error instanceof UploadPartial || error instanceof UploadUnconfirmed) throw error;
       const errorMessage = error instanceof Error ? error.message : String(error);
       console.error('❌ Upload failed:', errorMessage);
 

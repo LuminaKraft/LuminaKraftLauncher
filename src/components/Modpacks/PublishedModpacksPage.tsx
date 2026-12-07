@@ -230,11 +230,12 @@ export function PublishedModpacksPage({ onNavigate }: PublishedModpacksPageProps
       try {
         await authService.ensureRolesFresh();
 
-        const { success, error } = await service.deleteModpack(targetId);
+        const { success, error, hidden, unconfirmed } = await service.deleteModpack(targetId);
 
         if (!success) {
           putBack();
-          toast.error(t('publishedModpacks.toast.deleteError', { error }));
+          if (hidden) toast.error(t('errors.deleteLeftHidden'), { duration: 15000 });
+          else toast.error(unconfirmed ? t('errors.saveUnconfirmed') : t('publishedModpacks.toast.deleteError', { error }));
         }
       } catch (error) {
         console.error('Error deleting modpack:', error);

@@ -169,6 +169,15 @@ describe('PublishedModpacksPage: optimistic hide, show and delete', () => {
     expect(screen.getByText('Pack b')).toBeInTheDocument();
   });
 
+  it('tells the administrator when a failed delete left the modpack hidden', async () => {
+    service.deleteModpack.mockResolvedValue({ success: false, error: 'x', hidden: true });
+    await renderPage();
+
+    await confirmDelete('Pack a');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('errors.deleteLeftHidden', { duration: 15000 }));
+    expect(screen.getByText('Pack a')).toBeInTheDocument();
+  });
+
   it('brings the card back when the delete throws', async () => {
     service.deleteModpack.mockRejectedValue(new Error('boom'));
     await renderPage();

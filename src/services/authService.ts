@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { MicrosoftAccount, DiscordAccount } from '../types/launcher';
 import { supabase, updateUser, type Tables } from './supabaseClient';
+import { SESSION_STORAGE_KEY, closeSessionStorage, openSessionStorage } from './sessionGuard';
+import { isUsableAccount } from '../utils/microsoftSession';
 import { listen, type EventCallback, type UnlistenFn } from '@tauri-apps/api/event';
 
 // Cache TTL constants for auth-related data
@@ -13,6 +15,27 @@ interface AuthCacheEntry<T> {
   data: T;
   timestamp: number;
   expiresAt: number;
+}
+
+type AuthFailure = { status?: number; code?: string; message?: string };
+
+/** The server says this session or user is gone, as opposed to a passing failure */
+function isGoneSession(error: AuthFailure): boolean {
+  return ['user_not_found', 'session_not_found', 'session_expired', 'refresh_token_not_found',
+    'refresh_token_already_used', 'user_banned'].includes(error.code ?? '')
+    || /user .*does not exist/i.test(error.message ?? '');
+}
+
+/**
+ * Starts the local callback server for one browser login and returns the `port` parameter to
+ * give the website. It carries an unpredictable value the server demands back, as the query of
+ * `http://localhost:<port>`. It travels inside `port` because the deployed website forwards
+ * that parameter untouched and no other (temporary: SEC-05, to be a `state` of its own).
+ */
+async function startOAuthCallback(): Promise<string> {
+  const state = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const port = await invoke<number>('start_oauth_server', { state });
+  return `${port}?${state}`;
 }
 
 class AuthService {
@@ -48,16 +71,31 @@ class AuthService {
     this.oauthUnlisten = null;
   }
 
-  /** Wait (max 10 s) for the new session, so the UI doesn't show "signed out" right after logging in */
+  /**
+   * Store the session the website handed over. After 10 s the player is told it is slow, not
+   * that it failed: the request cannot be withdrawn and may still succeed. Throws when it
+   * failed, or when the player signed out or signed in again while it was running.
+   */
   private async applyOAuthSession(access_token: string, refresh_token: string): Promise<void> {
-    const timeout = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('SetSession timeout')), 10000)
-    );
+    const attempt = ++this.signInAttempt;
+    const epoch = this.sessionEpoch;
+    const superseded = () => attempt !== this.signInAttempt || epoch !== this.sessionEpoch;
+    const slow = setTimeout(() => {
+      if (!superseded()) window.dispatchEvent(new CustomEvent('luminakraft:sign-in-pending'));
+    }, 10000);
+    openSessionStorage();
     try {
-      const { error } = await Promise.race([supabase.auth.setSession({ access_token, refresh_token }), timeout]);
-      if (error) console.error('SetSession error:', error);
-    } catch (err) {
-      console.error('SetSession error:', err);
+      const { error } = await supabase.auth.setSession({ access_token, refresh_token });
+      if (error) throw error;
+      if (superseded()) throw new Error('Sign-in superseded');
+    } catch (error) {
+      if (!superseded()) {
+        window.dispatchEvent(new CustomEvent('luminakraft:sign-in-failed'));
+        invoke('focus_window')?.catch(() => { /* the message is already shown */ });
+      }
+      throw error;
+    } finally {
+      clearTimeout(slow);
     }
   }
   private isSyncingDiscord: boolean = false; // Lock to prevent concurrent Discord data syncs
@@ -65,12 +103,16 @@ class AuthService {
   private lastRoleSyncUserId: string | null = null; // Account the last sync was for
   private lastRoleSyncAt: number = 0; // Last successful role sync in this session (ms)
   private isSyncingRoles: boolean = false; // Lock to prevent concurrent Discord role syncs
+  private signInAttempt = 0;
+  private sessionEpoch = 0; // Grows each time a session is closed: older work is discarded
+  private sessionRecovery: Promise<boolean> | null = null;
 
   private constructor() {
     // Globally listen to auth state changes to ensure caches don't persist across sessions
     supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') {
         this.lastRoleSyncAt = 0;
+        this.sessionEpoch++;
       }
       if (event === 'SIGNED_OUT' || event === 'SIGNED_IN' || event === 'USER_UPDATED') {
         this.clearPermissionCache();
@@ -161,20 +203,65 @@ class AuthService {
    * Sign out from LuminaKraft Account (Supabase session)
    * Note: This does NOT affect Microsoft Minecraft account (stored locally)
    */
-  async signOutSupabase(): Promise<void> {
+  async signOutSupabase(): Promise<{ remote: boolean }> {
+    this.sessionEpoch++;
+    // Only this session: the player's other devices stay signed in. The local copy goes
+    // even when the server cannot be told, and nothing still running may bring it back.
+    closeSessionStorage();
+    let failure: unknown;
     try {
-      await supabase.auth.signOut();
-
-      // Clean up Discord provider tokens from localStorage
-      localStorage.removeItem('discord_provider_refresh_token');
-
-      // Clear cached permission data
-      this.clearPermissionCache();
-
+      ({ error: failure } = (await supabase.auth.signOut({ scope: 'local' })) ?? {});
     } catch (error) {
-      console.error('Error signing out from Supabase:', error);
-      throw error;
+      failure = error;
     }
+    if (failure) {
+      console.warn('Could not close the session on the server:', failure);
+      // auth-js keeps the session when the server call fails; this removes it and notifies
+      // the listeners. Not public API: covered by a test against the real library.
+      await (supabase.auth as unknown as { _removeSession?: () => Promise<void> })._removeSession?.();
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+
+    // Clean up Discord provider tokens from localStorage
+    localStorage.removeItem('discord_provider_refresh_token');
+
+    // Clear cached permission data
+    this.clearPermissionCache();
+
+    return { remote: !failure };
+  }
+
+  /**
+   * A request was rejected. Returns true when the session was renewed and it is worth asking
+   * again. The session is closed only when the server says it no longer exists; temporary and
+   * permission errors leave it alone. Simultaneous rejections share one renewal.
+   */
+  private recoverSession(error: AuthFailure): Promise<boolean> {
+    const rejected = error.status === 401 || error.code === 'PGRST301' || error.code === 'bad_jwt'
+      || /\bjwt\b/i.test(error.message ?? '');
+    if (!rejected && !isGoneSession(error)) return Promise.resolve(false);
+    this.sessionRecovery ??= (async () => {
+      if (!isGoneSession(error)) {
+        const { data, error: refreshError } = await supabase.auth.refreshSession();
+        if (!refreshError && data.session) return true;
+        if (!refreshError || !isGoneSession(refreshError)) return false;
+      }
+      console.warn('The LuminaKraft session no longer exists on the server, closing it');
+      await this.signOutSupabase();
+      return false;
+    })()
+      .catch(recoveryError => {
+        console.warn('Could not renew the session:', recoveryError);
+        return false;
+      })
+      .finally(() => { this.sessionRecovery = null; });
+    return this.sessionRecovery;
+  }
+
+  private async getUserRecovering() {
+    const result = await supabase.auth.getUser();
+    if (result.error && await this.recoverSession(result.error)) return supabase.auth.getUser();
+    return result;
   }
 
   /**
@@ -193,7 +280,9 @@ class AuthService {
    */
   async authenticateMicrosoft(code: string): Promise<MicrosoftAccount> {
     try {
-      return await invoke<MicrosoftAccount>('authenticate_microsoft', { code });
+      const account = await invoke<MicrosoftAccount>('authenticate_microsoft', { code });
+      if (!isUsableAccount(account)) throw new Error('MICROSOFT_AUTH_UNAVAILABLE: incomplete account');
+      return account;
     } catch (error) {
       throw new Error(`Failed to authenticate with Microsoft: ${error}`);
     }
@@ -248,7 +337,7 @@ class AuthService {
   async signInToLuminaKraftAccount(): Promise<boolean> {
     try {
       // 1. Start HTTP server and get port
-      const port = await invoke<number>('start_oauth_server');
+      const port = await startOAuthCallback();
 
       // 2. Set up event listener for oauth callback
       const unlisten = await this.listenOAuthCallback<{
@@ -339,7 +428,7 @@ class AuthService {
     try {
 
       // 1. Start HTTP server and get port
-      const port = await invoke<number>('start_oauth_server');
+      const port = await startOAuthCallback();
 
       // 2. Set up event listener for oauth callback
       const unlisten = await this.listenOAuthCallback<{
@@ -354,55 +443,40 @@ class AuthService {
             const { access_token, refresh_token, provider_token, provider_refresh_token } = event.payload;
 
             // 3. Establish Supabase session with received tokens
-            const timeoutPromise = new Promise<{ data: { session: null }, error: Error }>((_, reject) =>
-              setTimeout(() => reject(new Error('SetSession timeout')), 10000)
-            );
+            await this.applyOAuthSession(access_token, refresh_token);
 
-            const setSessionPromise = supabase.auth.setSession({
-              access_token,
-              refresh_token
-            });
+            // Force refresh user
+            const { data: { user } } = await supabase.auth.getUser();
 
-            const { error } = await Promise.race([setSessionPromise, timeoutPromise]) as any;
+            // NEW: Auto-detect and sync Discord data
+            if (user) {
+              const identities = user.identities || [];
+              const discordIdentity = identities.find(id => id.provider === 'discord');
+              const currentProvider = user.app_metadata.provider;
 
-
-            if (error) {
-              console.error('Failed to set Supabase session:', error);
-            } else {
-
-              // Force refresh user
-              const { data: { user } } = await supabase.auth.getUser();
-
-              // NEW: Auto-detect and sync Discord data
-              if (user) {
-                const identities = user.identities || [];
-                const discordIdentity = identities.find(id => id.provider === 'discord');
-                const currentProvider = user.app_metadata.provider;
-
-                if (currentProvider === 'discord' && provider_token) {
-                  try {
-                    await this.syncDiscordData(provider_token, provider_refresh_token);
-                  } catch (err) {
-                    console.error('SyncDiscordData failed:', err);
-                  }
-                } else if (discordIdentity) {
-                  try {
-                    await this.syncDiscordData();
-                  } catch (err) {
-                    console.error('Background SyncDiscordData failed:', err);
-                  }
+              if (currentProvider === 'discord' && provider_token) {
+                try {
+                  await this.syncDiscordData(provider_token, provider_refresh_token);
+                } catch (err) {
+                  console.error('SyncDiscordData failed:', err);
                 }
-
-                // Sync Microsoft data if available locally
-                await this.syncMicrosoftData();
+              } else if (discordIdentity) {
+                try {
+                  await this.syncDiscordData();
+                } catch (err) {
+                  console.error('Background SyncDiscordData failed:', err);
+                }
               }
 
-              // Focus the launcher window
-              try {
-                await invoke('focus_window');
-              } catch (focusError) {
-                console.warn('Failed to focus window:', focusError);
-              }
+              // Sync Microsoft data if available locally
+              await this.syncMicrosoftData();
+            }
+
+            // Focus the launcher window
+            try {
+              await invoke('focus_window');
+            } catch (focusError) {
+              console.warn('Failed to focus window:', focusError);
             }
           } catch (e) {
             console.error('Error in oauth-callback listener:', e);
@@ -500,7 +574,7 @@ class AuthService {
       const authCode = await invoke<string>('open_microsoft_auth_modal');
 
       // Step 2: Complete authentication with the code
-      const account = await invoke<MicrosoftAccount>('authenticate_microsoft', { code: authCode });
+      const account = await this.authenticateMicrosoft(authCode);
 
       // Sync with LuminaKraft account if logged in
       await this.syncMicrosoftData(account);
@@ -532,7 +606,7 @@ class AuthService {
       // 2. Has session → Link Discord to existing account
 
       // 1. Start HTTP server and get port
-      const port = await invoke<number>('start_oauth_server');
+      const port = await startOAuthCallback();
 
       // Construct redirect URL with port
       const redirectUrl = `https://luminakraft.com/auth-callback?launcher=true&port=${port}`;
@@ -644,19 +718,13 @@ class AuthService {
     }
 
     this.isSyncingDiscord = true;
+    const epoch = this.sessionEpoch;
 
     try {
       // Get the fresh user data after setting session
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      const { data: { user }, error: userError } = await this.getUserRecovering();
 
       if (userError || !user) {
-        // Check if this is a "user doesn't exist" error (happens after DB reset)
-        if (userError?.message?.includes('JWT') || userError?.message?.includes('does not exist')) {
-          console.warn('Session JWT is invalid (user does not exist in database). Clearing session...');
-          await supabase.auth.signOut();
-          return false;
-        }
-
         console.error('Failed to get user after setting session:', userError);
         return false;
       }
@@ -811,7 +879,7 @@ class AuthService {
       }
 
       // Save provider refresh token in localStorage for future syncs
-      if (providerRefreshToken) {
+      if (providerRefreshToken && epoch === this.sessionEpoch) {
         localStorage.setItem('discord_provider_refresh_token', providerRefreshToken);
       }
 
@@ -848,6 +916,7 @@ class AuthService {
     }
 
     this.isSyncingRoles = true;
+    const epoch = this.sessionEpoch;
 
     try {
 
@@ -889,6 +958,10 @@ class AuthService {
         return false;
       }
 
+
+      // Signed out or changed account while the server was answering: all of it is stale
+      const { data: { session: latest } } = await supabase.auth.getSession();
+      if (epoch !== this.sessionEpoch || latest?.user.id !== session.user.id) return false;
 
       // Update refresh token if a new one was returned (token rotation)
       if (data.newRefreshToken) {
@@ -936,29 +1009,20 @@ class AuthService {
    */
   async shouldSyncDiscordRoles(): Promise<boolean> {
     try {
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
-
-      // Handle invalid session (user doesn't exist in DB after reset)
-      if (userError?.message?.includes('JWT') || userError?.message?.includes('does not exist')) {
-        console.warn('Session JWT is invalid (user does not exist in database). Clearing session...');
-        await supabase.auth.signOut();
-        return false;
-      }
+      const { data: { user } } = await this.getUserRecovering();
 
       if (!user) return false;
 
-      const { data: profile, error: profileError } = await supabase
-        .from('users')
-        .select('last_discord_sync, discord_linked_at')
-        .eq('id', user.id)
-        .single<Pick<Tables<'users'>, 'last_discord_sync' | 'discord_linked_at'>>();
-
-      // Handle 403 Forbidden (RLS policy blocking access)
-      if (profileError && (profileError.code === 'PGRST301' || profileError.message?.includes('403'))) {
-        console.warn('Access forbidden to user profile. Session may be invalid. Clearing session...');
-        await supabase.auth.signOut();
-        return false;
+      const readProfile = () => supabase
+          .from('users')
+          .select('last_discord_sync, discord_linked_at')
+          .eq('id', user.id)
+          .single<Pick<Tables<'users'>, 'last_discord_sync' | 'discord_linked_at'>>();
+      let { data: profile, error: profileError } = await readProfile();
+      if (profileError && await this.recoverSession(profileError)) {
+        ({ data: profile, error: profileError } = await readProfile());
       }
+      if (profileError) console.warn('Could not read the user profile:', profileError.message);
 
       if (!profile || !profile.discord_linked_at) {
         return false; // No Discord linked (discord_linked_at is NULL)
@@ -992,29 +1056,20 @@ class AuthService {
     }
 
     try {
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
-
-      // Handle invalid session (user doesn't exist in DB after reset)
-      if (userError?.message?.includes('JWT') || userError?.message?.includes('does not exist')) {
-        console.warn('Session JWT is invalid (user does not exist in database). Clearing session...');
-        await supabase.auth.signOut();
-        return null;
-      }
+      const { data: { user } } = await this.getUserRecovering();
 
       if (!user) return null;
 
-      const { data: profile, error: profileError } = await supabase
-        .from('users')
-        .select('discord_id, discord_username, discord_global_name, discord_avatar, discord_linked_at, is_discord_member, has_partner_role, partner_id, discord_roles, last_discord_sync')
-        .eq('id', user.id)
-        .single<Pick<Tables<'users'>, 'discord_id' | 'discord_username' | 'discord_global_name' | 'discord_avatar' | 'discord_linked_at' | 'is_discord_member' | 'has_partner_role' | 'partner_id' | 'discord_roles' | 'last_discord_sync'>>();
-
-      // Handle 403 Forbidden (RLS policy blocking access)
-      if (profileError && (profileError.code === 'PGRST301' || profileError.message?.includes('403'))) {
-        console.warn('Access forbidden to user profile. Session may be invalid. Clearing session...');
-        await supabase.auth.signOut();
-        return null;
+      const readProfile = () => supabase
+          .from('users')
+          .select('discord_id, discord_username, discord_global_name, discord_avatar, discord_linked_at, is_discord_member, has_partner_role, partner_id, discord_roles, last_discord_sync')
+          .eq('id', user.id)
+          .single<Pick<Tables<'users'>, 'discord_id' | 'discord_username' | 'discord_global_name' | 'discord_avatar' | 'discord_linked_at' | 'is_discord_member' | 'has_partner_role' | 'partner_id' | 'discord_roles' | 'last_discord_sync'>>();
+      let { data: profile, error: profileError } = await readProfile();
+      if (profileError && await this.recoverSession(profileError)) {
+        ({ data: profile, error: profileError } = await readProfile());
       }
+      if (profileError) console.warn('Could not read the user profile:', profileError.message);
 
       // Discord is linked only if discord_linked_at is NOT NULL
       if (!profile || !profile.discord_id || !profile.discord_linked_at) {
@@ -1143,7 +1198,7 @@ class AuthService {
       }
 
       // 1. Start HTTP server and get port
-      const port = await invoke<number>('start_oauth_server');
+      const port = await startOAuthCallback();
 
       // Construct redirect URL with port
       const redirectUrl = `https://luminakraft.com/auth-callback?launcher=true&port=${port}`;

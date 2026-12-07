@@ -22,6 +22,14 @@ pub fn error_chain(err: &(dyn std::error::Error + 'static)) -> String {
     text
 }
 
+/// Prefix of the final error when a server's certificate is not accepted
+pub const CERTIFICATE_ERROR: &str = "TLS_CERTIFICATE_ERROR";
+
+/// A rejected certificate (expired, unknown issuer, wrong host): asking again cannot fix it
+pub fn is_certificate_error_message(message: &str) -> bool {
+    message.contains(CERTIFICATE_ERROR) || message.to_lowercase().contains("invalid peer certificate")
+}
+
 /// Whether an error message describes a temporary network problem worth waiting out
 pub fn is_network_error_message(message: &str) -> bool {
     const NEEDLES: &[&str] = &[
@@ -54,6 +62,9 @@ pub fn is_network_error_message(message: &str) -> bool {
         "http 503",
         "http 504",
     ];
+    if is_certificate_error_message(message) {
+        return false;
+    }
     let lower = message.to_lowercase();
     NEEDLES.iter().any(|needle| lower.contains(needle))
 }

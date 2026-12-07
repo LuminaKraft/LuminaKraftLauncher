@@ -14,7 +14,7 @@ function answer(table: string, ...results: unknown[]) {
 
 function builder(result: unknown) {
   const b: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'or', 'order', 'update', 'delete', 'insert', 'single']) b[m] = () => b;
+  for (const m of ['select', 'eq', 'or', 'order', 'update', 'delete', 'insert', 'single', 'maybeSingle']) b[m] = () => b;
   b.then = (res: (_v: unknown) => unknown, rej: (_e: unknown) => unknown) => Promise.resolve(result).then(res, rej);
   return b;
 }
@@ -67,7 +67,7 @@ describe('the "my modpacks" list is not left stale after a change', () => {
     await service.getUserModpacks();
 
     // updateModpack: ownership check (modpack + user) and the update itself
-    answer('modpacks', { data: { author_id: 'u1', category: 'community', partner_id: null }, error: null }, { error: null });
+    answer('modpacks', { data: { author_id: 'u1', category: 'community', partner_id: null }, error: null }, { data: [{ id: 'a' }], error: null });
     answer('users', { data: { id: 'u1', role: 'user', partner_id: null }, error: null });
     // isActive=false skips the published_at lookup
     expect(await service.updateModpack('a', { isActive: false })).toEqual({ success: true });
@@ -82,9 +82,12 @@ describe('the "my modpacks" list is not left stale after a change', () => {
 
     answer('modpacks',
       { data: { id: 'a', author_id: 'u1', category: 'community', partner_id: null, logo_url: null, banner_url: null, modpack_versions: [] }, error: null },
-      { error: null }, // the delete itself
+      // hidden first: ownership check and the write
+      { data: { author_id: 'u1', category: 'community', partner_id: null }, error: null },
+      { data: [{ id: 'a' }], error: null },
+      { data: [{ id: 'a' }], error: null }, // the delete itself
     );
-    answer('users', { data: { id: 'u1', role: 'user', partner_id: null }, error: null });
+    answer('users', { data: { id: 'u1', role: 'user', partner_id: null }, error: null }, { data: { id: 'u1', role: 'user', partner_id: null }, error: null });
     answer('modpack_images', { data: [], error: null });
     expect(await service.deleteModpack('a')).toEqual({ success: true });
 

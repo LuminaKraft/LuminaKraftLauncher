@@ -30,6 +30,7 @@ mod jvm_flags;
 mod java_runtime;
 mod log_batch;
 mod world_backup;
+mod auth_refresh;
 mod commands;
 #[cfg(test)]
 mod e2e_tests;

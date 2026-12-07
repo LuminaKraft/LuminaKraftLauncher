@@ -16,6 +16,12 @@ pub enum Error {
     Timeout(#[from] tokio::time::error::Elapsed),
     #[error("{0}")]
     Authentication(String),
+    /// LuminaKraft: the provider says these credentials are no longer valid.
+    #[error("Microsoft session revoked: {0}")]
+    AuthRevoked(String),
+    /// LuminaKraft: the provider could not answer (429, 5xx, unreadable reply).
+    #[error("Microsoft sign-in unavailable: {0}")]
+    AuthUnavailable(String),
     #[error("Malformed token: {0}")]
     MalformedToken(String),
     #[error("Operation failed: {0}")]

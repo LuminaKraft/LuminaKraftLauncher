@@ -3,6 +3,10 @@ use std::path::{Path, PathBuf};
 use std::fs;
 use std::sync::RwLock;
 use reqwest::Client;
+use std::time::Duration;
+use crate::utils::install_cancel::{interruptible, Cancelled};
+use crate::utils::net::is_network_error_message;
+use crate::utils::downloader::{idle_budget, retry_after};
 use lyceris::util::hash::calculate_sha1;
 use crate::utils::downloader::{download_file_budgeted, mirrors_for, retry_failed_downloads, Activity, CdnUnauthorized, RetryJob, HASH_RETRY_WAIT, NETWORK_WAIT, IDLE_BUDGET_MESSAGE};
 use super::types::{CurseForgeManifest, ModFileInfo, ApiResponse, GetModFilesRequest, EdgeFunctionRequest, FileHash};
@@ -66,19 +70,68 @@ pub type BatchCache = std::collections::BTreeMap<usize, Vec<ModFileInfo>>;
 pub async fn fetch_mod_files_batch<P>(file_ids: &[i64], auth_token: Option<&str>, anon_key: &str, on_progress: P) -> Result<Vec<ModFileInfo>> 
 where P: Fn(usize, usize) + Send + Sync
 {
-    let mut cache = BatchCache::new();
-    fetch_mod_files_batch_cached(&proxy_base_url(), file_ids, auth_token, anon_key, &mut cache, on_progress).await
+    fetch_mod_files_within_budget(&proxy_base_url(), file_ids, auth_token, anon_key, idle_budget(), on_progress, || {}).await
+}
+
+/// All the mod info, waiting out network failures. One budget without progress (no new batch)
+/// covers requests, retries, `Retry-After` and waits, and cancelling is seen during all of them.
+async fn fetch_mod_files_within_budget<P, W>(
+    proxy_url: &str,
+    file_ids: &[i64],
+    auth_token: Option<&str>,
+    anon_key: &str,
+    budget: Duration,
+    on_progress: P,
+    on_wait: W,
+) -> Result<Vec<ModFileInfo>>
+where P: Fn(usize, usize) + Send + Sync, W: Fn() + Send + Sync
+{
+    let activity = Activity::new();
+    let last_error = std::sync::Mutex::new(String::from("no answer"));
+    let work = async {
+        let mut cache = BatchCache::new();
+        let mut auth = auth_token.map(str::to_string);
+        loop {
+            match fetch_mod_files_batch_cached(proxy_url, file_ids, &mut auth, anon_key, &mut cache, &activity, budget, &on_progress).await {
+                Err(e) if is_network_error_message(&e.to_string()) => {
+                    *crate::utils::lock_or_recover(&last_error) = e.to_string();
+                    on_wait();
+                    println!("⚠️ Network error fetching mod info, waiting for connection...");
+                    tokio::time::sleep(NETWORK_WAIT).await;
+                }
+                result => break result,
+            }
+        }
+    };
+    let watchdog = async {
+        while activity.idle() < budget {
+            tokio::time::sleep(budget.saturating_sub(activity.idle()).min(Duration::from_secs(1))).await;
+        }
+    };
+    // Nothing here writes to disk, so the whole fetch can be dropped at any point
+    interruptible(async {
+        tokio::select! {
+            result = work => result,
+            _ = watchdog => Err(anyhow::anyhow!(
+                "Network error reaching CurseForge API, no progress for {}s: {}",
+                budget.as_secs(), crate::utils::lock_or_recover(&last_error)
+            )),
+        }
+    }).await?
 }
 
 /// Same as `fetch_mod_files_batch`, but batches already in `cache` are not requested again and
 /// every batch that succeeds is stored there, even if a later one fails. Without this, each
 /// "waiting for the network" round started over from batch 1.
+#[allow(clippy::too_many_arguments)]
 async fn fetch_mod_files_batch_cached<P>(
     proxy_url: &str,
     file_ids: &[i64],
-    auth_token: Option<&str>,
+    auth: &mut Option<String>,
     anon_key: &str,
     cache: &mut BatchCache,
+    activity: &Activity,
+    budget: Duration,
     on_progress: P,
 ) -> Result<Vec<ModFileInfo>>
 where P: Fn(usize, usize) + Send + Sync
@@ -140,7 +193,9 @@ where P: Fn(usize, usize) + Send + Sync
         // Report progress
         on_progress(current_batch, total_batches);
 
-        for attempt in 1..=max_retries {
+        let mut attempt = 0;
+        while attempt < max_retries {
+            attempt += 1;
             if attempt == 1 {
                 println!("🌐 Fetching mod info batch {}/{} (size: {})", current_batch, total_batches, chunk.len());
             } else {
@@ -153,7 +208,7 @@ where P: Fn(usize, usize) + Send + Sync
                 .header("Content-Type", "application/json")
                 .header("apikey", anon_key);
             
-            if let Some(token) = auth_token {
+            if let Some(token) = auth.as_deref() {
                 request = request.header("Authorization", token);
             }
 
@@ -173,9 +228,17 @@ where P: Fn(usize, usize) + Send + Sync
                         batch_error = None;
                         break;
                     } else if status == 401 {
-                        // 401 Unauthorized - critical error, don't retry
+                        // An expired session must not stop a download that anyone may make:
+                        // try once as anonymous (this endpoint accepts it, with lower limits)
+                        let anonymous = format!("Bearer {}", anon_key);
+                        if !anon_key.is_empty() && auth.as_deref().is_some_and(|token| token != anonymous) {
+                            println!("⚠️ CurseForge proxy rejected the session (401), continuing without it");
+                            *auth = Some(anonymous);
+                            attempt -= 1;
+                            continue;
+                        }
                         let error_text = resp.text().await.unwrap_or_default();
-                        println!("❌ CurseForge API authentication failed (401) - The proxy server is not authorized. Response: {}", error_text);
+                        println!("❌ CurseForge API authentication failed (401)");
                         batch_error = Some(anyhow::anyhow!("CurseForge API authentication failed (401). Response: {}", error_text));
                         break;
                     } else if status == 403 {
@@ -184,18 +247,22 @@ where P: Fn(usize, usize) + Send + Sync
                         batch_error = Some(anyhow::anyhow!("CurseForge API access forbidden (403). The launcher does not have permission to access this content."));
                         break;
                     } else if status == 429 {
-                        if attempt < max_retries {
-                            // Rate limited - retry with exponential backoff
-                            let delay_secs = 2u64.pow(attempt as u32);
-                            println!("⚠️ CurseForge API rate limited (429), retrying in {} seconds...", delay_secs);
-                            tokio::time::sleep(std::time::Duration::from_secs(delay_secs)).await;
+                        let wait = retry_after(&resp).unwrap_or_else(|| Duration::from_secs(2u64.pow(attempt as u32)));
+                        // Not worth starting a wait the budget cannot cover
+                        if attempt < max_retries && wait < budget.saturating_sub(activity.idle()) {
+                            println!("⚠️ CurseForge API rate limited (429), retrying in {:?}...", wait);
+                            tokio::time::sleep(wait).await;
                             continue;
-                        } else {
-                            // Max retries exceeded for rate limit
-                            println!("❌ CurseForge API rate limit exceeded after {} retries", max_retries);
-                            batch_error = Some(anyhow::anyhow!("Rate limit exceeded (429). Create a LuminaKraft account to increase your download limits."));
-                            break;
                         }
+                        let anonymous = auth.as_deref().is_none_or(|token| token == format!("Bearer {}", anon_key));
+                        let advice = if anonymous {
+                            "Create a LuminaKraft account to increase your download limits."
+                        } else {
+                            "Wait a few minutes and try again."
+                        };
+                        println!("❌ CurseForge API rate limit exceeded");
+                        batch_error = Some(anyhow::anyhow!("Rate limit exceeded (429). {}", advice));
+                        break;
                     } else if status.is_server_error() && attempt < max_retries {
                         // Server error - retry
                         println!("⚠️ CurseForge API server error ({}), retrying...", status);
@@ -209,6 +276,11 @@ where P: Fn(usize, usize) + Send + Sync
                     }
                 },
                 Err(e) => {
+                    let chain = crate::utils::net::error_chain(&e);
+                    if crate::utils::net::is_certificate_error_message(&chain) {
+                        batch_error = Some(anyhow::anyhow!("{}: {}", crate::utils::net::CERTIFICATE_ERROR, chain));
+                        break;
+                    }
                     if attempt < max_retries {
                         println!("⚠️ CurseForge API connection error, retrying... ({})", e);
                         let delay_ms = 200 * attempt;
@@ -233,6 +305,7 @@ where P: Fn(usize, usize) + Send + Sync
                     match serde_json::from_str::<ApiResponse<Vec<ModFileInfo>>>(&response_text) {
                         Ok(api_response) => {
                             cache.insert(batch_idx, api_response.data);
+                            activity.touch();
                         },
                         Err(e) => {
                             last_error = Some(anyhow::anyhow!("Failed to parse CurseForge API response: {}", e));
@@ -394,43 +467,26 @@ where
     let all_file_infos = if let Some(infos) = pre_fetched_infos {
         infos
     } else {
-        // Bounded wait for the network when fetching mod info (~100s)
-        let mut network_waits: u32 = 0;
-        let mut cache = BatchCache::new();
-        let proxy_url = proxy_base_url();
-        loop {
-            match fetch_mod_files_batch_cached(&proxy_url, &file_ids, auth_token, anon_key, &mut cache, |current, total| {
-                let percent = start_percentage + (current as f32 / total as f32) * 5.0;
-                emit_progress(
-                    format!("progress.fetchingModInfoBatch|{}|{}", current, total),
-                    percent,
-                    "fetching_mod_info".to_string()
-                );
-            }).await {
-                Ok(infos) => break infos,
-                Err(e) => {
-                    let error_msg = e.to_string();
-                    println!("DEBUG: Fetch mod info error: {:?}", e);
-                    
-                    if crate::utils::net::is_network_error_message(&error_msg) {
-                         
-                         network_waits += 1;
-                         if network_waits > 20 {
-                             return Err(anyhow::anyhow!("Network error reaching CurseForge API after waiting ~100s: {}", e));
-                         }
-                         emit_progress("progress.waitingForNetwork".to_string(), start_percentage, "waiting_for_network".to_string());
-                         println!("⚠️ Network error fetching mod info, waiting for connection...");
-                         tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
-                         continue;
-                    }
-
+        let waiting = emit_progress.clone();
+        let fetched = fetch_mod_files_within_budget(&proxy_base_url(), &file_ids, auth_token, anon_key, idle_budget(), |current, total| {
+            let percent = start_percentage + (current as f32 / total as f32) * 5.0;
+            emit_progress(
+                format!("progress.fetchingModInfoBatch|{}|{}", current, total),
+                percent,
+                "fetching_mod_info".to_string()
+            );
+        }, move || waiting("progress.waitingForNetwork".to_string(), start_percentage, "waiting_for_network".to_string())).await;
+        match fetched {
+            Ok(infos) => infos,
+            Err(e) => {
+                if !is_network_error_message(&e.to_string()) && !e.is::<Cancelled>() {
                     emit_progress(
                         format!("progress.curseforgeApiError|{}", e),
                         start_percentage,
                         "curseforge_api_error".to_string()
                     );
-                    return Err(e);
                 }
+                return Err(e);
             }
         }
     };
@@ -759,7 +815,7 @@ pub async fn download_mods_with_filenames<F>(
     anon_key: &str,
     override_filenames: &std::collections::HashSet<String>,
     max_concurrent_downloads: Option<usize>,
-) -> Result<(Vec<serde_json::Value>, std::collections::HashSet<String>)>
+) -> Result<(Vec<serde_json::Value>, std::collections::HashSet<String>, std::collections::HashSet<i64>)>
 where
     F: Fn(String, f32, String) + Send + Sync + 'static + Clone,
 {
@@ -772,41 +828,25 @@ where
         "fetching_mod_info".to_string()
     );
     
-    // Bounded wait for the network when fetching filenames (~100s)
-    let mut network_waits: u32 = 0;
-    let mut cache = BatchCache::new();
-    let proxy_url = proxy_base_url();
-    let all_file_infos = loop {
-        match fetch_mod_files_batch_cached(&proxy_url, &file_ids, auth_token, anon_key, &mut cache, |current, total| {
-            let percent = start_percentage + (current as f32 / total as f32) * 5.0;
-            emit_progress(
-                format!("progress.fetchingModInfoBatch|{}|{}", current, total),
-                percent,
-                "fetching_mod_info".to_string()
-            );
-        }).await {
-            Ok(infos) => break infos,
-            Err(e) => {
-                let error_msg = e.to_string();
-                println!("DEBUG: Fetch filenames error: {:?}", e);
-                
-                if crate::utils::net::is_network_error_message(&error_msg) {
-                        
-                        network_waits += 1;
-                        if network_waits > 20 {
-                            return Err(anyhow::anyhow!("Network error reaching CurseForge API after waiting ~100s: {}", e));
-                        }
-                        emit_progress("progress.waitingForNetwork".to_string(), start_percentage + 2.0, "waiting_for_network".to_string());
-                        println!("⚠️ Network error fetching filenames, waiting for connection...");
-                        tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
-                        continue;
-                }
-                
-                return Err(e);
-            }
-        }
-    };
-    
+    let waiting = emit_progress.clone();
+    let all_file_infos = fetch_mod_files_within_budget(&proxy_base_url(), &file_ids, auth_token, anon_key, idle_budget(), |current, total| {
+        let percent = start_percentage + (current as f32 / total as f32) * 5.0;
+        emit_progress(
+            format!("progress.fetchingModInfoBatch|{}|{}", current, total),
+            percent,
+            "fetching_mod_info".to_string()
+        );
+    }, move || waiting("progress.waitingForNetwork".to_string(), start_percentage + 2.0, "waiting_for_network".to_string())).await?;
+
+    // A required reference the API does not answer for cannot be downloaded nor named to the
+    // player: installing without it would leave a silently incomplete pack, new or updated
+    for required in manifest.files.iter().filter(|file| file.required) {
+        all_file_infos.iter()
+            .find(|info| info.id == required.file_id)
+            .and_then(|info| info.file_name.as_deref())
+            .ok_or_else(|| anyhow::anyhow!("INSTANCE_REQUIRED_FILE_MISSING: {}", required.file_id))?;
+    }
+
     let mut reused = std::collections::BTreeMap::new();
     let mut bytes = 0u64;
     for info in &all_file_infos {
@@ -883,7 +923,8 @@ where
             stage.require(path, sha1)?;
         }
     }
-    Ok((failed_mods, expected_filenames))
+    let resolved = all_file_infos.iter().filter(|info| info.file_name.is_some()).map(|info| info.id).collect();
+    Ok((failed_mods, expected_filenames, resolved))
 }
 
 #[cfg(test)]
@@ -923,11 +964,11 @@ mod batch_tests {
         let mut cache = BatchCache::new();
         let url = server.url("/proxy");
 
-        let first = fetch_mod_files_batch_cached(&url, &ids, None, "key", &mut cache, |_, _| {}).await;
+        let first = fetch_mod_files_batch_cached(&url, &ids, &mut None, "key", &mut cache, &Activity::new(), Duration::from_secs(60), |_, _| {}).await;
         assert!(first.is_err(), "a failed batch must still fail the round");
         assert_eq!(server.requests(), 3, "round one asks for all three batches");
 
-        let second = fetch_mod_files_batch_cached(&url, &ids, None, "key", &mut cache, |_, _| {}).await.unwrap();
+        let second = fetch_mod_files_batch_cached(&url, &ids, &mut None, "key", &mut cache, &Activity::new(), Duration::from_secs(60), |_, _| {}).await.unwrap();
 
         assert_eq!(server.requests(), 4, "round two asks only for the missing batch (it used to ask for all three again)");
         assert_eq!(second.len(), 120);
@@ -1188,5 +1229,128 @@ mod waiting_message_tests {
         assert!(!waiting.is_empty(), "no waiting-for-network message during the mod download");
         assert!(waiting.iter().all(|(_, p, s)| *p < 90.0 && s == "waiting_for_network"), "{:?}", waiting);
         let _ = std::fs::remove_dir_all(&instance);
+    }
+}
+
+#[cfg(test)]
+mod proxy_failure_tests {
+    use super::*;
+    use crate::utils::install_cancel::InstallCancel;
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    const OK: &str = "HTTP/1.1 200 OK\r\ncontent-length: 19\r\nconnection: close\r\n\r\n{\"data\":[{\"id\":1}]}";
+    const UNAUTHORIZED: &str = "HTTP/1.1 401 X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+
+    /// Request N gets `responses[min(N, last)]`; records each request's headers. Empty = silence.
+    fn serve(responses: &'static [&'static str]) -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            let mut silent = Vec::new();
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut request = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !request.ends_with(b"}") {
+                    match stream.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => request.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let mut log = log.lock().unwrap();
+                let response = responses[log.len().min(responses.len() - 1)];
+                log.push(String::from_utf8_lossy(&request).to_lowercase());
+                if response.is_empty() {
+                    silent.push(stream);
+                } else {
+                    let _ = stream.write_all(response.as_bytes());
+                }
+            }
+        });
+        (url, seen)
+    }
+
+    async fn fetch(url: &str, token: &str, budget_ms: u64) -> Result<Vec<ModFileInfo>> {
+        fetch_mod_files_within_budget(url, &[1], Some(token), "anon", Duration::from_millis(budget_ms), |_, _| {}, || {}).await
+    }
+
+    #[tokio::test]
+    async fn an_expired_session_is_retried_once_as_anonymous() {
+        let (url, seen) = serve(&[UNAUTHORIZED, OK]);
+        assert_eq!(fetch(&url, "Bearer expired", 5_000).await.unwrap().len(), 1);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert!(seen[0].contains("authorization: bearer expired"), "{}", seen[0]);
+        assert!(seen[1].contains("authorization: bearer anon"), "{}", seen[1]);
+    }
+
+    #[tokio::test]
+    async fn rejections_do_not_loop() {
+        for (response, token, requests) in [
+            (UNAUTHORIZED, "Bearer expired", 2),
+            (UNAUTHORIZED, "Bearer anon", 1),
+            ("HTTP/1.1 403 X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n", "Bearer user", 1),
+        ] {
+            let (url, seen) = serve(Box::leak(Box::new([response])));
+            assert!(fetch(&url, token, 5_000).await.is_err());
+            assert_eq!(seen.lock().unwrap().len(), requests, "{response} {token}");
+        }
+    }
+
+    #[tokio::test]
+    async fn retry_after_is_obeyed() {
+        let (url, seen) = serve(&["HTTP/1.1 429 X\r\nretry-after: 1\r\ncontent-length: 0\r\nconnection: close\r\n\r\n", OK]);
+        let started = Instant::now();
+        fetch(&url, "Bearer user", 10_000).await.unwrap();
+        assert!(started.elapsed() >= Duration::from_secs(1) && started.elapsed() < Duration::from_secs(2));
+        assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_retry_after_longer_than_the_budget_is_not_waited() {
+        let (url, seen) = serve(&["HTTP/1.1 429 X\r\nretry-after: 60\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"]);
+        let error = fetch(&url, "Bearer user", 2_000).await.unwrap_err().to_string();
+        assert_eq!(error, "Rate limit exceeded (429). Wait a few minutes and try again.");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        let error = fetch(&url, "Bearer anon", 2_000).await.unwrap_err().to_string();
+        assert!(error.contains("Create a LuminaKraft account"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn failing_or_silent_servers_stop_at_the_budget() {
+        for response in ["HTTP/1.1 503 X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n", ""] {
+            let (url, _) = serve(Box::leak(Box::new([response])));
+            let started = Instant::now();
+            let error = fetch(&url, "Bearer user", 700).await.unwrap_err().to_string();
+            assert!(error.starts_with("Network error reaching CurseForge API"), "{error}");
+            assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelling_is_seen_while_waiting_for_the_api() {
+        let (url, _) = serve(&[""]);
+        let cancel = InstallCancel::new();
+        let stop = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            stop.request();
+        });
+        let started = Instant::now();
+        let error = cancel.run(fetch(&url, "Bearer user", 60_000)).await.unwrap_err();
+        assert!(error.is::<Cancelled>(), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[tokio::test]
+    async fn a_rejected_certificate_is_not_retried() {
+        let (url, hits) = crate::utils::tls_test_server::spawn_untrusted().await;
+        let error = fetch(&url, "Bearer user", 5_000).await.unwrap_err().to_string();
+        assert!(error.starts_with(crate::utils::net::CERTIFICATE_ERROR), "{error}");
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }

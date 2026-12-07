@@ -60,6 +60,12 @@ where
         "modpack_info".to_string()
     );
 
+    for name in ["overrides", "client-overrides"] {
+        for folder in crate::modpack::layout::matching_folders(&temp_dir, name) {
+            crate::modpack::layout::canonicalize_top_folders(&folder)?;
+        }
+    }
+
     // Get override relative paths BEFORE downloading files
     let override_paths = get_override_relative_paths(&temp_dir);
 
@@ -131,6 +137,14 @@ where
             stage.require(Path::new(&file.path).to_owned(), sha1)?;
         }
     }
+    // A required one has already stopped the update above
+    stage.hold_removals(
+        manifest.files.iter()
+            .filter(|file| file.is_client_supported() && !file.is_client_required())
+            .filter(|file| failed_files.iter().any(|failed| failed["path"].as_str() == Some(&file.path)))
+            .map(|file| file.path.clone())
+            .collect(),
+    );
     for path in failed_files.iter().filter_map(|entry| entry["path"].as_str()) {
         all_new_expected.remove(path);
         stage.keep_unmanaged(Path::new(path).to_owned());

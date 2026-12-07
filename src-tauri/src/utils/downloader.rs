@@ -56,6 +56,17 @@ pub const IDLE_BUDGET: Duration = Duration::from_secs(90);
 #[cfg(all(test, not(feature = "real-timings")))]
 pub const IDLE_BUDGET: Duration = Duration::from_millis(300);
 
+/// `IDLE_BUDGET`, except in the harness's install processes: they share the machine with the
+/// rest of the suite, where a local answer can take longer than the shortened budget of the
+/// tests. The budget's own tests keep the short one.
+pub(crate) fn idle_budget() -> Duration {
+    #[cfg(all(test, not(feature = "real-timings")))]
+    if std::env::var_os("LK_HARNESS_ROOT").is_some() {
+        return Duration::from_secs(3);
+    }
+    IDLE_BUDGET
+}
+
 #[cfg(any(not(test), feature = "real-timings"))]
 const IDLE_POLL: Duration = Duration::from_secs(1);
 #[cfg(all(test, not(feature = "real-timings")))]
@@ -157,7 +168,7 @@ fn build_client() -> Result<Client> {
 /// new one (DNS + TCP + TLS) for each mod. Tests build their own: each `#[tokio::test]` has
 /// its own runtime and a pooled connection must not outlive it.
 #[cfg(any(not(test), feature = "real-timings"))]
-fn client() -> Result<Client> {
+pub(crate) fn client() -> Result<Client> {
     static CLIENT: std::sync::OnceLock<Client> = std::sync::OnceLock::new();
     if let Some(client) = CLIENT.get() {
         return Ok(client.clone());
@@ -167,7 +178,7 @@ fn client() -> Result<Client> {
 }
 
 #[cfg(all(test, not(feature = "real-timings")))]
-fn client() -> Result<Client> {
+pub(crate) fn client() -> Result<Client> {
     build_client()
 }
 
@@ -246,8 +257,19 @@ fn parse_content_range(response: &reqwest::Response) -> Option<(u64, Option<u64>
     Some((start, total.trim().parse().ok()))
 }
 
-fn retry_after(response: &reqwest::Response) -> Option<Duration> {
-    let secs: u64 = response.headers().get(header::RETRY_AFTER)?.to_str().ok()?.trim().parse().ok()?;
+/// `Retry-After` as seconds or as an HTTP date, never more than a minute. `None` if unreadable.
+pub(crate) fn retry_after(response: &reqwest::Response) -> Option<Duration> {
+    parse_retry_after(response.headers().get(header::RETRY_AFTER)?.to_str().ok()?, chrono::Utc::now())
+}
+
+fn parse_retry_after(value: &str, now: chrono::DateTime<chrono::Utc>) -> Option<Duration> {
+    let value = value.trim();
+    let secs = if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+        value.parse().unwrap_or(u64::MAX)
+    } else {
+        let date = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+        u64::try_from((date.with_timezone(&chrono::Utc) - now).num_seconds()).unwrap_or(0)
+    };
     Some(Duration::from_secs(secs.min(60)))
 }
 
@@ -285,7 +307,7 @@ async fn await_network<T>(future: impl std::future::Future<Output = T>, hooks: H
         tokio::select! {
             result = &mut transfer => return result,
             _ = tokio::time::sleep(IDLE_POLL) => {
-                if activity.idle() >= IDLE_BUDGET {
+                if activity.idle() >= idle_budget() {
                     return Err(IdleTransfer.into());
                 }
             }
@@ -299,6 +321,8 @@ enum Failure {
     /// The server answered with an error status (404, 500...): not a network problem.
     /// The number is how many requests were made to this URL before giving up.
     Http(StatusCode, u32),
+    /// The server's certificate was rejected: only a different server (mirror) can help
+    Certificate(String),
     /// Connection problem or cut download: the .part is kept to resume
     Network(String),
     /// Writing to disk failed (disk full, antivirus, permissions): retrying the
@@ -338,7 +362,13 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, h
 
         let response = await_network(request.send(), hooks).await.map_err(Failure::Terminal)?;
         let (failure, wait) = match response {
-            Err(e) => (Failure::Network(super::net::error_chain(&e)), None),
+            Err(e) => {
+                let chain = super::net::error_chain(&e);
+                if super::net::is_certificate_error_message(&chain) {
+                    return Err(Failure::Certificate(chain));
+                }
+                (Failure::Network(chain), None)
+            }
             Ok(response) if response.status() == StatusCode::RANGE_NOT_SATISFIABLE => {
                 // Our partial file doesn't match the server's: start over
                 let _ = tokio::fs::remove_file(part).await;
@@ -424,7 +454,7 @@ async fn download_from(client: &Client, url: &str, output: &Path, part: &Path, h
             Failure::CdnUnauthorized => CdnUnauthorized.to_string(),
             Failure::Terminal(error) => error.to_string(),
             Failure::Http(status, _) => format!("HTTP {}", status),
-            Failure::Network(msg) | Failure::Disk(msg) => msg.clone(),
+            Failure::Certificate(msg) | Failure::Network(msg) | Failure::Disk(msg) => msg.clone(),
         };
         // A server's own Retry-After is obeyed as given; only our guessed waits get jitter
         let wait = wait.unwrap_or_else(|| jittered_backoff(attempt - 1));
@@ -502,6 +532,7 @@ async fn download_file_from_client(
         Some(Failure::CdnUnauthorized) => CdnUnauthorized.into(),
         Some(Failure::Terminal(error)) => error,
         Some(Failure::Http(status, attempts)) => anyhow!("Failed to download the file after {} attempts: HTTP {}", attempts, status),
+        Some(Failure::Certificate(reason)) => anyhow!("{}: {}", super::net::CERTIFICATE_ERROR, reason),
         Some(Failure::Network(reason)) => anyhow!("Network error after {} attempts: {}", MAX_RETRIES, reason),
         Some(Failure::Disk(reason)) => anyhow!("DISK_WRITE_ERROR: could not save {}: {}", output_path.display(), reason),
         None => anyhow!("Download failed"),
@@ -653,15 +684,60 @@ pub async fn download_file(url: &str, output_path: &Path) -> Result<()> {
     download_file_from(&mirrors_for(url), output_path, false).await
 }
 
-/// Downloads keeping the partial file on failure (so the next call resumes it), reporting (bytes so far, total) as data arrives. A resumed
-/// download starts counting from what is already on disk.
+/// One resumable call, as `download_pack` makes it (tests only)
+#[cfg(test)]
 pub async fn download_file_resumable_with_progress(url: &str, output_path: &Path, on_progress: TransferCallback<'_>) -> Result<()> {
-    if url.is_empty() {
-        return Err(anyhow!("Empty download URL"));
-    }
     let hooks = Hooks { activity: None, progress: Some(on_progress) };
     let urls = mirrors_for(url);
     download_file_from_client(&client_for(&urls)?, &urls, output_path, true, hooks).await
+}
+
+/// Rounds without the file growing before giving up, even if bytes keep arriving (a server
+/// that ignores `Range` and restarts from zero every time)
+const MAX_STALLED_ROUNDS: u32 = 20;
+
+/// The modpack ZIP: resumes cuts and waits out network failures, reporting (bytes so far,
+/// total) as data arrives. One inactivity budget covers requests, retries and waits, so a
+/// silent server is given up after `IDLE_BUDGET` while a slow download is never cut.
+pub async fn download_pack(
+    url: &str,
+    output_path: &Path,
+    on_progress: TransferCallback<'_>,
+    on_wait: &(dyn Fn() + Send + Sync),
+) -> Result<()> {
+    if url.is_empty() {
+        return Err(anyhow!("Empty download URL"));
+    }
+    let urls = mirrors_for(url);
+    let client = client_for(&urls)?;
+    let activity = Activity::new();
+    let part = part_path_for(output_path);
+    let (mut longest, mut stalled_rounds) = (0u64, 0u32);
+    loop {
+        let hooks = Hooks { activity: Some(&activity), progress: Some(on_progress) };
+        let error = match download_file_from_client(&client, &urls, output_path, true, hooks).await {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        };
+        super::install_cancel::check()?;
+        let message = error.to_string();
+        let silent = message.starts_with(IDLE_BUDGET_MESSAGE);
+        if !silent && !super::net::is_network_error_message(&message) {
+            return Err(error);
+        }
+        let length = tokio::fs::metadata(&part).await.map(|m| m.len()).unwrap_or(0);
+        if length > longest {
+            longest = length;
+            stalled_rounds = 0;
+        }
+        stalled_rounds += 1;
+        if silent || stalled_rounds >= MAX_STALLED_ROUNDS || activity.idle() >= idle_budget() {
+            let _ = tokio::fs::remove_file(&part).await;
+            return Err(anyhow!("Network error: could not download the modpack, the connection made no progress: {}", message));
+        }
+        on_wait();
+        super::install_cancel::interruptible(tokio::time::sleep(NETWORK_WAIT)).await?;
+    }
 }
 
 #[cfg(test)]
@@ -1177,5 +1253,104 @@ mod tests {
         assert!(waits.iter().all(|w| *w >= base.mul_f32(0.75) && *w <= base.mul_f32(1.25)));
         let distinct: std::collections::HashSet<_> = waits.iter().collect();
         assert!(distinct.len() > 1, "ten parallel downloads must not all retry at the same instant");
+    }
+}
+
+#[cfg(test)]
+mod connectivity_tests {
+    use super::*;
+    use crate::utils::install_cancel::InstallCancel;
+    use crate::utils::test_server::{spawn, Response};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// (result, times the player was told it is waiting for the network)
+    async fn pack(url: &str, out: &Path) -> (Result<()>, usize) {
+        let waits = AtomicUsize::new(0);
+        let result = download_pack(url, out, &|_, _| {}, &|| {
+            waits.fetch_add(1, Ordering::SeqCst);
+        })
+        .await;
+        (result, waits.into_inner())
+    }
+
+    #[tokio::test]
+    async fn a_rejected_certificate_is_final_and_not_a_network_blip() {
+        let (url, hits) = crate::utils::tls_test_server::spawn_untrusted().await;
+        let dir = tempfile::tempdir().unwrap();
+        let (result, waits) = pack(&url, &dir.path().join("pack.zip")).await;
+        let error = result.unwrap_err().to_string();
+        assert!(error.starts_with(super::super::net::CERTIFICATE_ERROR), "{error}");
+        assert!(!super::super::net::is_network_error_message(&error));
+        assert_eq!((hits.load(Ordering::SeqCst), waits), (1, 0), "{error}");
+        assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none(), "nothing is left behind");
+    }
+
+    #[tokio::test]
+    async fn a_silent_server_is_given_up_after_one_shared_budget() {
+        let server = spawn(|_| Response::Hang).await;
+        let dir = tempfile::tempdir().unwrap();
+        let started = std::time::Instant::now();
+        let (result, _) = pack(&server.url("/pack.zip"), &dir.path().join("pack.zip")).await;
+        assert!(result.unwrap_err().to_string().starts_with("Network error"));
+        assert_eq!(server.requests(), 1);
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_server_that_keeps_failing_does_not_multiply_retries() {
+        let server = spawn(|_| Response::Status { code: 503, retry_after: None }).await;
+        let dir = tempfile::tempdir().unwrap();
+        let (result, _) = pack(&server.url("/pack.zip"), &dir.path().join("pack.zip")).await;
+        assert!(result.unwrap_err().to_string().starts_with("Network error"));
+        assert!(server.requests() <= (MAX_STALLED_ROUNDS * MAX_RETRIES) as usize, "{}", server.requests());
+    }
+
+    #[tokio::test]
+    async fn a_slow_download_longer_than_the_budget_completes() {
+        let body = vec![7u8; 60];
+        let server = spawn({
+            let body = body.clone();
+            move |_| Response::Slow { body: body.clone(), chunk: 5, delay: Duration::from_millis(60) }
+        })
+        .await;
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("pack.zip");
+        let started = std::time::Instant::now();
+        pack(&server.url("/pack.zip"), &out).await.0.unwrap();
+        assert!(started.elapsed() > IDLE_BUDGET, "{:?}", started.elapsed());
+        assert_eq!(std::fs::read(out).unwrap(), body);
+    }
+
+    #[tokio::test]
+    async fn cancelling_stops_the_pack_download_at_once() {
+        let server = spawn(|_| Response::Status { code: 429, retry_after: Some(60) }).await;
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = InstallCancel::new();
+        let stop = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            stop.request();
+        });
+        let started = std::time::Instant::now();
+        let (result, _) = cancel.run(pack(&server.url("/pack.zip"), &dir.path().join("pack.zip"))).await;
+        assert_eq!(result.unwrap_err().to_string(), "INSTALL_CANCELLED");
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn retry_after_accepts_seconds_and_dates_within_a_minute() {
+        let now = chrono::DateTime::parse_from_rfc2822("Wed, 21 Oct 2026 07:28:00 GMT").unwrap().with_timezone(&chrono::Utc);
+        let secs = |value| parse_retry_after(value, now).map(|d| d.as_secs());
+        assert_eq!(secs("5"), Some(5));
+        assert_eq!(secs(" 0 "), Some(0));
+        assert_eq!(secs("3600"), Some(60));
+        assert_eq!(secs("99999999999999999999999"), Some(60));
+        assert_eq!(secs("Wed, 21 Oct 2026 07:28:20 GMT"), Some(20));
+        assert_eq!(secs("Wed, 21 Oct 2026 09:00:00 GMT"), Some(60));
+        assert_eq!(secs("Wed, 21 Oct 2026 07:00:00 GMT"), Some(0));
+        for invalid in ["", "-1", "1.5", "soon"] {
+            assert_eq!(secs(invalid), None, "{invalid}");
+        }
     }
 }

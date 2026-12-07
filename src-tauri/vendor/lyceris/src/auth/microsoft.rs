@@ -1,12 +1,57 @@
 use oauth2::{AuthUrl, ClientId, CsrfToken, RedirectUrl, Scope, TokenUrl};
-use reqwest::{Client, Method};
-use serde::{Deserialize, Serialize};
-use std::{
-    collections::HashMap,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use reqwest::{Client, RequestBuilder};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::{error::Error, http::fetch::fetch_with_options, util::base64::decode_base64};
+use crate::{error::Error, util::base64::decode_base64};
+
+// LuminaKraft changes to this file are listed in vendor/lyceris/VENDORED.md
+
+#[cfg(test)]
+thread_local! {
+    static TEST_BASE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The provider URL; tests point it at a local fake server instead.
+fn endpoint(url: &str) -> String {
+    #[cfg(test)]
+    if let Some(base) = TEST_BASE.with(|base| base.borrow().clone()) {
+        let path = url.splitn(4, '/').nth(3).unwrap_or_default();
+        return format!("{base}/{path}");
+    }
+    url.to_string()
+}
+
+/// Sends one step of the sign-in chain. A reply that is not a success is never read as data,
+/// and error messages never carry the response body.
+async fn send_step<T: DeserializeOwned>(request: RequestBuilder, step: &str) -> crate::Result<T> {
+    let response = request.send().await?;
+    let status = response.status();
+    let body = response.bytes().await?;
+    if status.is_success() {
+        return serde_json::from_slice(&body)
+            .map_err(|_| Error::AuthUnavailable(format!("unreadable {step} response")));
+    }
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+    let code = json.get("error").and_then(|v| v.as_str()).unwrap_or_default();
+    if matches!(code, "invalid_grant" | "interaction_required" | "consent_required") {
+        return Err(Error::AuthRevoked(code.to_string()));
+    }
+    if status.as_u16() == 408 || status.as_u16() == 429 || status.is_server_error() {
+        return Err(Error::AuthUnavailable(format!("{step} returned HTTP {}", status.as_u16())));
+    }
+    // Xbox explains why an account cannot be used with a numeric XErr code
+    let xerr = json.get("XErr").and_then(|v| v.as_u64()).map(|x| format!(" (XErr {x})")).unwrap_or_default();
+    let missing = if status.as_u16() == 404 { " (profile not found)" } else { "" };
+    Err(Error::Authentication(format!("{step} rejected with HTTP {}{xerr}{missing}", status.as_u16())))
+}
+
+fn require(value: &str, field: &str) -> crate::Result<()> {
+    if value.trim().is_empty() {
+        return Err(Error::AuthUnavailable(format!("response without {field}")));
+    }
+    Ok(())
+}
 
 /// The client ID for Microsoft authentication.
 pub static CLIENT_ID: &str = "00000000402b5328";
@@ -192,19 +237,18 @@ pub async fn refresh(
     refresh_token: String,
     client: &Client,
 ) -> crate::Result<MinecraftAccount> {
-    let token_response = client
-        .post(TOKEN_URL)
-        .form(&[ 
+    require(&refresh_token, "refresh token")?;
+    let ms_token = request_ms_token(
+        client,
+        &[
             ("client_id", CLIENT_ID),
             ("scope", "service::user.auth.xboxlive.com::MBI_SSL"),
             ("grant_type", "refresh_token"),
             ("redirect_uri", REDIRECT_URI),
             ("refresh_token", &refresh_token),
-        ])
-        .send()
-        .await?;
-
-    let ms_token: MSToken = token_response.json().await?;
+        ],
+    )
+    .await?;
     let xbox_token = get_xbox_token(&ms_token.access_token, client).await?;
     let xsts_token = get_xsts_token(&xbox_token.token, client).await?;
     let userhash = xsts_token
@@ -235,8 +279,11 @@ async fn obtain_minecraft_account(
     client: &Client,
 ) -> crate::Result<MinecraftAccount> {
     let token = get_minecraft_token(xsts_token, userhash, client).await?;
-    let profile = get_profile(token.access_token.clone()).await?;
+    require(&token.access_token, "Minecraft token")?;
+    let profile = get_profile(&token.access_token, client).await?;
     let jwt = parse_login_token(&token.access_token)?;
+    require(profile.id.as_deref().unwrap_or_default(), "profile id")?;
+    require(profile.name.as_deref().unwrap_or_default(), "profile name")?;
 
     Ok(MinecraftAccount {
         xuid: jwt.xuid,
@@ -258,20 +305,24 @@ async fn obtain_minecraft_account(
 /// # Returns
 /// A result containing the `MSToken`.
 async fn get_ms_token(code: &str, client: &Client) -> crate::Result<MSToken> {
-    let token_response = client
-        .post(TOKEN_URL)
-        .form(&[
+    request_ms_token(
+        client,
+        &[
             ("client_id", CLIENT_ID),
             ("scope", "service::user.auth.xboxlive.com::MBI_SSL"),
             ("code", code),
             ("grant_type", "authorization_code"),
             ("redirect_uri", REDIRECT_URI),
-        ])
-        .send()
-        .await?;
+        ],
+    )
+    .await
+}
 
-    let ms_token: MSToken = token_response.json().await?;
-    Ok(ms_token)
+async fn request_ms_token(client: &Client, form: &[(&str, &str)]) -> crate::Result<MSToken> {
+    let token: MSToken = send_step(client.post(endpoint(TOKEN_URL)).form(form), "Microsoft token").await?;
+    require(&token.access_token, "access token")?;
+    require(&token.refresh_token, "refresh token")?;
+    Ok(token)
 }
 
 /// Retrieves the Xbox token using the provided Microsoft token.
@@ -341,19 +392,7 @@ async fn fetch_token<T: for<'de> Deserialize<'de>>(
     body: serde_json::Value,
     client: &Client,
 ) -> crate::Result<T> {
-    let token_response: T = fetch_with_options(
-        url,
-        Some(crate::http::fetch::FetchOptions {
-            method: Method::POST,
-            headers: HashMap::default(),
-            query_params: HashMap::default(),
-            body: Some(body),
-        }),
-        client,
-    )
-    .await?;
-
-    Ok(token_response)
+    send_step(client.post(endpoint(url)).json(&body), "Xbox").await
 }
 
 /// Returns player's Minecraft data.
@@ -374,17 +413,8 @@ async fn get_minecraft_token(
         "identityToken": format!("XBL3.0 x={};{}", userhash, xsts_token)
     });
 
-    fetch_with_options(
-        "https://api.minecraftservices.com/authentication/login_with_xbox",
-        Some(crate::http::fetch::FetchOptions {
-            method: Method::POST,
-            headers: HashMap::default(),
-            query_params: HashMap::default(),
-            body: Some(body),
-        }),
-        client,
-    )
-    .await
+    let url = endpoint("https://api.minecraftservices.com/authentication/login_with_xbox");
+    send_step(client.post(url).json(&body), "Minecraft login").await
 }
 
 /// Parses login token.
@@ -398,7 +428,7 @@ fn parse_login_token(mc_token: &str) -> crate::Result<MCJWTDecoded> {
     let base64_url = mc_token
         .split('.')
         .nth(1)
-        .ok_or(Error::MalformedToken(mc_token.to_string()))?;
+        .ok_or(Error::MalformedToken("not a JWT".to_string()))?;
 
     let decoded_bytes = decode_base64(base64_url)?;
     let json_payload = String::from_utf8(decoded_bytes)?;
@@ -415,28 +445,14 @@ fn parse_login_token(mc_token: &str) -> crate::Result<MCJWTDecoded> {
 ///
 /// # Returns
 /// A result containing the `UserProfile`.
-async fn get_profile(access_token: String) -> crate::Result<UserProfile> {
-    let api_url = "https://api.minecraftservices.com/minecraft/profile";
-    let client = Client::new();
-
-    let response = client
-        .get(api_url)
-        .header("Authorization", format!("Bearer {}", access_token))
-        .send()
-        .await?;
-
-    let profile = response.json::<UserProfile>().await?;
-
-    if let Some(error) = profile.error {
-        match error.as_str() {
-            "NOT_FOUND" => Err(Error::Authentication(
-                "Account does not own Minecraft.".to_string(),
-            )),
-            _ => Err(Error::Authentication(error)),
-        }
-    } else {
-        Ok(profile)
+async fn get_profile(access_token: &str, client: &Client) -> crate::Result<UserProfile> {
+    let url = endpoint("https://api.minecraftservices.com/minecraft/profile");
+    let profile: UserProfile =
+        send_step(client.get(url).bearer_auth(access_token), "Minecraft profile").await?;
+    if profile.error.is_some() {
+        return Err(Error::Authentication("Minecraft profile not found".to_string()));
     }
+    Ok(profile)
 }
 
 /// Validates the expiration time of the token.
@@ -452,4 +468,131 @@ pub fn validate(exp: u64) -> bool {
         .map_err(|_| "System time error")
         .unwrap()
         .as_secs()
+}
+
+#[cfg(test)]
+mod provider_responses {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+
+    // (status, body) per step: Microsoft token, Xbox, XSTS, Minecraft login, profile
+    type Routes = Arc<Mutex<Vec<(u16, String)>>>;
+    // payload: {"xuid":"1","exp":4102444800}
+    const JWT: &str = "x.eyJ4dWlkIjoiMSIsImV4cCI6NDEwMjQ0NDgwMH0.y";
+
+    fn healthy() -> Vec<(u16, String)> {
+        [
+            r#"{"access_token":"FAKE-MS","refresh_token":"FAKE-REFRESH"}"#.to_string(),
+            r#"{"IssueInstant":"a","NotAfter":"b","Token":"t"}"#.to_string(),
+            r#"{"Token":"t","DisplayClaims":{"xui":[{"uhs":"h"}]}}"#.to_string(),
+            format!(r#"{{"username":"u","access_token":"{JWT}","expires_in":1}}"#),
+            r#"{"id":"uuid","name":"Fake"}"#.to_string(),
+        ]
+        .into_iter()
+        .map(|body| (200, body))
+        .collect()
+    }
+
+    fn serve() -> Routes {
+        let routes: Routes = Arc::new(Mutex::new(healthy()));
+        let shared = routes.clone();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        TEST_BASE.with(|cell| *cell.borrow_mut() = Some(base));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut data = Vec::new();
+                let mut buf = [0u8; 4096];
+                loop {
+                    let n = stream.read(&mut buf).unwrap();
+                    data.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&data).to_lowercase();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let len: usize = text
+                            .lines()
+                            .find_map(|l| l.strip_prefix("content-length: "))
+                            .map_or(0, |v| v.trim().parse().unwrap());
+                        if data.len() >= end + 4 + len {
+                            break;
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let head = String::from_utf8_lossy(&data).to_string();
+                let step = match head.split_whitespace().nth(1).unwrap_or("") {
+                    "/oauth20_token.srf" => 0,
+                    "/user/authenticate" => 1,
+                    "/xsts/authorize" => 2,
+                    "/authentication/login_with_xbox" => 3,
+                    _ => 4,
+                };
+                let (status, body) = shared.lock().unwrap()[step].clone();
+                let _ = write!(stream, "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        routes
+    }
+
+    async fn run(routes: &Routes, step: usize, status: u16, body: &str) -> crate::Result<MinecraftAccount> {
+        let mut set = healthy();
+        set[step] = (status, body.to_string());
+        *routes.lock().unwrap() = set;
+        refresh("FAKE-OLD".into(), &Client::new()).await
+    }
+
+    #[tokio::test]
+    async fn only_a_complete_successful_chain_gives_an_account() {
+        let routes = serve();
+        *routes.lock().unwrap() = healthy();
+        let account = refresh("FAKE-OLD".into(), &Client::new()).await.unwrap();
+        assert_eq!((account.uuid.as_str(), account.username.as_str()), ("uuid", "Fake"));
+
+        for step in 0..5 {
+            for status in [408, 429, 500, 502, 503] {
+                let result = run(&routes, step, status, r#"{"message":"later"}"#).await;
+                assert!(matches!(result, Err(Error::AuthUnavailable(_))), "step {step} {status}: {result:?}");
+            }
+            for status in [400, 401, 403] {
+                let result = run(&routes, step, status, "{}").await;
+                assert!(matches!(result, Err(Error::Authentication(_))), "step {step} {status}: {result:?}");
+            }
+        }
+
+        let revoked = run(&routes, 0, 400, r#"{"error":"invalid_grant"}"#).await;
+        assert!(matches!(revoked, Err(Error::AuthRevoked(_))), "{revoked:?}");
+        let xbox = run(&routes, 2, 401, r#"{"XErr":2148916233}"#).await.unwrap_err().to_string();
+        assert!(xbox.contains("2148916233"), "{xbox}");
+
+        for (step, body) in [
+            (0, r#"{"access_token":"","refresh_token":"r"}"#),
+            (0, r#"{"access_token":"a","refresh_token":""}"#),
+            (3, r#"{"username":"u","access_token":"","expires_in":1}"#),
+            (4, "{}"),
+            (4, r#"{"id":"","name":"Fake"}"#),
+            (4, r#"{"id":"uuid","name":""}"#),
+            (4, "<html>captive portal</html>"),
+        ] {
+            let result = run(&routes, step, 200, body).await;
+            assert!(matches!(result, Err(Error::AuthUnavailable(_))), "{body}: {result:?}");
+        }
+
+        // The token must not end up in the message
+        let odd = run(&routes, 3, 200, r#"{"username":"u","access_token":"SECRET-NOT-JWT","expires_in":1}"#).await;
+        assert!(!odd.unwrap_err().to_string().contains("SECRET"));
+        assert!(refresh(String::new(), &Client::new()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_lost_connection_is_not_a_revoked_session() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        TEST_BASE.with(|cell| *cell.borrow_mut() = Some(base));
+        let result = refresh("FAKE-OLD".into(), &Client::new()).await;
+        assert!(matches!(result, Err(Error::Reqwest(_))), "{result:?}");
+    }
 }

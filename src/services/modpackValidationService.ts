@@ -32,10 +32,27 @@ export interface ModFileInfo {
 
 export interface ValidationResult {
   success: boolean;
+  isPlain?: boolean;
   manifest?: ModpackManifest;
   modsWithoutUrl: ModFileInfo[];
   modsInOverrides: string[];
   error?: string;
+}
+
+type ReferencedFiles = { files?: Array<{ fileID: number; required?: boolean }> };
+
+function assertRequiredResolved(manifest: ReferencedFiles | undefined, found: Array<{ id: number }>): void {
+  const known = new Set(found.map(file => file.id));
+  const missing = (manifest?.files ?? []).filter(file => file.required !== false && !known.has(file.fileID));
+  if (missing.length > 0) {
+    throw new Error(`UNVERIFIED_REFERENCES: required files not found: ${missing.map(file => file.fileID).join(', ')}`);
+  }
+}
+
+/** An optional file without a download link must not block publishing */
+function withoutOptional<T extends { id: number }>(mods: T[], manifest: ReferencedFiles | undefined): T[] {
+  const optional = new Set((manifest?.files ?? []).filter(file => file.required === false).map(file => file.fileID));
+  return mods.filter(mod => !optional.has(mod.id));
 }
 
 class ModpackValidationService {
@@ -73,7 +90,9 @@ class ModpackValidationService {
       }
 
       const fileIds = (manifest as ModpackManifest).files.map(f => f.fileID);
-      const modsWithoutUrl = (await this.fetchModsInfo(fileIds)).filter(mod => !mod.downloadUrl);
+      const modsInfo = await this.fetchModsInfo(fileIds);
+      assertRequiredResolved(manifest as ModpackManifest, modsInfo);
+      const modsWithoutUrl = withoutOptional(modsInfo.filter(mod => !mod.downloadUrl), manifest as ModpackManifest);
       const entries = new Set(overrideFiles);
 
       return {
@@ -105,6 +124,10 @@ class ModpackValidationService {
       // Phase 1: Use Web Worker to extract file IDs without blocking UI
       const phase1Result = await this.workerGetFileIds(file);
 
+      if (phase1Result.success && phase1Result.isPlain) {
+        return { success: true, isPlain: true, modsWithoutUrl: [], modsInOverrides: [] };
+      }
+
       if (!phase1Result.success || !phase1Result.fileIds) {
         return {
           success: false,
@@ -117,13 +140,15 @@ class ModpackValidationService {
       // Phase 2: Query Supabase Edge Function to get mod file info (async, non-blocking)
       const modsInfo = await this.fetchModsInfo(phase1Result.fileIds);
 
+      assertRequiredResolved(phase1Result.manifest, modsInfo);
+
       // Phase 3: Use Web Worker again to check overrides with mod info
       const phase3Result = await this.workerValidateOverrides(file, modsInfo);
 
       return {
         success: phase3Result.success,
         manifest: phase3Result.manifest || phase1Result.manifest,
-        modsWithoutUrl: phase3Result.modsWithoutUrl,
+        modsWithoutUrl: withoutOptional(phase3Result.modsWithoutUrl, phase1Result.manifest),
         modsInOverrides: phase3Result.modsInOverrides,
         error: phase3Result.error
       };
@@ -237,16 +262,14 @@ class ModpackValidationService {
           }
         });
 
-        if (error) {
-          console.error('Error fetching mods batch:', error);
-          continue;
+        if (error || !Array.isArray(data?.data)) {
+          throw error ?? new Error('Empty answer');
         }
-
-        if (data?.data) {
-          allModFiles.push(...data.data);
-        }
+        allModFiles.push(...data.data);
       } catch (error) {
         console.error('Error in batch fetch:', error);
+        // Going on would validate a pack without knowing what part of it is
+        throw new Error('UNVERIFIED_REFERENCES: could not check the CurseForge references');
       }
     }
 

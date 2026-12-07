@@ -5,6 +5,21 @@ All notable changes to the LuminaKraft Launcher will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.15] - 2026-12-07
+
+### 🐛 Bug Fixes
+
+- **Safer modpack updates:** a damaged, badly laid out or incomplete package is rejected and the installed instance stays as it was.
+  - ES: Actualizaciones más seguras. Un paquete dañado, mal estructurado o incompleto se rechaza y la instancia queda como estaba. Se respetan las mayúsculas de los archivos instalados, así que ya no se duplican ni se borran mods al cambiarlas.
+- **Clearer messages:** the launcher says why an install or repair was stopped, and warns when a mod you changed was kept.
+  - ES: Mensajes más claros. El launcher explica por qué detuvo una instalación o reparación y avisa si conservó un mod que habías modificado. Si falta el registro de archivos, hay que crear una instancia nueva y copiar los mundos.
+- **More reliable sign-in:** temporary errors no longer close your session, and each browser or Microsoft sign-in only accepts its own reply.
+  - ES: Sesiones más fiables. Un error temporal ya no cierra la sesión, y cada inicio de sesión solo acepta su propia respuesta.
+- **Downloads on unstable networks:** waiting is bounded, cancelling responds at once and an invalid certificate is reported instead of retried.
+  - ES: Descargas con mala conexión. La espera tiene límite, cancelar responde al momento y un certificado no válido se notifica en lugar de reintentarse.
+- **Publishing:** packages are validated before upload and an interrupted publication can be resumed.
+  - ES: Publicación. Los paquetes se validan antes de subirlos y una publicación interrumpida se puede reanudar.
+
 ## [0.1.14] - 2026-12-05
 
 ### Español

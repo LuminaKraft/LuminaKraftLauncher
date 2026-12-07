@@ -404,6 +404,9 @@ fn apply_installed_tier(
     (Some(tier), Some(marker))
 }
 
+/// Progress step that carries the changed JARs an update kept, as a JSON list
+pub(crate) const KEPT_MODIFIED_STEP: &str = "kept_modified_files";
+
 /// The install itself; the caller holds the `InstallGuard` for this modpack
 async fn install_with_lock_held<F>(
     modpack: Modpack,
@@ -444,6 +447,10 @@ where
         .and_then(|metadata| metadata.integrity.as_ref())
         .filter(|data| crate::modpack::integrity::verify_signature(&data.file_hashes, &data.signature))
         .map(|data| data.file_hashes.clone()).unwrap_or_default();
+    // Read before the tier plan below adds entries of its own
+    let trusted_inventory = previous_metadata.as_ref()
+        .and_then(|metadata| metadata.integrity.as_ref())
+        .is_some_and(|data| crate::modpack::integrity::verify_signature(&data.file_hashes, &data.signature));
     let previous_metadata_bytes = stage.source_file(std::path::Path::new("instance.json"))?
         .map(std::io::read_to_string).transpose()?;
 
@@ -551,8 +558,6 @@ where
             let max_download_retries = 3;
             let mut failed_attempts = 0;
             let mut total_attempts = 0;
-            let mut network_waits: u32 = 0;
-            const MAX_NETWORK_WAITS: u32 = 20; // ~100s at 5s per wait
             
             loop {
                 total_attempts += 1;
@@ -594,7 +599,11 @@ where
                         }
                     }
                 };
-                match crate::utils::downloader::download_file_resumable_with_progress(&modpack.url_modpack_zip, &temp_zip_path, &report).await {
+                let on_wait = {
+                    let emit_progress = emit_progress.clone();
+                    move || emit_progress("progress.waitingForNetwork".to_string(), 75.0, "waiting_for_network".to_string())
+                };
+                match crate::utils::downloader::download_pack(&modpack.url_modpack_zip, &temp_zip_path, &report, &on_wait).await {
                     Ok(()) => {
                         // Verify ZIP SHA256 if expected hash is provided
                         if let Some(expected_sha256) = &modpack.file_sha256 {
@@ -648,19 +657,14 @@ where
                         let error_msg = e.to_string();
                         println!("DEBUG: Modpack Zip Download error caught: {:?}", e); // Debug log
                         
-                        // Check for network error - bounded wait
-                        if crate::utils::net::is_network_error_message(&error_msg) {
-                             network_waits += 1;
-                             if network_waits >= MAX_NETWORK_WAITS {
-                                 return Err(anyhow!("Network error: could not download the modpack after waiting ~100s for the connection: {}", e));
-                             }
-                             emit_progress("progress.waitingForNetwork".to_string(), 75.0, "waiting_for_network".to_string());
-                             println!("⚠️ Network error downloading ZIP, waiting for connection...");
-                             crate::utils::install_cancel::interruptible(tokio::time::sleep(tokio::time::Duration::from_secs(5))).await?;
-                             // Do not increment failed_attempts
-                             continue;
+                        // `download_pack` already waited for the network as long as it was
+                        // worth, and a rejected certificate will be rejected again
+                        if crate::utils::net::is_network_error_message(&error_msg)
+                            || crate::utils::net::is_certificate_error_message(&error_msg)
+                        {
+                            return Err(e);
                         }
-                        
+
                         failed_attempts += 1;
                         if failed_attempts >= max_download_retries {
                             return Err(anyhow!("Could not download the modpack after {} attempts: {}", max_download_retries, e));
@@ -709,6 +713,8 @@ where
         let unpacked = archive.decompressed_size().unwrap_or_default();
         check_operation_space(stage.workspace(), u64::try_from(unpacked).unwrap_or(u64::MAX))?;
         let format = crate::modpack::detect_modrinth(&zip_source)?;
+        // Before any plan is made: an unreadable layout would retire every managed file
+        crate::modpack::layout::check_package_layout(&zip_source, format)?;
         let result_failed_mods = if format == Some(true) {
             // Process as Modrinth modpack (.mrpack)
             emit_progress("progress.processingModrinth".to_string(), 70.0, "processing_modrinth".to_string());
@@ -788,6 +794,7 @@ where
 
     // Finalization steps after modpack processing
     emit_progress("progress.savingInstanceConfig".to_string(), 96.0, "saving_instance_config".to_string());
+    stage.adopt_installed_spelling(&mut previous_hashes, &mut managed_files_set)?;
 
     let tier = if modpack.url_modpack_zip.is_empty() {
         managed_files_set.extend(previous_hashes.keys().cloned());
@@ -803,10 +810,18 @@ where
         )?
     };
     // Path-specific consent is not part of this operation. Even reinstall
-    // must use the conservative ownership rules for personal files.
-    let _ = force_clean_install;
-    stage.plan_update(&previous_hashes, &mut managed_files_set, false)?;
+    // must use the conservative ownership rules for personal files, and says
+    // so when that leaves it unable to restore the pack.
     let protected = crate::modpack::integrity::sanitize_protected_paths(&modpack.custom_protected_paths);
+    if !modpack.url_modpack_zip.is_empty() {
+        if !trusted_inventory {
+            stage.distrust_inventory();
+        }
+        if force_clean_install {
+            stage.repairing(protected.clone());
+        }
+    }
+    stage.plan_update(&previous_hashes, &mut managed_files_set, false)?;
     if matches!(modpack.category.as_deref(), Some("official" | "partner")) {
         stage.check_custom_conflicts(
             &managed_files_set, modpack.allow_custom_mods.unwrap_or(true),
@@ -854,6 +869,7 @@ where
     }
     stage.plan_removal(Path::new(UPDATE_INCOMPLETE_MARKER))?;
     crate::utils::install_cancel::check()?;
+    let kept_modified = stage.kept_modified();
     stage.publish_validated(|live| {
         let mut published = Vec::new();
         live.read(Path::new("instance.json"))?.read_to_end(&mut published)?;
@@ -873,6 +889,10 @@ where
     }
 
     emit_progress("progress.finalizingInstallation".to_string(), 98.0, "finalizing_installation".to_string());
+    if !kept_modified.is_empty() {
+        // Not a progress step: the command layer turns it into a notice
+        emit_progress(serde_json::to_string(&kept_modified)?, 99.0, KEPT_MODIFIED_STEP.to_string());
+    }
 
     emit_progress("progress.installationCompleted".to_string(), 100.0, "completed".to_string());
     if failed_mods.is_empty() {
