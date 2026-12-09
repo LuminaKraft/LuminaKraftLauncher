@@ -16,7 +16,7 @@ bench = false
 base64 = "0.22.1"
 event-emitter-rs = "0.1.4"
 futures = "0.3.31"
-oauth2 = { version = "4.4.2", default-features = false }
+oauth2 = { version = "5.0.0", default-features = false }
 rayon = "1.10.0"
 reqwest = { version = "0.12.9", default-features = false, features = [
     "json",
